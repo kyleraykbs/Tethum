@@ -43,6 +43,7 @@ use touch_overview_grab::TouchOverviewGrab;
 use self::move_grab::MoveGrab;
 use self::pick_color_grab::PickColorGrab;
 use self::pick_window_grab::PickWindowGrab;
+use self::island_grab::IslandGrab;
 use self::resize_grab::ResizeGrab;
 use self::spatial_movement_grab::SpatialMovementGrab;
 #[cfg(feature = "dbus")]
@@ -60,6 +61,7 @@ pub mod click_grab;
 pub mod move_grab;
 pub mod pick_color_grab;
 pub mod pick_window_grab;
+pub mod island_grab;
 pub mod resize_grab;
 pub mod scroll_swipe_gesture;
 pub mod scroll_tracker;
@@ -699,6 +701,14 @@ impl State {
     /// Pans the active output's camera by a fraction of its view size.
     ///
     /// `dx`/`dy` are in view-fraction units, e.g. `(-1., 0.)` pans one step left.
+    /// Moves the active island by a tenth of the view in the given direction.
+    fn move_active_island(&mut self, dx: f64, dy: f64) {
+        if self.europa.layout.move_active_island(Point::from((dx, dy))) {
+            // FIXME: granular
+            self.europa.queue_redraw_all();
+        }
+    }
+
     fn pan_camera(&mut self, dx: f64, dy: f64) {
         let Some(output) = self.europa.layout.active_output().cloned() else {
             return;
@@ -1241,6 +1251,16 @@ impl State {
                     }
                 }
             }
+            Action::NewIsland => {
+                if self.europa.layout.new_island() {
+                    // FIXME: granular
+                    self.europa.queue_redraw_all();
+                }
+            }
+            Action::MoveIslandLeft => self.move_active_island(-1., 0.),
+            Action::MoveIslandRight => self.move_active_island(1., 0.),
+            Action::MoveIslandUp => self.move_active_island(0., -1.),
+            Action::MoveIslandDown => self.move_active_island(0., 1.),
             Action::ToggleWindowFree => {
                 if self.europa.layout.toggle_window_free(None) {
                     // FIXME: granular
@@ -3113,6 +3133,43 @@ impl State {
                 // FIXME: granular.
                 self.europa.queue_redraw_all();
             } else if let Some(output) = self.europa.output_under_cursor() {
+                // Mod-dragging an island's background moves the whole island over the ocean.
+                if mod_down && !is_overview_open {
+                    let pos = self.europa.seat.get_pointer().unwrap().current_location();
+                    let Some((_, pos_within_output)) = self.europa.output_under(pos) else {
+                        return;
+                    };
+                    let island_id = self
+                        .europa
+                        .layout
+                        .island_at(self.europa.layout.output_to_ocean(&output, pos_within_output));
+
+                    if let Some(island_id) = island_id {
+                        if self
+                            .europa
+                            .layout
+                            .island_drag_begin(island_id, &output, pos_within_output)
+                        {
+                            let location = pointer.current_location();
+                            let start_data = PointerGrabStartData {
+                                focus: None,
+                                button: button_code,
+                                location,
+                            };
+                            let start_data = AnyStartData::Pointer(start_data);
+                            let grab = IslandGrab::new(start_data);
+                            pointer.set_grab(self, grab, serial, Focus::Clear);
+                            self.europa
+                                .cursor_manager
+                                .set_cursor_image(CursorImageStatus::Named(CursorIcon::Grabbing));
+
+                            // FIXME: granular.
+                            self.europa.queue_redraw_all();
+                            return;
+                        }
+                    }
+                }
+
                 self.europa.layout.focus_output(&output);
 
                 // FIXME: granular.

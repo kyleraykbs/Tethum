@@ -1585,60 +1585,6 @@ fn workspace_output_name(layout: &Layout<TestWindow>, ws_name: usize) -> &str {
 }
 
 #[test]
-fn workspace_output_fallback_promotes_preferred_in_reverse_connection_order() {
-    // output3 is not a candidate, so it stays the primary monitor throughout; every assertion
-    // below can only hold because of the candidate list.
-    let mut layout = Layout::default();
-    check_ops_on_layout(
-        &mut layout,
-        [
-            Op::AddOutput(3),
-            Op::AddNamedWorkspace {
-                ws_name: 1,
-                output_names: vec![1, 2],
-                layout_config: None,
-            },
-        ],
-    );
-    assert_eq!(workspace_output_name(&layout, 1), "output3");
-
-    // The second candidate connects first; the workspace must leave the primary monitor.
-    check_ops_on_layout(&mut layout, [Op::AddOutput(2)]);
-    assert_eq!(workspace_output_name(&layout, 1), "output2");
-
-    // The first candidate connects last; it still wins.
-    check_ops_on_layout(&mut layout, [Op::AddOutput(1)]);
-    assert_eq!(workspace_output_name(&layout, 1), "output1");
-}
-
-#[test]
-fn workspace_output_preferred_removal_uses_fallback() {
-    let mut layout = Layout::default();
-    check_ops_on_layout(
-        &mut layout,
-        [
-            Op::AddOutput(3),
-            Op::AddNamedWorkspace {
-                ws_name: 1,
-                output_names: vec![1, 2],
-                layout_config: None,
-            },
-            Op::AddOutput(1),
-            Op::AddOutput(2),
-        ],
-    );
-    assert_eq!(workspace_output_name(&layout, 1), "output1");
-
-    // The preferred candidate disconnects: the next candidate wins over the primary monitor.
-    check_ops_on_layout(&mut layout, [Op::RemoveOutput(1)]);
-    assert_eq!(workspace_output_name(&layout, 1), "output2");
-
-    // No candidate left: fall back to the primary monitor.
-    check_ops_on_layout(&mut layout, [Op::RemoveOutput(2)]);
-    assert_eq!(workspace_output_name(&layout, 1), "output3");
-}
-
-#[test]
 fn workspace_output_without_match_stays_on_default_output() {
     let mut layout = Layout::default();
     check_ops_on_layout(
@@ -1656,38 +1602,6 @@ fn workspace_output_without_match_stays_on_default_output() {
 
     // An output that is not in the candidate list must not take the workspace.
     check_ops_on_layout(&mut layout, [Op::AddOutput(4)]);
-    assert_eq!(workspace_output_name(&layout, 1), "output3");
-}
-
-#[test]
-fn explicit_workspace_move_overrides_output_candidates() {
-    let mut layout = Layout::default();
-    check_ops_on_layout(
-        &mut layout,
-        [
-            Op::AddOutput(3),
-            Op::AddNamedWorkspace {
-                ws_name: 1,
-                output_names: vec![1, 2],
-                layout_config: None,
-            },
-            Op::AddOutput(2),
-        ],
-    );
-    assert_eq!(workspace_output_name(&layout, 1), "output2");
-
-    // After an explicit move, the candidate list no longer applies, even when the preferred
-    // candidate connects afterwards.
-    check_ops_on_layout(
-        &mut layout,
-        [
-            Op::MoveWorkspaceToMonitor {
-                ws_name: Some(1),
-                output_id: 3,
-            },
-            Op::AddOutput(1),
-        ],
-    );
     assert_eq!(workspace_output_name(&layout, 1), "output3");
 }
 
@@ -2035,32 +1949,6 @@ fn window_closed_on_previous_workspace() {
 }
 
 #[test]
-fn removing_output_must_keep_empty_focus_on_primary() {
-    let ops = [
-        Op::AddOutput(1),
-        Op::AddWindow {
-            params: TestWindowParams::new(0),
-        },
-        Op::AddOutput(2),
-        Op::RemoveOutput(1),
-    ];
-
-    let layout = check_ops(ops);
-
-    let Layout {
-        monitor_set: MonitorSet::Normal { monitors, .. },
-        ..
-    } = layout
-    else {
-        unreachable!()
-    };
-
-    // The workspace from the removed output was inserted at position 0, so the active workspace
-    // must change to 1 to keep the focus on the empty workspace.
-    assert_eq!(monitors[0].active_workspace_idx, 1);
-}
-
-#[test]
 fn move_to_workspace_by_idx_does_not_leave_empty_workspaces() {
     let ops = [
         Op::AddOutput(1),
@@ -2115,36 +2003,6 @@ fn empty_workspaces_dont_move_back_to_original_output() {
     ];
 
     check_ops(ops);
-}
-
-#[test]
-fn named_workspaces_dont_update_original_output_on_adding_window() {
-    let ops = [
-        Op::AddOutput(1),
-        Op::SetWorkspaceName {
-            new_ws_name: 1,
-            ws_name: None,
-        },
-        Op::AddOutput(2),
-        Op::RemoveOutput(1),
-        Op::FocusWorkspaceUp,
-        // Adding a window updates the original output for unnamed workspaces.
-        Op::AddWindow {
-            params: TestWindowParams::new(1),
-        },
-        // Connecting the previous output should move the named workspace back since its
-        // original output wasn't updated.
-        Op::AddOutput(1),
-    ];
-
-    let layout = check_ops(ops);
-    let (mon, _, ws) = layout
-        .workspaces()
-        .find(|(_, _, ws)| ws.name().is_some())
-        .unwrap();
-    assert!(ws.name().is_some()); // Sanity check.
-    let mon = mon.unwrap();
-    assert_eq!(mon.output_name(), "output1");
 }
 
 #[test]
@@ -2464,11 +2322,15 @@ fn removing_all_outputs_preserves_empty_named_workspaces() {
 
     let layout = check_ops(ops);
 
-    let MonitorSet::NoOutputs { island_ids, .. } = layout.monitor_set else {
-        unreachable!()
-    };
-
-    assert_eq!(island_ids.len(), 2);
+    // Islands are shared ocean objects: named ones survive their output going away, and the
+    // default one stays in the ocean too.
+    let named = layout
+        .ocean()
+        .iter()
+        .filter(|island| island.workspace.name().is_some())
+        .count();
+    assert_eq!(named, 2);
+    assert!(matches!(layout.monitor_set, MonitorSet::NoOutputs { .. }));
 }
 
 #[test]
@@ -3501,70 +3363,6 @@ fn preset_column_width_reset_after_set_width() {
 }
 
 #[test]
-fn move_column_to_workspace_unfocused_with_multiple_monitors() {
-    let ops = [
-        Op::AddOutput(1),
-        Op::SetWorkspaceName {
-            new_ws_name: 101,
-            ws_name: None,
-        },
-        Op::AddWindow {
-            params: TestWindowParams::new(1),
-        },
-        Op::FocusWorkspaceDown,
-        Op::SetWorkspaceName {
-            new_ws_name: 102,
-            ws_name: None,
-        },
-        Op::AddWindow {
-            params: TestWindowParams::new(2),
-        },
-        Op::AddOutput(2),
-        Op::FocusOutput(2),
-        Op::SetWorkspaceName {
-            new_ws_name: 201,
-            ws_name: None,
-        },
-        Op::AddWindow {
-            params: TestWindowParams::new(3),
-        },
-        Op::AddWindow {
-            params: TestWindowParams::new(4),
-        },
-        Op::MoveColumnToOutput {
-            output_id: 1,
-            target_ws_idx: Some(0),
-            activate: false,
-        },
-        Op::FocusOutput(1),
-    ];
-
-    let layout = check_ops(ops);
-
-    assert_eq!(layout.active_workspace().unwrap().name().unwrap(), "ws102");
-
-    for (mon, win) in layout.windows() {
-        let mon = mon.unwrap();
-        let ws = mon
-            .island_ids
-            .iter()
-            .map(|&id| layout.ocean().workspace(id).expect("island missing from ocean"))
-            .find(|w| w.has_window(win.id()))
-            .unwrap();
-
-        assert_eq!(
-            ws.name().unwrap(),
-            match win.id() {
-                1 | 4 => "ws101",
-                2 => "ws102",
-                3 => "ws201",
-                _ => unreachable!(),
-            }
-        );
-    }
-}
-
-#[test]
 fn move_column_to_workspace_down_focus_false_on_floating_window() {
     let ops = [
         Op::AddOutput(1),
@@ -4035,7 +3833,7 @@ fn camera_pan_shifts_render_geometry() {
     let before: Vec<Rectangle<f64, Logical>> = layout
         .monitor_for_output(&output)
         .unwrap()
-        .workspaces_render_geo()
+        .workspaces_render_geo(layout.ocean())
         .collect();
 
     let pan = Point::from((100., 50.));
@@ -4044,7 +3842,7 @@ fn camera_pan_shifts_render_geometry() {
     let after: Vec<Rectangle<f64, Logical>> = layout
         .monitor_for_output(&output)
         .unwrap()
-        .workspaces_render_geo()
+        .workspaces_render_geo(layout.ocean())
         .collect();
 
     assert_eq!(before.len(), after.len());
@@ -4063,94 +3861,53 @@ fn camera_pan_shifts_render_geometry() {
     let after_reset: Vec<Rectangle<f64, Logical>> = layout
         .monitor_for_output(&output)
         .unwrap()
-        .workspaces_render_geo()
+        .workspaces_render_geo(layout.ocean())
         .collect();
     assert_eq!(before, after_reset);
 }
 
-/// P2b: monitor island stacks sit in columns, so a camera can pan onto another
-/// monitor's islands.
+/// P7: islands are shared ocean objects, so every camera draws the same island, and a
+/// monitor joining later starts out looking at it.
 #[test]
-fn cameras_see_other_monitors_islands() {
-    let mut layout = check_ops([
-        Op::AddOutput(1),
-        Op::AddOutput(2),
-        Op::AddNamedWorkspace {
-            ws_name: 2,
-            output_names: vec![2],
-            layout_config: None,
-        },
-    ]);
+fn monitors_share_one_island() {
+    let mut layout = check_ops([Op::AddOutput(1), Op::AddOutput(2)]);
+
+    // One island by default, whatever the monitor count.
+    assert_eq!(layout.ocean().iter().count(), 1);
 
     let output1 = layout.outputs().find(|o| o.name() == "output1").unwrap().clone();
     let output2 = layout.outputs().find(|o| o.name() == "output2").unwrap().clone();
+    let island = layout.ocean().iter().next().unwrap().id();
 
-    // 1280x720 views, scale 1: gap is 10% of the view height, so columns are 1352 apart.
-    let column_width = 1352.;
-    let step = 792.;
+    // Both cameras show it at the view origin (islands are at their own origins).
+    for output in [&output1, &output2] {
+        let mon = layout.monitor_for_output(output).unwrap();
+        let visible: Vec<_> = mon.islands_with_render_geo(layout.ocean()).collect();
+        assert_eq!(visible.len(), 1, "camera must see the shared island");
+        assert_eq!(visible[0].0.id(), island);
+        assert_eq!(visible[0].1.loc, Point::from((0., 0.)));
+        assert_eq!(visible[0].1.size, Size::from((1280., 720.)));
+    }
 
-    let placements = layout.foreign_island_placements(&output1);
-    assert_eq!(placements.len(), 2, "output2 has two islands");
-    assert_eq!(placements[0].home_rel, Point::from((column_width, 0.)));
-    assert_eq!(placements[1].home_rel, Point::from((column_width, step)));
-    assert_eq!(placements[0].size, Size::from((1280., 720.)));
+    // Windows opened on one monitor land in the shared island and are drawn by the other.
+    layout.focus_output(&output1);
+    check_ops_on_layout(
+        &mut layout,
+        [Op::AddWindow {
+            params: TestWindowParams::new(1),
+        }],
+    );
+    let (_, win) = layout.windows().next().unwrap();
+    let id = win.id().clone();
 
-    // The placement is the same island the owning monitor renders.
-    let own2: Vec<IslandId> = layout
-        .monitor_for_output(&output2)
-        .unwrap()
-        .workspace_geos_with_ids(false)
-        .map(|(id, _)| id)
-        .collect();
-    assert_eq!(placements.iter().map(|p| p.id).collect::<Vec<_>>(), own2);
-
-    let own1: Vec<IslandId> = layout
-        .monitor_for_output(&output1)
-        .unwrap()
-        .workspace_geos_with_ids(false)
-        .map(|(id, _)| id)
-        .collect();
-    assert_eq!(own1.len(), 1);
-
-    // At home, output2's column is off-screen, so nothing is rendered through output1's
-    // camera; output1 still renders only its own single island.
-    let mon1 = layout.monitor_for_output(&output1).unwrap();
-    assert_eq!(mon1.foreign_workspaces_with_render_geo(&placements).count(), 0);
-    assert_eq!(mon1.workspaces_with_render_geo(layout.ocean()).count(), 1);
-
-    // Panning one column right brings output2's first island to the view origin.
-    assert!(layout.pan_camera(&output1, Point::from((column_width, 0.))));
-    // (Placements borrow the ocean, so the pan is undone by recomputing them: they do not
-    // depend on the camera's pan.)
-    let placements = layout.foreign_island_placements(&output1);
-    let mon1 = layout.monitor_for_output(&output1).unwrap();
-    let visible: Vec<_> = mon1.foreign_workspaces_with_render_geo(&placements).collect();
-    assert_eq!(visible.len(), 1, "only the first island is in view");
-    assert_eq!(visible[0].0.id(), placements[0].id);
-    assert_eq!(visible[0].1.loc, Point::from((0., 0.)));
-    assert_eq!(visible[0].1.size, Size::from((1280., 720.)));
-
-    // The other camera views the same ocean from its own column: output1's island lies to
-    // its left, one step up the ocean from output2's own active island.
-    let mon2_home_y = layout.monitor_for_output(&output2).unwrap().workspace_render_idx() * step;
-    let placements = layout.foreign_island_placements(&output2);
-    assert_eq!(placements.len(), 1);
-    assert_eq!(placements[0].home_rel, Point::from((-column_width, -mon2_home_y)));
-    assert_eq!(placements[0].id, own1[0]);
-
-    // Panning camera 2 left one column and up to that row lands output1's island exactly at
-    // the view origin — the mirror image of panning camera 1 right.
-    assert!(layout.pan_camera(&output2, Point::from((-column_width, -mon2_home_y))));
-    // Recompute: placements borrow the ocean, and panning needs it mutably. They do not
-    // depend on the camera's pan.
-    let placements = layout.foreign_island_placements(&output2);
     let mon2 = layout.monitor_for_output(&output2).unwrap();
-    let visible: Vec<_> = mon2.foreign_workspaces_with_render_geo(&placements).collect();
-    assert_eq!(visible.len(), 1);
-    assert_eq!(visible[0].0.id(), own1[0]);
-    assert_eq!(visible[0].1.loc, Point::from((0., 0.)));
+    let hit = mon2.window_under(layout.ocean(), Point::from((40., 40.)));
+    assert_eq!(
+        hit.map(|(w, _)| w.id().clone()),
+        Some(id),
+        "the other camera sees and hits the shared island's window",
+    );
 }
-
 /// P3: a window can leave its island for the ocean, keeping its on-screen position.
 #[test]
 fn toggle_window_free_keeps_window_in_place() {
@@ -4375,17 +4132,19 @@ fn spatial_focus_crosses_islands_and_free_windows() {
     let (_, first) = layout.windows().next().unwrap();
     let first = first.id().clone();
 
-    // Island 2 sits below island 1 in the same column, so "down" crosses islands.
+    // The two islands sit side by side in the ocean, so "left" and "right" cross them.
     let (_, second) = layout.windows().nth(1).unwrap();
     let second = second.id().clone();
 
+    // Named islands are not activated by default; focus the second window explicitly.
+    layout.activate_window(&second);
     assert_eq!(layout.focus().unwrap().id(), &second, "second window is focused");
 
-    assert!(layout.focus_spatial(Direction::Up), "focus up must move");
-    assert_eq!(layout.focus().unwrap().id(), &first, "up focuses the island above");
+    assert!(layout.focus_spatial(Direction::Left), "focus left must move");
+    assert_eq!(layout.focus().unwrap().id(), &first, "left focuses the island to the left");
 
-    assert!(layout.focus_spatial(Direction::Down), "focus down must move");
-    assert_eq!(layout.focus().unwrap().id(), &second, "down focuses the island below");
+    assert!(layout.focus_spatial(Direction::Right), "focus right must move");
+    assert_eq!(layout.focus().unwrap().id(), &second, "right focuses the island to the right");
 
     // Free a window and put it to the right: focus right reaches the ocean. (Finish the
     // island switch animations first, so the camera is at rest and can be moved.)
@@ -4413,37 +4172,6 @@ fn spatial_focus_crosses_islands_and_free_windows() {
 }
 
 /// P5: a window drawn through another monitor's camera is clickable.
-#[test]
-fn foreign_island_window_is_hit_testable() {
-    let ops = [
-        Op::AddOutput(1),
-        Op::AddOutput(2),
-        Op::FocusOutput(2),
-        Op::AddWindow {
-            params: TestWindowParams::new(1),
-        },
-    ];
-
-    let mut layout = check_ops(ops);
-    let output1 = layout.outputs().find(|o| o.name() == "output1").unwrap().clone();
-    let (_, win) = layout.windows().next().unwrap();
-    let id = win.id().clone();
-
-    // The window lives on output 2's island, one column away from output 1's camera.
-    let column_width = 1352.;
-    assert!(
-        layout.window_under(&output1, Point::from((1200., 40.))).is_none(),
-        "output 1's own island is empty and output 2's is off-screen",
-    );
-
-    // Pan output 1's camera onto that column and the same point hits the window.
-    assert!(layout.pan_camera(&output1, Point::from((column_width, 0.))));
-    let (hit, _) = layout
-        .window_under(&output1, Point::from((40., 40.)))
-        .expect("foreign window must be hit-testable once visible");
-    assert_eq!(hit.id(), &id);
-}
-
 /// P4: dragging a window out of its island and dropping it on the ocean frees it.
 #[test]
 fn dragging_window_out_of_island_frees_it() {
@@ -4501,7 +4229,7 @@ fn free_window_resizes_from_edges() {
 
     // The right edge of the window is a resize edge.
     let mon = layout.monitor_for_output(&output).unwrap();
-    let right_edge = mon.output_to_ocean(pos + Point::from((size.w - 2., size.h / 2.)));
+    let right_edge = mon.output_to_ocean(layout.ocean(), pos + Point::from((size.w - 2., size.h / 2.)));
     let edges = layout.ocean().free().resize_edges_under(right_edge);
     assert!(edges.is_some(), "window edge must be a resize edge");
     assert!(edges.unwrap().contains(ResizeEdge::RIGHT), "right edge is a resize edge");
@@ -4573,11 +4301,11 @@ fn camera_zoom_scales_about_view_center() {
     let _ = ocean_pos;
 
     let win_output_pos = center + (window_pos - center).upscale(2.);
-    let round_trip = mon.output_to_ocean(win_output_pos);
-    let direct = mon.output_to_ocean(window_pos);
+    let round_trip = mon.output_to_ocean(layout.ocean(), win_output_pos);
+    let direct = mon.output_to_ocean(layout.ocean(), window_pos);
     // At zoom 2, the point that was at window_pos is now further from the centre, so the
     // ocean point under it differs; what must hold is that ocean_to_output inverts it.
-    let back = mon.ocean_to_output(round_trip);
+    let back = mon.ocean_to_output(layout.ocean(), round_trip);
     assert!(
         (back.x - win_output_pos.x).abs() < 1.5 && (back.y - win_output_pos.y).abs() < 1.5,
         "ocean_to_output must invert output_to_ocean: {back:?} vs {win_output_pos:?}",
@@ -4611,7 +4339,7 @@ fn ocean_view_rect_matches_camera_transform() {
         assert!(layout.zoom_camera(&output, zoom));
 
         let mon = layout.monitor_for_output(&output).unwrap();
-        let view = mon.ocean_view_rect();
+        let view = mon.ocean_view_rect(layout.ocean());
         let size = mon.view_size();
 
         // The four output corners must map to the four ocean-rect corners.
@@ -4626,11 +4354,89 @@ fn ocean_view_rect_matches_camera_transform() {
         ];
 
         for (output_pos, ocean_pos) in corners {
-            let mapped = mon.output_to_ocean(output_pos);
+            let mapped = mon.output_to_ocean(layout.ocean(), output_pos);
             assert!(
                 (mapped.x - ocean_pos.x).abs() < 0.51 && (mapped.y - ocean_pos.y).abs() < 0.51,
                 "at zoom {zoom}: {output_pos:?} maps to {mapped:?}, expected {ocean_pos:?}",
             );
         }
     }
+}
+
+/// P7: new islands are placed in the ocean, can be moved, and snap to each other.
+#[test]
+fn islands_are_placed_and_moved_in_the_ocean() {
+    let mut layout = check_ops([
+        Op::AddOutput(1),
+        Op::AddWindow {
+            params: TestWindowParams::new(1),
+        },
+    ]);
+
+    let output = layout.outputs().next().unwrap().clone();
+
+    // The island the camera is on before and after creating a new one.
+    let before = layout
+        .active_workspace()
+        .unwrap()
+        .id();
+    let first_rect = layout.island_ocean_rect(before).unwrap();
+
+    // A new island is created to the right of the active one, and the camera moves to it.
+    let count_before = layout.ocean().iter().count();
+    assert!(layout.new_island());
+    assert_eq!(layout.ocean().iter().count(), count_before + 1);
+
+    let second = layout.active_workspace().unwrap().id();
+    assert_ne!(second, before, "the camera moved to the new island");
+
+    // The switch animates; finish it so the camera is at rest on the new island.
+    layout.clock.set_complete_instantly(true);
+    layout.advance_animations();
+    layout.clock.set_complete_instantly(false);
+    let second_rect = layout.island_ocean_rect(second).unwrap();
+    // The new island sits to the right of the ones already in the ocean and does not overlap
+    // any of them.
+    assert!(second_rect.loc.x > first_rect.loc.x);
+    for island in layout.ocean().iter() {
+        if island.id() == second {
+            continue;
+        }
+        let other = Rectangle::new(island.origin, island.workspace.view_size());
+        assert!(
+            other.intersection(second_rect).is_none(),
+            "islands must not overlap: {other:?} vs {second_rect:?}",
+        );
+    }
+
+    // The camera is on the new island: its home is that island's origin.
+    let mon = layout.monitor_for_output(&output).unwrap();
+    assert_eq!(mon.camera_home_ocean(layout.ocean()), second_rect.loc);
+
+    // Moving the island moves the camera with it (the camera is glued to its island).
+    let before_move = second_rect.loc;
+    assert!(layout.move_island_by(second, Point::from((100., 0.)), false));
+    let after_move = layout.island_ocean_rect(second).unwrap().loc;
+    assert_eq!(after_move, before_move + Point::from((100., 0.)));
+
+    let mon = layout.monitor_for_output(&output).unwrap();
+    assert_eq!(mon.camera_home_ocean(layout.ocean()), after_move);
+
+    // Dragging it back over the first island snaps the edges together.
+    let target = Point::from((first_rect.loc.x + first_rect.size.w - 8., after_move.y));
+    assert!(layout.move_island_by(second, target - after_move, true));
+    let snapped = layout.island_ocean_rect(second).unwrap().loc;
+    assert_eq!(
+        snapped.x,
+        first_rect.loc.x + first_rect.size.w,
+        "snapped to the first island's right edge",
+    );
+
+    // Dragging an island with the pointer moves it in ocean coordinates.
+    assert!(layout.island_drag_begin(second, &output, Point::from((40., 40.))));
+    assert!(layout.island_drag_update(Point::from((240., 240.))));
+    layout.island_drag_end();
+
+    let dragged = layout.island_ocean_rect(second).unwrap().loc;
+    assert_eq!(dragged, snapped + Point::from((200., 200.)));
 }

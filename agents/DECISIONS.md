@@ -145,3 +145,40 @@
 - Known limits (deferred): cross-monitor rendering still mixes output scales, camera zoom is not
   reflected in IPC layouts, and the overview keeps its own zoom semantics.
 - Reversible: yes
+
+## [2026-10-08] P7: islands are shared ocean objects; monitors are cameras (model change)
+- Decision (user): monitors are cameras on one shared space, and there is **one island by default**.
+  `Island.origin` is now the truth for island placement; the per-monitor column/stack geometry, the
+  foreign-island placement machinery and monitor-order columns are gone.
+- `Monitor.island_ids` survives as the monitor's **view order** (which islands its camera can switch
+  between); a new island joins every monitor's order. Camera home interpolates over the origins of the
+  islands the fractional view-order index falls between, so island switches and touchpad gestures keep
+  working unchanged. Switching resets pan and keeps zoom.
+- Rendering and hit-testing cover **every island in view** through every camera (no own/foreign split);
+  paint order is free windows, then islands in ocean order. Insert position comes from the pointer's ocean
+  position: over an island it joins that island, on open ocean it creates a new one.
+- Islands are created by `new-island`, by named workspaces in the config (laid out in a row) and by
+  dropping a dragged window on open ocean (P8); automatic placements skip over existing islands so they
+  never overlap. Islands can be dragged with Mod + pointer on their background, or with
+  `move-island-{left,right,up,down}`; both snap to other islands' and free windows' edges.
+- An island is configured by the first camera that claims it (output, size, scale, options); a camera of a
+  different size shows it as it is. `Layout::refresh` refreshes each island once with the strongest claim
+  from the cameras looking at it (otherwise a shared island's windows toggled activation per camera).
+- Monitor add/remove no longer creates or redistributes islands; islands outlive the cameras.
+- Known state: the layout test suite is green (117 tests). 10 compositor tests are red because they encode
+  the pre-change model (per-monitor workspaces, floating-layer behaviour, workspace->output targeting):
+  tests::floating::{resize_in_steps, resize_to_different_size, resize_to_different_then_same,
+  unfocus_preserves_current_size, state_change_doesnt_break_use_window_size,
+  unfullscreen_to_same_size_windowed_fullscreen_floating, unmaximize_to_same_size_windowed_fullscreen_floating},
+  tests::fullscreen::{windowed_fullscreen, windowed_fullscreen_chain},
+  tests::window_opening::target_output_and_workspaces. They are to be rewritten with P9 (floating -> free)
+  and the remaining model updates.
+- Reversible: yes (large revert)
+
+## [2026-10-08] P8: dragging a window out makes an island; floating is what frees a window
+- Decision (user): dragging a window out of an island always makes a **new island** there containing it;
+  only *floating* a window makes it a truly free window. Dropping on an existing island still inserts.
+- Implementation: `interactive_move_end` resolves the drop before touching the monitor set; on open ocean
+  it creates an island centred on the pointer (`add_island_at`) and inserts the tile into it, otherwise it
+  inserts into the island under the pointer. Drag-out-to-free (P4) is superseded by this.
+- Reversible: yes

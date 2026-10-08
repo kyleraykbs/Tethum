@@ -4475,9 +4475,6 @@ impl Europa {
         let mon = self.layout.monitor_for_output(output).unwrap();
         let zoom = mon.overview_zoom();
 
-        // Islands owned by other monitors that this camera can see (empty with one monitor).
-        let placements = self.layout.foreign_island_placements(output);
-
         // Get layer-shell elements.
         let layer_map = layer_map_for_output(output);
 
@@ -4548,10 +4545,11 @@ impl Europa {
 
             mon.render_insert_hint_between_workspaces(ctx.renderer, &mut |elem| push(elem.into()));
 
-            mon.render_workspaces(self.layout.ocean(), &placements, ctx.r(), focus_ring, &mut |elem| push(elem.into()));
+            mon.render_workspaces(self.layout.ocean(), ctx.r(), focus_ring, &mut |elem| push(elem.into()));
 
             // Free windows are ocean-level, so this camera draws the ones it can see.
             mon.render_free_windows(
+                self.layout.ocean(),
                 self.layout.ocean().free(),
                 ctx.r(),
                 focus_ring_free,
@@ -4560,7 +4558,7 @@ impl Europa {
 
             // Snap guides while dragging a free window.
             if let Some(snap) = self.layout.free_snap_guides() {
-                for rect in mon.snap_guide_rects(snap) {
+                for rect in mon.snap_guide_rects(self.layout.ocean(), snap) {
                     let buffer = SolidColorBuffer::new(rect.size, SNAP_GUIDE_COLOR);
                     let elem = SolidColorRenderElement::from_buffer(
                         &buffer,
@@ -4611,10 +4609,11 @@ impl Europa {
                 push_popups_from_layer!(Layer::Background, ns, xray_pos, process!(geo));
             }
 
-            mon.render_workspaces(self.layout.ocean(), &placements, ctx.r(), focus_ring, &mut |elem| push(elem.into()));
+            mon.render_workspaces(self.layout.ocean(), ctx.r(), focus_ring, &mut |elem| push(elem.into()));
 
             // Free windows are ocean-level, so this camera draws the ones it can see.
             mon.render_free_windows(
+                self.layout.ocean(),
                 self.layout.ocean().free(),
                 ctx.r(),
                 focus_ring_free,
@@ -4623,7 +4622,7 @@ impl Europa {
 
             // Snap guides while dragging a free window.
             if let Some(snap) = self.layout.free_snap_guides() {
-                for rect in mon.snap_guide_rects(snap) {
+                for rect in mon.snap_guide_rects(self.layout.ocean(), snap) {
                     let buffer = SolidColorBuffer::new(rect.size, SNAP_GUIDE_COLOR);
                     let elem = SolidColorRenderElement::from_buffer(
                         &buffer,

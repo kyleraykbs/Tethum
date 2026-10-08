@@ -13,7 +13,7 @@ use smithay::utils::{Logical, Point, Rectangle, Size};
 use super::insert_hint_element::{InsertHintElement, InsertHintRenderElement};
 use super::free::FreeSpace;
 use crate::layout::FreeSnap;
-use super::ocean::{Camera, Island, IslandId, IslandPlacement, Ocean};
+use super::ocean::{Camera, Island, IslandId, Ocean};
 use super::scrolling::{Column, ColumnWidth};
 use super::tile::{Tile, TileRenderElement};
 use super::workspace::{
@@ -70,14 +70,6 @@ pub struct Monitor<W: LayoutElement> {
     working_area: Rectangle<f64, Logical>,
     /// Camera viewing the ocean through this output.
     pub camera: Camera,
-    /// Ocean-absolute x of this monitor's island column.
-    ///
-    /// Island stacks sit side by side in monitor order; [`Layout::refresh_monitor_columns`]
-    /// keeps this up to date. Own-stack geometry cancels it out, foreign islands and free
-    /// windows do not, so it is the anchor that makes ocean coordinates real per camera.
-    ///
-    /// [`Layout::refresh_monitor_columns`]: super::Layout::refresh_monitor_columns
-    pub(super) column_x: f64,
     // Must always contain at least one.
     pub(super) island_ids: Vec<IslandId>,
     /// Index of the currently active workspace.
@@ -151,8 +143,10 @@ pub(super) enum InsertPosition {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum InsertWorkspace {
+    /// An island that already exists.
     Existing(WorkspaceId),
-    NewAt(usize),
+    /// Open ocean: the window lands on a new island created at the drop point.
+    NewIsland,
 }
 
 #[derive(Debug)]
@@ -274,7 +268,7 @@ impl InsertWorkspace {
     fn existing_id(self) -> Option<WorkspaceId> {
         match self {
             InsertWorkspace::Existing(id) => Some(id),
-            InsertWorkspace::NewAt(_) => None,
+            InsertWorkspace::NewIsland => None,
         }
     }
 }
@@ -309,7 +303,7 @@ impl<W: LayoutElement> Monitor<W> {
     pub fn new(
         output: Output,
         ocean: &mut Ocean<W>,
-        mut island_ids: Vec<IslandId>,
+        island_ids: Vec<IslandId>,
         ws_id_to_activate: Option<WorkspaceId>,
         clock: Clock,
         base_options: Rc<Options>,
@@ -322,31 +316,28 @@ impl<W: LayoutElement> Monitor<W> {
         let view_size = output_size(&output);
         let working_area = compute_working_area(&output);
 
-        // Prepare the islands: set output, empty first, empty last.
+        // Islands are shared ocean objects: a monitor joins the existing ones and only
+        // configures the island its camera is on.
         let mut active_workspace_idx = 0;
 
         for (idx, &id) in island_ids.iter().enumerate() {
-            let ws = ocean
-                .workspace_mut(id)
-                .expect("island for monitor stack missing from ocean");
-            assert!(ws.has_windows_or_name());
-
-            ws.set_output(Some(output.clone()));
-            ws.update_config(options.clone());
-
             if ws_id_to_activate.is_some_and(|id2| id == id2) {
                 active_workspace_idx = idx;
             }
         }
 
-        if options.layout.empty_workspace_above_first && !island_ids.is_empty() {
-            let ws = Workspace::new(output.clone(), clock.clone(), options.clone());
-            island_ids.insert(0, ocean.insert(Island::new(ws)));
-            active_workspace_idx += 1;
-        }
+        if let Some(&id) = island_ids.get(active_workspace_idx) {
+            let ws = ocean
+                .workspace_mut(id)
+                .expect("island missing from ocean");
 
-        let ws = Workspace::new(output.clone(), clock.clone(), options.clone());
-        island_ids.push(ocean.insert(Island::new(ws)));
+            // First claim only: the island keeps the size of the camera that created it.
+            if ws.current_output().is_none() {
+                ws.set_output(Some(output.clone()));
+                ws.update_output_size();
+                ws.update_config(options.clone());
+            }
+        }
 
         Self {
             _phantom: std::marker::PhantomData,
@@ -356,7 +347,6 @@ impl<W: LayoutElement> Monitor<W> {
             view_size,
             working_area,
             camera: Default::default(),
-            column_x: 0.,
             island_ids,
             active_workspace_idx,
             previous_workspace_id: None,
@@ -373,17 +363,10 @@ impl<W: LayoutElement> Monitor<W> {
         }
     }
 
-    pub fn into_island_ids(mut self, ocean: &mut Ocean<W>) -> Vec<IslandId> {
-        self.island_ids.retain(|&id| {
-            let keep = ocean
-                .workspace(id)
-                .is_some_and(|ws| ws.has_windows_or_name());
-            if !keep {
-                ocean.remove(id);
-            }
-            keep
-        });
-
+    pub fn into_island_ids(self, ocean: &mut Ocean<W>) -> Vec<IslandId> {
+        // Islands are shared ocean objects: they outlive the monitors looking at them, so this
+        // only clears the output association. (Empty islands are cleaned up by the actions
+        // that make them empty, not by a monitor going away.)
         for &id in &self.island_ids {
             if let Some(ws) = ocean.workspace_mut(id) {
                 ws.set_output(None);
@@ -469,7 +452,35 @@ impl<W: LayoutElement> Monitor<W> {
             self.clock.clone(),
             self.options.clone(),
         );
-        let id = ocean.insert(Island::new(ws));
+
+        // Islands live in the ocean, not in a stack: place the new one next to the island it
+        // is inserted after (or before the first one at the start).
+        let offset = self.island_placement_offset();
+        let anchor = if idx == 0 {
+            self.island_origin_at(ocean, 0) - offset
+        } else {
+            self.island_origin_at(ocean, idx - 1) + offset
+        };
+
+        // Islands never overlap: skip over any that are already in the way.
+        let mut origin = anchor;
+        for _ in 0..ocean.iter().count() + 1 {
+            let candidate = Rectangle::new(origin, self.view_size);
+            let overlaps = ocean.iter().any(|island| {
+                let rect = Rectangle::new(island.origin, island.workspace.view_size());
+                rect.overlaps(candidate)
+            });
+
+            if !overlaps {
+                break;
+            }
+
+            origin += offset;
+        }
+
+        let mut island = Island::new(ws);
+        island.origin = origin;
+        let id = ocean.insert(island);
 
         self.island_ids.insert(idx, id);
         if idx <= self.active_workspace_idx {
@@ -1231,7 +1242,10 @@ impl<W: LayoutElement> Monitor<W> {
             }
         }
 
-        for (id, geo) in self.workspace_geos_with_ids(true) {
+        for idx in 0..self.island_ids.len() {
+            let id = self.island_ids[idx];
+            let geo = self.island_output_geo_at(ocean, idx);
+
             let ws = ocean
                 .workspace_mut(id)
                 .expect("island missing from ocean");
@@ -1284,41 +1298,10 @@ impl<W: LayoutElement> Monitor<W> {
                         error!("insert hint workspace missing from monitor");
                     }
                 }
-                InsertWorkspace::NewAt(ws_idx) => {
-                    let scale = self.scale.fractional_scale();
-                    let zoom = self.overview_zoom();
-                    let gap = self.workspace_gap(zoom);
-
-                    let hint_gap = round_logical_in_physical(scale, gap * 0.1);
-                    let hint_height = gap - hint_gap * 2.;
-
-                    let next_ws_geo = self.workspaces_render_geo().nth(ws_idx).unwrap();
-                    let hint_width = round_logical_in_physical(scale, next_ws_geo.size.w * 0.75);
-                    let hint_x =
-                        round_logical_in_physical(scale, (next_ws_geo.size.w - hint_width) / 2.);
-
-                    let hint_loc_diff = Point::from((-hint_x, hint_height + hint_gap));
-                    let hint_loc = next_ws_geo.loc - hint_loc_diff;
-                    let hint_size = Size::from((hint_width, hint_height));
-
-                    // Sometimes the hint ends up 1 px wider than necessary and/or 1 px
-                    // narrower than necessary. The values here seem correct. Might have to do with
-                    // how zooming out currently doesn't round to output scale properly.
-
-                    // Compute view rect as if we're above the next workspace (rather than below
-                    // the previous one).
-                    let view_rect = Rectangle::new(hint_loc_diff, next_ws_geo.size);
-
-                    self.insert_hint_element.update_render_elements(
-                        hint_size,
-                        view_rect,
-                        CornerRadius::default(),
-                        scale,
-                    );
-                    self.insert_hint_render_loc = Some(InsertHintRenderLoc {
-                        workspace: hint.workspace,
-                        location: hint_loc,
-                    });
+                InsertWorkspace::NewIsland => {
+                    // Dropping on open ocean creates an island at the drop point, so there is no
+                    // edge to hint at: the dragged window itself is the feedback.
+                    let _ = ocean;
                 }
             }
         }
@@ -1343,6 +1326,12 @@ impl<W: LayoutElement> Monitor<W> {
 
         for &id in &self.island_ids {
             if let Some(ws) = ocean.workspace_mut(id) {
+                // Only the islands this monitor owns take its options; shared islands keep the
+                // config of the camera that claimed them.
+                if ws.current_output() != Some(&self.output) {
+                    continue;
+                }
+
                 ws.update_config(options.clone());
             }
         }
@@ -1540,53 +1529,76 @@ impl<W: LayoutElement> Monitor<W> {
             .to_logical(scale)
     }
 
-    /// Distance between island origins in this monitor's stack, at rest (zoom 1).
-    pub fn island_step(&self) -> f64 {
-        self.workspace_size_with_gap(1.).h
-    }
-
-    /// Size of an island in this monitor's stack, at rest (zoom 1).
+    /// Size of an island, at rest (zoom 1).
     ///
-    /// An island occupies exactly the monitor's view at rest.
+    /// An island occupies exactly a monitor's view at rest.
     pub fn island_size(&self) -> Size<f64, Logical> {
         self.view_size
     }
 
+    /// Ocean-absolute origin of the island at a view-order index (zero when missing).
+    fn island_origin_at(&self, ocean: &Ocean<W>, idx: usize) -> Point<f64, Logical> {
+        self.island_ids
+            .get(idx)
+            .and_then(|&id| ocean.island(id))
+            .map(|island| island.origin)
+            .unwrap_or_default()
+    }
+
+    /// Ocean-absolute position of this camera's home at the fractional view-order index.
+    ///
+    /// Islands sit at their own ocean origins, so the home interpolates between the origins of
+    /// the islands the index falls between. Island switches and touchpad gestures animate that
+    /// index, which is therefore also the switch animation.
+    fn home_at_render_idx(&self, ocean: &Ocean<W>) -> Point<f64, Logical> {
+        let idx = self.workspace_render_idx();
+        let last = self.island_ids.len().saturating_sub(1);
+
+        if idx <= 0. {
+            return self.island_origin_at(ocean, 0);
+        }
+        if idx >= last as f64 {
+            return self.island_origin_at(ocean, last);
+        }
+
+        let from = idx.floor() as usize;
+        let t = idx - from as f64;
+        let a = self.island_origin_at(ocean, from);
+        let b = self.island_origin_at(ocean, from + 1);
+        a + (b - a).upscale(t)
+    }
+
     /// Ocean-absolute position of this camera's home view top-left.
     ///
-    /// The home view shows the active island (the one at `workspace_render_idx()`), and island
-    /// stacks start at the monitor's column and step downward.
-    pub fn camera_home_ocean(&self) -> Point<f64, Logical> {
-        Point::from((
-            self.column_x,
-            self.workspace_render_idx() * self.island_step(),
-        ))
+    /// The home view shows the island the camera is currently on (at `workspace_render_idx()`).
+    pub fn camera_home_ocean(&self, ocean: &Ocean<W>) -> Point<f64, Logical> {
+        self.home_at_render_idx(ocean)
     }
 
     /// The ocean rectangle this camera currently sees.
     ///
     /// The camera zooms about the view's centre, so zooming in narrows the visible band around
     /// the centre rather than around the view's top-left corner.
-    pub fn ocean_view_rect(&self) -> Rectangle<f64, Logical> {
+    pub fn ocean_view_rect(&self, ocean: &Ocean<W>) -> Rectangle<f64, Logical> {
         let zoom = self.view_zoom();
         let size = self.view_size.downscale(zoom);
         let center = self.view_size.to_point().downscale(2.);
         let shrink = center - size.to_point().downscale(2.);
 
-        let home = self.camera_home_ocean() + self.camera.pan + shrink;
+        let home = self.camera_home_ocean(ocean) + self.camera.pan + shrink;
         Rectangle::new(home, size)
     }
 
     /// Maps an output-local point to ocean-absolute coordinates.
-    pub fn output_to_ocean(&self, pos: Point<f64, Logical>) -> Point<f64, Logical> {
+    pub fn output_to_ocean(&self, ocean: &Ocean<W>, pos: Point<f64, Logical>) -> Point<f64, Logical> {
         let zoom = self.overview_zoom();
         let base = self.unzoom_about_center(pos) - self.static_offset(zoom);
-        self.camera_home_ocean() + self.camera.pan + base.downscale(zoom)
+        self.camera_home_ocean(ocean) + self.camera.pan + base.downscale(zoom)
     }
 
-    /// Horizontal distance between this monitor's island column and the next, at rest.
-    pub fn column_width(&self) -> f64 {
-        self.view_size.w + self.workspace_gap(1.)
+    /// Where a new island is placed relative to this one: to its right, with the island gap.
+    pub fn island_placement_offset(&self) -> Point<f64, Logical> {
+        Point::from((self.view_size.w + self.workspace_gap(1.), 0.))
     }
 
     pub(super) fn set_overview_progress(&mut self, progress: Option<&super::OverviewProgress>) {
@@ -1685,41 +1697,82 @@ impl<W: LayoutElement> Monitor<W> {
         }
     }
 
-    pub fn workspaces_render_geo(&self) -> impl Iterator<Item = Rectangle<f64, Logical>> + '_ {
+    /// Output-local geometry of every island in this camera's view order.
+    ///
+    /// Islands sit at their own ocean origins, so this is just the camera transform applied to
+    /// each origin. (One entry per island, plus one past the end for insert hints.)
+    pub fn workspaces_render_geo<'a>(
+        &'a self,
+        ocean: &'a Ocean<W>,
+    ) -> impl Iterator<Item = Rectangle<f64, Logical>> + 'a {
         let scale = self.scale.fractional_scale();
-        let zoom = self.overview_zoom();
 
-        let ws_size = self.workspace_size(zoom);
-        let gap = self.workspace_gap(zoom);
-        let ws_height_with_gap = ws_size.h + gap;
-
-        let static_offset = self.static_offset(zoom);
-
-        let first_ws_y = -self.workspace_render_idx() * ws_height_with_gap;
-        let first_ws_y = round_logical_in_physical(scale, first_ws_y);
-
-        // The camera pans the view over the ocean: subtract its offset from every
-        // island's home position.
-        let pan = self.camera.pan;
+        let size = self.island_size().upscale(self.view_zoom());
+        let size = size.to_physical_precise_ceil(scale).to_logical(scale);
 
         // Return position for one-past-last workspace too.
-        (0..=self.island_ids.len()).map(move |idx| {
-            let y = first_ws_y + idx as f64 * ws_height_with_gap;
-            let loc = Point::from((0., y)) + static_offset - pan;
+        (0..=self.island_ids.len()).map(move |idx| Rectangle::new(self.island_output_loc_at(ocean, idx), size))
+    }
 
-            // The camera zoom scales the whole view about its centre, on top of the overview.
-            let loc = self.zoom_about_center(loc);
+    /// Output-local top-left of the island at a view-order index (zero when missing).
+    fn island_output_loc_at(&self, ocean: &Ocean<W>, idx: usize) -> Point<f64, Logical> {
+        let scale = self.scale.fractional_scale();
+        let origin = self.island_origin_at(ocean, idx);
+        let loc = self.ocean_to_output(ocean, origin);
 
-            // Even though all components that go into loc are rounded to physical pixels, the
-            // floating point addition may lose precision. This can result for example in the
-            // current workspace having y = 0.0000000000002 and thus missing pointer hits at the
-            // monitor edge with y = 0. So, post-round the location too.
-            let loc = loc.to_physical_precise_round(scale).to_logical(scale);
+        // Even though all components that go into loc are rounded to physical pixels, the
+        // floating point addition may lose precision. This can result for example in the
+        // current workspace having y = 0.0000000000002 and thus missing pointer hits at the
+        // monitor edge with y = 0. So, post-round the location too.
+        loc.to_physical_precise_round(scale).to_logical(scale)
+    }
 
-            let ws_size = ws_size.upscale(self.camera.zoom);
+    /// Output-local geometry of the island at a view-order index.
+    fn island_output_geo_at(&self, ocean: &Ocean<W>, idx: usize) -> Rectangle<f64, Logical> {
+        let scale = self.scale.fractional_scale();
 
-            Rectangle::new(loc, ws_size)
-        })
+        let size = self.island_size().upscale(self.view_zoom());
+        let size = size.to_physical_precise_ceil(scale).to_logical(scale);
+
+        Rectangle::new(self.island_output_loc_at(ocean, idx), size)
+    }
+
+    /// Output-local geometry of an island, from its ocean origin.
+    pub fn island_output_geo(
+        &self,
+        ocean: &Ocean<W>,
+        island: &Island<W>,
+    ) -> Rectangle<f64, Logical> {
+        let scale = self.scale.fractional_scale();
+
+        let size = island.workspace.view_size().upscale(self.view_zoom());
+        let size = size.to_physical_precise_ceil(scale).to_logical(scale);
+
+        let loc = self.ocean_to_output(ocean, island.origin);
+        let loc = loc.to_physical_precise_round(scale).to_logical(scale);
+
+        Rectangle::new(loc, size)
+    }
+
+    /// Every island in the ocean that this camera can see, in ocean order.
+    ///
+    /// Islands are shared objects: a camera draws whichever of them its view covers, whether
+    /// or not they are in its view order.
+    pub fn islands_with_render_geo<'a>(
+        &'a self,
+        ocean: &'a Ocean<W>,
+    ) -> impl Iterator<Item = (&'a Workspace<W>, Rectangle<f64, Logical>)> + 'a {
+        let output_geo = Rectangle::from_size(self.view_size);
+
+        ocean
+            .iter()
+            .map(move |island| {
+                (
+                    &island.workspace,
+                    self.island_output_geo(ocean, island),
+                )
+            })
+            .filter(move |(_ws, geo)| geo.intersection(output_geo).is_some())
     }
 
     pub fn workspaces_with_render_geo_cull<'a>(
@@ -1729,7 +1782,7 @@ impl<W: LayoutElement> Monitor<W> {
     ) -> impl Iterator<Item = (&'a Workspace<W>, Rectangle<f64, Logical>)> {
         let output_geo = Rectangle::from_size(self.view_size);
 
-        let geo = self.workspaces_render_geo();
+        let geo = self.workspaces_render_geo(ocean);
         zip(
             self.island_ids
                 .iter()
@@ -1747,46 +1800,13 @@ impl<W: LayoutElement> Monitor<W> {
         self.workspaces_with_render_geo_cull(ocean, true)
     }
 
-    /// Output-local geometry of an island owned by another monitor, as seen by this camera.
-    fn island_output_geo(&self, place: &IslandPlacement<W>) -> Rectangle<f64, Logical> {
-        let scale = self.scale.fractional_scale();
-        let zoom = self.overview_zoom();
-
-        let size = place.size.upscale(self.view_zoom());
-        let size = size.to_physical_precise_ceil(scale).to_logical(scale);
-
-        // Camera transform: the placement is home-relative, so subtract the pan, then zoom
-        // (the same order niri uses for its own islands), center the zoomed-out island like
-        // `workspaces_render_geo()` does, and finally apply the camera zoom about the centre.
-        let loc = (place.home_rel - self.camera.pan).upscale(zoom) + self.static_offset(zoom);
-        let loc = self.zoom_about_center(loc);
-        let loc = loc.to_physical_precise_round(scale).to_logical(scale);
-
-        Rectangle::new(loc, size)
-    }
-
-    /// Islands owned by *other* monitors that intersect this output, with output-local geometry.
-    ///
-    /// Culled unconditionally: unlike this monitor's own islands, they never have "moving
-    /// between workspaces" elements that need rendering while off-screen.
-    pub fn foreign_workspaces_with_render_geo<'a>(
-        &'a self,
-        placements: &'a [IslandPlacement<'a, W>],
-    ) -> impl Iterator<Item = (&'a Workspace<W>, Rectangle<f64, Logical>)> + 'a {
-        let output_geo = Rectangle::from_size(self.view_size);
-
-        placements
-            .iter()
-            .map(move |place| (place.workspace, self.island_output_geo(place)))
-            .filter(move |(_ws, geo)| geo.intersection(output_geo).is_some())
-    }
-
     /// Output-local geometry a free window would have, given its ocean-absolute position.
     ///
     /// Mirrors what an island does: zoom scales everything about the view's top-left, then
     /// the static offset centers the zoomed-out content.
     pub fn free_window_output_geo(
         &self,
+        ocean: &Ocean<W>,
         ocean_pos: Point<f64, Logical>,
         size: Size<f64, Logical>,
     ) -> Rectangle<f64, Logical> {
@@ -1795,7 +1815,7 @@ impl<W: LayoutElement> Monitor<W> {
         let size = size.upscale(self.view_zoom());
         let size = size.to_physical_precise_ceil(scale).to_logical(scale);
 
-        let loc = self.ocean_to_output(ocean_pos);
+        let loc = self.ocean_to_output(ocean, ocean_pos);
         let loc = loc.to_physical_precise_round(scale).to_logical(scale);
 
         Rectangle::new(loc, size)
@@ -1805,8 +1825,12 @@ impl<W: LayoutElement> Monitor<W> {
     ///
     /// This is the coordinate space `Tile::render()` expects for a free window: elements come
     /// out in output coordinates, so zoom is applied by rescaling them about the origin.
-    fn ocean_to_view_unzoomed(&self, ocean_pos: Point<f64, Logical>) -> Point<f64, Logical> {
-        ocean_pos - self.camera_home_ocean() - self.camera.pan
+    fn ocean_to_view_unzoomed(
+        &self,
+        ocean: &Ocean<W>,
+        ocean_pos: Point<f64, Logical>,
+    ) -> Point<f64, Logical> {
+        ocean_pos - self.camera_home_ocean(ocean) - self.camera.pan
     }
 
     /// Output pixels per ocean logical unit: niri's overview zoom times the camera zoom.
@@ -1830,9 +1854,13 @@ impl<W: LayoutElement> Monitor<W> {
     ///
     /// Islands, free windows and foreign islands all go through this: the ocean is one space and
     /// a camera is one transform over it.
-    pub fn ocean_to_output(&self, ocean_pos: Point<f64, Logical>) -> Point<f64, Logical> {
+    pub fn ocean_to_output(
+        &self,
+        ocean: &Ocean<W>,
+        ocean_pos: Point<f64, Logical>,
+    ) -> Point<f64, Logical> {
         let zoom = self.overview_zoom();
-        let base = self.ocean_to_view_unzoomed(ocean_pos).upscale(zoom) + self.static_offset(zoom);
+        let base = self.ocean_to_view_unzoomed(ocean, ocean_pos).upscale(zoom) + self.static_offset(zoom);
         self.zoom_about_center(base)
     }
 
@@ -1840,14 +1868,14 @@ impl<W: LayoutElement> Monitor<W> {
     ///
     /// Guides are one-pixel lines across the view at the ocean coordinates the dragged window
     /// aligned to; they follow the camera like everything else on the ocean.
-    pub fn snap_guide_rects(&self, snap: FreeSnap) -> Vec<Rectangle<f64, Logical>> {
+    pub fn snap_guide_rects(&self, ocean: &Ocean<W>, snap: FreeSnap) -> Vec<Rectangle<f64, Logical>> {
         const THICKNESS: f64 = 1.;
 
         let view = Rectangle::from_size(self.view_size);
         let mut rects = Vec::new();
 
         if let Some(x) = snap.x {
-            let loc = self.ocean_to_view_unzoomed(Point::from((x, 0.)));
+            let loc = self.ocean_to_view_unzoomed(ocean, Point::from((x, 0.)));
             let rect = Rectangle::new(
                 Point::from((loc.x, 0.)),
                 Size::from((THICKNESS, self.view_size.h)),
@@ -1858,7 +1886,7 @@ impl<W: LayoutElement> Monitor<W> {
         }
 
         if let Some(y) = snap.y {
-            let loc = self.ocean_to_view_unzoomed(Point::from((0., y)));
+            let loc = self.ocean_to_view_unzoomed(ocean, Point::from((0., y)));
             let rect = Rectangle::new(
                 Point::from((0., loc.y)),
                 Size::from((self.view_size.w, THICKNESS)),
@@ -1918,6 +1946,7 @@ impl<W: LayoutElement> Monitor<W> {
     /// own zoom and scale.
     pub fn render_free_windows<R: EuropaRenderer>(
         &self,
+        ocean: &Ocean<W>,
         free: &FreeSpace<W>,
         mut ctx: RenderCtx<R>,
         focus_ring: bool,
@@ -1935,12 +1964,12 @@ impl<W: LayoutElement> Monitor<W> {
         let active = free.active_window_id();
 
         for (tile, pos) in free.tiles_with_render_positions() {
-            let geo = self.free_window_output_geo(pos, tile.tile_size());
+            let geo = self.free_window_output_geo(ocean, pos, tile.tile_size());
             if geo.intersection(output_geo).is_none() {
                 continue;
             }
 
-            let loc = self.ocean_to_view_unzoomed(pos);
+            let loc = self.ocean_to_view_unzoomed(ocean, pos);
             let focus_ring = focus_ring && Some(tile.window().id()) == active;
             let xray_pos = XrayPos::new(geo.loc, zoom);
 
@@ -1969,7 +1998,7 @@ impl<W: LayoutElement> Monitor<W> {
     ) -> impl Iterator<Item = ((usize, &'a Workspace<W>), Rectangle<f64, Logical>)> {
         let output_geo = Rectangle::from_size(self.view_size);
 
-        let geo = self.workspaces_render_geo();
+        let geo = self.workspaces_render_geo(ocean);
         zip(
             self.island_ids
                 .iter()
@@ -1991,13 +2020,14 @@ impl<W: LayoutElement> Monitor<W> {
     /// Yields ids rather than `&mut Workspace` because mutable lookups must go
     /// through `Ocean` at the call site (borrowck forbids returning refs derived
     /// from a captured `&mut`).
-    pub fn workspace_geos_with_ids(
-        &self,
+    pub fn workspace_geos_with_ids<'a>(
+        &'a self,
+        ocean: &'a Ocean<W>,
         cull: bool,
-    ) -> impl Iterator<Item = (IslandId, Rectangle<f64, Logical>)> + '_ {
+    ) -> impl Iterator<Item = (IslandId, Rectangle<f64, Logical>)> + 'a {
         let output_geo = Rectangle::from_size(self.view_size);
 
-        let geo = self.workspaces_render_geo();
+        let geo = self.workspaces_render_geo(ocean);
         zip(self.island_ids.iter().copied(), geo)
             // Cull out workspaces outside the output.
             .filter(move |(_id, geo)| !cull || geo.intersection(output_geo).is_some())
@@ -2044,43 +2074,13 @@ impl<W: LayoutElement> Monitor<W> {
         let zoom = self.view_zoom();
 
         for (tile, pos) in ocean.free().tiles_with_render_positions() {
-            let output_pos = self.ocean_to_output(pos);
+            let output_pos = self.ocean_to_output(ocean, pos);
             let local = (pos_within_output - output_pos).downscale(zoom);
             if let Some(hit) = tile.hit(local) {
                 return Some((
                     tile.window(),
                     hit.scale_win_pos(zoom).offset_win_pos(output_pos),
                 ));
-            }
-        }
-
-        None
-    }
-
-    /// Island windows of *other* monitors that this camera draws, under a point.
-    ///
-    /// Anything the camera renders is clickable; the hit offset is converted back to output
-    /// coordinates, like for this monitor's own islands.
-    pub fn foreign_window_under<'a, 'p>(
-        &self,
-        placements: &'p [IslandPlacement<'a, W>],
-        pos_within_output: Point<f64, Logical>,
-    ) -> Option<(&'a W, HitType)> {
-        if self.overview_progress.is_some() {
-            return None;
-        }
-
-        let zoom = self.view_zoom();
-
-        for place in placements {
-            let geo = self.island_output_geo(place);
-            if !geo.contains(pos_within_output) {
-                continue;
-            }
-
-            let pos_within_workspace = (pos_within_output - geo.loc).downscale(zoom);
-            if let Some((win, hit)) = place.workspace.window_under(pos_within_workspace) {
-                return Some((win, hit.scale_win_pos(zoom).offset_win_pos(geo.loc)));
             }
         }
 
@@ -2097,28 +2097,32 @@ impl<W: LayoutElement> Monitor<W> {
             return Some(hit);
         }
 
-        self.own_window_under(ocean, pos_within_output)
-    }
-
-    /// Window of this monitor's own islands under a point.
-    pub fn own_window_under<'a>(
-        &'a self,
-        ocean: &'a Ocean<W>,
-        pos_within_output: Point<f64, Logical>,
-    ) -> Option<(&'a W, HitType)> {
-        let (ws, geo) = self.workspace_under(ocean, pos_within_output)?;
-
+        // Islands are shared objects: hit whichever of them this camera draws, topmost first
+        // (later islands in ocean order paint on top).
         let zoom = self.view_zoom();
-        let pos_within_workspace = (pos_within_output - geo.loc).downscale(zoom);
-        let (win, hit) = ws.window_under(pos_within_workspace)?;
+        let overview = self.overview_progress.is_some();
 
-        if self.overview_progress.is_some() {
-            // During the overview animation, we cannot do input hits because we cannot really
-            // represent scaled windows properly.
-            Some((win, hit.to_activate()))
-        } else {
-            Some((win, hit.scale_win_pos(zoom).offset_win_pos(geo.loc)))
+        for island in ocean.iter().rev() {
+            let geo = self.island_output_geo(ocean, island);
+            if !geo.contains(pos_within_output) {
+                continue;
+            }
+
+            let pos_within_workspace = (pos_within_output - geo.loc).downscale(zoom);
+            let Some((win, hit)) = island.workspace.window_under(pos_within_workspace) else {
+                continue;
+            };
+
+            if overview {
+                // During the overview animation, we cannot do input hits because we cannot
+                // really represent scaled windows properly.
+                return Some((win, hit.to_activate()));
+            }
+
+            return Some((win, hit.scale_win_pos(zoom).offset_win_pos(geo.loc)));
         }
+
+        None
     }
 
     pub fn resize_edges_under(
@@ -2139,49 +2143,21 @@ impl<W: LayoutElement> Monitor<W> {
         ocean: &Ocean<W>,
         pos_within_output: Point<f64, Logical>,
     ) -> (InsertWorkspace, Rectangle<f64, Logical>) {
-        let mut iter = self.workspaces_with_render_geo_idx(ocean);
+        // Islands are shared objects at their own ocean positions, so the drop point decides:
+        // over an island it joins that island, on open ocean it lands on a new one.
+        let pos_in_ocean = self.output_to_ocean(ocean, pos_within_output);
 
-        let dummy = Rectangle::default();
-
-        // Monitors always have at least one workspace.
-        let ((idx, ws), geo) = iter.next().unwrap();
-
-        // Check if above first.
-        if pos_within_output.y < geo.loc.y {
-            return (InsertWorkspace::NewAt(idx), dummy);
-        }
-
-        let contains = move |geo: Rectangle<f64, Logical>| {
-            geo.loc.y <= pos_within_output.y && pos_within_output.y < geo.loc.y + geo.size.h
-        };
-
-        // Check first.
-        if contains(geo) {
-            return (InsertWorkspace::Existing(ws.id()), geo);
-        }
-
-        let mut last_geo = geo;
-        let mut last_idx = idx;
-        for ((idx, ws), geo) in iter {
-            // Check gap above.
-            let gap_loc = Point::from((last_geo.loc.x, last_geo.loc.y + last_geo.size.h));
-            let gap_size = Size::from((geo.size.w, geo.loc.y - gap_loc.y));
-            let gap_geo = Rectangle::new(gap_loc, gap_size);
-            if contains(gap_geo) {
-                return (InsertWorkspace::NewAt(idx), dummy);
+        for island in ocean.iter().rev() {
+            let rect = Rectangle::new(island.origin, island.workspace.view_size());
+            if !rect.contains(pos_in_ocean) {
+                continue;
             }
 
-            // Check workspace itself.
-            if contains(geo) {
-                return (InsertWorkspace::Existing(ws.id()), geo);
-            }
-
-            last_geo = geo;
-            last_idx = idx;
+            let geo = self.island_output_geo(ocean, island);
+            return (InsertWorkspace::Existing(island.id()), geo);
         }
 
-        // Anything below.
-        (InsertWorkspace::NewAt(last_idx + 1), dummy)
+        (InsertWorkspace::NewIsland, Rectangle::default())
     }
 
     pub fn render_above_top_layer(&self, ocean: &Ocean<W>) -> bool {
@@ -2207,7 +2183,7 @@ impl<W: LayoutElement> Monitor<W> {
         let Some(render_loc) = self.insert_hint_render_loc else {
             return;
         };
-        let InsertWorkspace::NewAt(_) = render_loc.workspace else {
+        let InsertWorkspace::NewIsland = render_loc.workspace else {
             return;
         };
 
@@ -2224,7 +2200,6 @@ impl<W: LayoutElement> Monitor<W> {
     pub fn render_workspaces<R: EuropaRenderer>(
         &self,
         ocean: &Ocean<W>,
-        placements: &[IslandPlacement<W>],
         mut ctx: RenderCtx<R>,
         focus_ring: bool,
         push: &mut dyn FnMut(MonitorRenderElement<R>),
@@ -2292,10 +2267,7 @@ impl<W: LayoutElement> Monitor<W> {
                     )
                 };
 
-            for (ws, geo) in self
-                .workspaces_with_render_geo_cull(ocean, cull)
-                .chain(self.foreign_workspaces_with_render_geo(placements))
-            {
+            for (ws, geo) in self.islands_with_render_geo(ocean) {
                 // Macro instead of closure because ws and insert hint have different elem types.
                 macro_rules! push {
                     () => {{
@@ -2691,93 +2663,27 @@ impl<W: LayoutElement> Monitor<W> {
             assert!(after_idx < self.island_ids.len());
         }
 
-        assert!(
-            !ocean
-                .workspace(self.island_ids.last().copied().unwrap())
-                .expect("island missing from ocean")
-                .has_windows(),
-            "monitor must have an empty workspace in the end"
-        );
-        if self.options.layout.empty_workspace_above_first {
-            assert!(
-                !ocean
-                    .workspace(self.island_ids.first().copied().unwrap())
-                    .expect("island missing from ocean")
-                    .has_windows(),
-                "first workspace must be empty when empty_workspace_above_first is set"
-            )
-        }
-
-        assert!(
-            ocean
-                .workspace(self.island_ids.last().copied().unwrap())
-                .expect("island missing from ocean")
-                .name
-                .is_none(),
-            "monitor must have an unnamed workspace in the end"
-        );
-        if self.options.layout.empty_workspace_above_first {
-            assert!(
-                ocean
-                    .workspace(self.island_ids.first().copied().unwrap())
-                    .expect("island missing from ocean")
-                    .name
-                    .is_none(),
-                "first workspace must be unnamed when empty_workspace_above_first is set"
-            );
-        }
-
-        if self.options.layout.empty_workspace_above_first {
-            assert!(
-                self.island_ids.len() != 2,
-                "if empty_workspace_above_first is set there must be just 1 or 3+ workspaces"
-            )
-        }
-
-        // If there's no workspace switch in progress, there can't be any non-last non-active
-        // empty workspaces. If empty_workspace_above_first is set then the first workspace
-        // will be empty too.
-        let pre_skip = if self.options.layout.empty_workspace_above_first {
-            1
-        } else {
-            0
-        };
-        if self.workspace_switch.is_none() {
-            for (idx, &id) in self
-                .island_ids
-                .iter()
-                .enumerate()
-                .skip(pre_skip)
-                .rev()
-                // skip last
-                .skip(1)
-            {
-                if idx != self.active_workspace_idx {
-                    assert!(
-                        ocean
-                            .workspace(id)
-                            .expect("island missing from ocean")
-                            .has_windows_or_name(),
-                        "non-active workspace can't be empty and unnamed except the last one"
-                    );
-                }
-            }
-        }
-
-        for &id in &self.island_ids {
-            let workspace = ocean.workspace(id).expect("island missing from ocean");
+        // Islands are shared, so the niri stack bookkeeping (a trailing empty workspace, the
+        // ewaf slot) no longer applies: a view order is just the list of islands this camera
+        // can switch between. Only the island the camera is on is configured by this monitor;
+        // the others keep the config of whichever camera last adopted them.
+        if let Some(&active_id) = self.island_ids.get(self.active_workspace_idx) {
+            let workspace = ocean
+                .workspace(active_id)
+                .expect("island missing from ocean");
             assert_eq!(self.clock, workspace.clock);
 
-            assert_eq!(
-                self.scale().integer_scale(),
-                workspace.scale().integer_scale()
-            );
-            assert_eq!(
-                self.scale().fractional_scale(),
-                workspace.scale().fractional_scale()
-            );
-            assert_eq!(self.view_size, workspace.view_size());
-            assert_eq!(self.working_area, workspace.working_area());
+            // An island keeps the size of the camera that claimed it; a camera of another size
+            // shows it as it is, so only check the geometry when this monitor owns the island.
+            if workspace.current_output() == Some(&self.output) {
+                assert_eq!(self.scale().integer_scale(), workspace.scale().integer_scale());
+                assert_eq!(
+                    self.scale().fractional_scale(),
+                    workspace.scale().fractional_scale()
+                );
+                assert_eq!(self.view_size, workspace.view_size());
+                assert_eq!(self.working_area, workspace.working_area());
+            }
 
             assert_eq!(
                 workspace.base_options, self.options,

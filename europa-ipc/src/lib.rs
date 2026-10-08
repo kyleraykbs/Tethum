@@ -378,6 +378,16 @@ pub enum Action {
         #[cfg_attr(feature = "clap", arg(allow_hyphen_values = true))]
         factor: f64,
     },
+    /// Create a new empty island to the right of the active one and switch to it.
+    NewIsland {},
+    /// Move the active island left over the ocean.
+    MoveIslandLeft {},
+    /// Move the active island right over the ocean.
+    MoveIslandRight {},
+    /// Move the active island up over the ocean.
+    MoveIslandUp {},
+    /// Move the active island down over the ocean.
+    MoveIslandDown {},
     /// Move the focused window between its island's strip and the ocean (free).
     ToggleWindowFree {
         /// Id of the window to move.

@@ -180,13 +180,23 @@ impl<W: LayoutElement> Ocean<W> {
         self.island_mut(id).map(|island| &mut island.workspace)
     }
 
+    /// Moves an island to an ocean-absolute position.
+    pub fn move_island(&mut self, id: WorkspaceId, origin: Point<f64, Logical>) -> bool {
+        let Some(island) = self.island_mut(id) else {
+            return false;
+        };
+
+        island.origin = origin;
+        true
+    }
+
     /// Removes an island, returning it.
     pub fn remove(&mut self, id: WorkspaceId) -> Option<Island<W>> {
         let idx = self.islands.iter().position(|island| island.id() == id)?;
         Some(self.islands.remove(idx))
     }
 
-    pub fn iter(&self) -> impl Iterator<Item = &Island<W>> {
+    pub fn iter(&self) -> impl DoubleEndedIterator<Item = &Island<W>> {
         self.islands.iter()
     }
 

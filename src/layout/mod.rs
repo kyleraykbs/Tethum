@@ -54,7 +54,7 @@ use workspace::{WorkspaceAddWindowTarget, WorkspaceId};
 
 pub use self::monitor::MonitorRenderElement;
 use self::monitor::{Monitor, WorkspaceSwitch};
-use self::ocean::{Island, IslandId, IslandPlacement, Ocean};
+use self::ocean::{Island, IslandId, Ocean};
 use self::workspace::{OutputId, Workspace};
 use crate::animation::{Animation, Clock};
 use crate::input::swipe_tracker::SwipeTracker;
@@ -115,6 +115,30 @@ pub enum Direction {
     Right,
     Up,
     Down,
+}
+
+/// Snaps one axis of a rectangle into alignment with candidate edges.
+///
+/// Returns the snapped start and the edge it aligned to, if any.
+fn snap_axis(edges: &[f64], start: f64, len: f64) -> (f64, Option<f64>) {
+    let mut best: Option<(f64, f64)> = None;
+
+    for &edge in edges {
+        // Align the dragged rectangle's start or end edge to this edge.
+        for delta in [edge - start, edge - (start + len)] {
+            if delta.abs() > SNAP_DISTANCE {
+                continue;
+            }
+            if best.is_none_or(|(best_delta, _)| delta.abs() < best_delta.abs()) {
+                best = Some((delta, edge));
+            }
+        }
+    }
+
+    match best {
+        Some((delta, edge)) => (start + delta, Some(edge)),
+        None => (start, None),
+    }
 }
 
 /// Picks the nearest window in `dir` from `current`, over ocean geometry.
@@ -481,6 +505,8 @@ pub struct Layout<W: LayoutElement> {
     dnd: Option<DndData<W>>,
     /// Ongoing drag of a free window.
     free_drag: Option<FreeWindowDrag<W>>,
+    /// Ongoing drag of a whole island.
+    island_drag: Option<IslandDrag<W>>,
     /// Snap guides for the ongoing free drag, in ocean coordinates.
     free_snap: Option<FreeSnap>,
     /// Clock for driving animations.
@@ -620,6 +646,18 @@ struct InteractiveMoveData<W: LayoutElement> {
     /// config overrides for the workspace where the move originated from. As soon as the window
     /// moves over some different workspace though, this override will reset.
     pub(self) workspace_config: Option<(WorkspaceId, europa_config::LayoutPart)>,
+}
+
+#[derive(Debug)]
+struct IslandDrag<W: LayoutElement> {
+    /// The island being dragged.
+    island_id: IslandId,
+    /// Output the pointer is on.
+    output: Output,
+    /// Offset from the island's origin to the pointer, in ocean coordinates.
+    grab_offset: Point<f64, Logical>,
+    /// _Phantom data for the window type.
+    _phantom: std::marker::PhantomData<W>,
 }
 
 /// Ongoing drag of a free window.
@@ -925,6 +963,7 @@ impl<W: LayoutElement> Layout<W> {
             last_active_workspace_id: HashMap::new(),
             interactive_move: None,
             free_drag: None,
+            island_drag: None,
             free_snap: None,
             dnd: None,
             clock,
@@ -938,16 +977,35 @@ impl<W: LayoutElement> Layout<W> {
     fn with_options_and_workspaces(clock: Clock, config: &Config, options: Options) -> Self {
         let opts = Rc::new(options);
 
+        // Islands are shared ocean objects. Named workspaces become islands laid out in a row
+        // in config order; with none configured there is a single island by default.
         let mut ocean = Ocean::new();
-        let island_ids = config
-            .workspaces
-            .iter()
-            .map(|ws| {
-                let ws =
-                    Workspace::new_with_config_no_outputs(Some(ws.clone()), clock.clone(), opts.clone());
-                ocean.insert(Island::new(ws))
-            })
-            .collect();
+
+        let island_ids: Vec<IslandId> = if config.workspaces.is_empty() {
+            let ws = Workspace::new_with_config_no_outputs(None, clock.clone(), opts.clone());
+            vec![ocean.insert(Island::new(ws))]
+        } else {
+            let mut ids = Vec::new();
+            let mut x = 0.;
+
+            for ws_config in &config.workspaces {
+                let ws = Workspace::new_with_config_no_outputs(
+                    Some(ws_config.clone()),
+                    clock.clone(),
+                    opts.clone(),
+                );
+                let size = ws.view_size();
+
+                let mut island = Island::new(ws);
+                island.origin = Point::from((x, 0.));
+                ids.push(ocean.insert(island));
+
+                // Islands sit side by side, with the same gap niri leaves between them.
+                x += size.w * 1.1;
+            }
+
+            ids
+        };
 
         Self {
             monitor_set: MonitorSet::NoOutputs {
@@ -959,6 +1017,7 @@ impl<W: LayoutElement> Layout<W> {
             last_active_workspace_id: HashMap::new(),
             interactive_move: None,
             free_drag: None,
+            island_drag: None,
             free_snap: None,
             dnd: None,
             clock,
@@ -970,92 +1029,20 @@ impl<W: LayoutElement> Layout<W> {
     }
 
     pub fn add_output(&mut self, output: Output, layout_config: Option<LayoutPart>) {
+        // Islands are shared: a new monitor joins every island in ocean order, so all cameras
+        // start out looking at the same space. The first monitor creates the default island.
+        if self.ocean.iter().next().is_none() {
+            self.add_island_at(Point::from((0., 0.)), None);
+        }
+
+        let island_ids: Vec<IslandId> = self.ocean.iter().map(|island| island.id()).collect();
+
         self.monitor_set = match mem::take(&mut self.monitor_set) {
             MonitorSet::Normal {
                 mut monitors,
                 primary_idx,
                 active_monitor_idx,
             } => {
-                let new_output_idx = monitors.len();
-                let mut island_ids = vec![];
-                for source_idx in 0..monitors.len() {
-                    let mut stopped_ws_switch = false;
-
-                    for i in (0..monitors[source_idx].island_ids.len()).rev() {
-                        let id = monitors[source_idx].island_ids[i];
-                        let preferred = self
-                            .ocean
-                            .workspace(id)
-                            .expect("island missing from ocean")
-                            .find_preferred_output(
-                                monitors
-                                    .iter()
-                                    .map(|monitor| &monitor.output)
-                                    .chain(std::iter::once(&output)),
-                            ) == Some(new_output_idx);
-                        if !preferred {
-                            continue;
-                        }
-
-                        let source = &mut monitors[source_idx];
-                        let id = source.island_ids.remove(i);
-
-                        // FIXME: this can be coded in a way that the workspace switch won't be
-                        // affected if the removed workspace is invisible. But this is good enough
-                        // for now.
-                        if source.workspace_switch.is_some() {
-                            source.workspace_switch = None;
-                            stopped_ws_switch = true;
-                        }
-
-                        // The user could've closed a window while remaining on this workspace, on
-                        // another monitor. However, we will add an empty workspace in the end
-                        // instead.
-                        if self
-                            .ocean
-                            .workspace(id)
-                            .expect("island missing from ocean")
-                            .has_windows_or_name()
-                        {
-                            island_ids.push(id);
-                        } else {
-                            self.ocean.remove(id);
-                        }
-
-                        if i <= source.active_workspace_idx
-                            // Generally when moving the currently active workspace, we want to
-                            // fall back to the workspace above, so as not to end up on the last
-                            // empty workspace. However, with empty workspace above first, when
-                            // moving the workspace at index 1 (first non-empty), we want to stay
-                            // at index 1, so as once again not to end up on an empty workspace.
-                            //
-                            // This comes into play at compositor startup when having named
-                            // workspaces set up across multiple monitors. Without this check, the
-                            // first monitor to connect can end up with the first empty workspace
-                            // focused instead of the first named workspace.
-                            && !(source.options.layout.empty_workspace_above_first
-                                && source.active_workspace_idx == 1)
-                        {
-                            source.active_workspace_idx =
-                                source.active_workspace_idx.saturating_sub(1);
-                        }
-                    }
-
-                    let source = &mut monitors[source_idx];
-
-                    // If we stopped a workspace switch, then we might need to clean up workspaces.
-                    // Also if empty_workspace_above_first is set and there are only 2 workspaces
-                    // left, both will be empty and one of them needs to be removed.
-                    // clean_up_workspaces takes care of this.
-                    if stopped_ws_switch
-                        || (source.options.layout.empty_workspace_above_first
-                            && source.island_ids.len() == 2)
-                    {
-                        source.clean_up_workspaces(&mut self.ocean);
-                    }
-                }
-                island_ids.reverse();
-
                 let ws_id_to_activate = self.last_active_workspace_id.remove(&output.name());
 
                 let mut monitor = Monitor::new(
@@ -1077,7 +1064,9 @@ impl<W: LayoutElement> Layout<W> {
                     active_monitor_idx,
                 }
             }
-            MonitorSet::NoOutputs { island_ids, .. } => {
+            MonitorSet::NoOutputs { .. } => {
+                // Islands are shared: the new monitor joins every island in the ocean, not the
+                // list that was parked while there were no outputs.
                 let ws_id_to_activate = self.last_active_workspace_id.remove(&output.name());
 
                 let mut monitor = Monitor::new(
@@ -1100,7 +1089,7 @@ impl<W: LayoutElement> Layout<W> {
             }
         };
 
-        self.refresh_monitor_columns();
+        self.sync_view_orders();
     }
 
 
@@ -1122,7 +1111,8 @@ impl<W: LayoutElement> Layout<W> {
                     monitor.island_ids[monitor.active_workspace_idx],
                 );
 
-                let mut island_ids = monitor.into_island_ids(&mut self.ocean);
+                // Islands stay in the ocean: they are shared objects, not the monitor's.
+                let island_ids = monitor.into_island_ids(&mut self.ocean);
 
                 if monitors.is_empty() {
                     // Removed the last monitor.
@@ -1151,22 +1141,6 @@ impl<W: LayoutElement> Layout<W> {
                         active_monitor_idx = active_monitor_idx.saturating_sub(1);
                     }
 
-                    for target_idx in 0..monitors.len() {
-                        let target_ids = island_ids
-                            .extract_if(.., |id| {
-                                self.ocean
-                                    .workspace(*id)
-                                    .expect("island missing from ocean")
-                                    .find_preferred_output(
-                                        monitors.iter().map(|monitor| &monitor.output),
-                                    )
-                                    .unwrap_or(primary_idx)
-                                        == target_idx
-                            })
-                            .collect();
-                        monitors[target_idx].append_island_ids(&mut self.ocean, target_ids);
-                    }
-
                     MonitorSet::Normal {
                         monitors,
                         primary_idx,
@@ -1179,7 +1153,7 @@ impl<W: LayoutElement> Layout<W> {
             }
         };
 
-        self.refresh_monitor_columns();
+        self.sync_view_orders();
     }
 
     pub fn add_column_by_idx(
@@ -1883,7 +1857,7 @@ impl<W: LayoutElement> Layout<W> {
 
         mon.update_output_size(&mut self.ocean);
 
-        self.refresh_monitor_columns();
+        self.sync_view_orders();
     }
 
     pub fn scroll_amount_to_activate(&self, window: &W::Id) -> f64 {
@@ -2234,62 +2208,26 @@ impl<W: LayoutElement> Layout<W> {
         &self.ocean
     }
 
-    /// Islands owned by *other* monitors, positioned relative to `viewer`'s camera home.
+    /// Creates an island for every monitor that has none in its view order yet.
     ///
-    /// Island stacks sit side by side on the ocean in monitor order, one column each, spaced
-    /// by the monitor's [`Monitor::column_width`]. The viewer's own islands are excluded:
-    /// its own geometry functions produce them, pixel-exact, without going through here.
-    ///
-    /// Returns an empty vector when there is only one monitor, which is the common case.
-    pub fn foreign_island_placements(&self, viewer_output: &Output) -> Vec<IslandPlacement<'_, W>> {
-        let MonitorSet::Normal { monitors, .. } = &self.monitor_set else {
-            return Vec::new();
-        };
-
-        let Some(viewer_idx) = monitors.iter().position(|mon| &mon.output == viewer_output) else {
-            return Vec::new();
-        };
-        let viewer = &monitors[viewer_idx];
-
-        let viewer_col_x = viewer.column_x;
-        let viewer_home_y = viewer.workspace_render_idx() * viewer.island_step();
-
-        let mut placements = Vec::new();
-        for (idx, mon) in monitors.iter().enumerate() {
-            if idx == viewer_idx {
-                continue;
-            }
-
-            let step = mon.island_step();
-            let size = mon.view_size();
-            let rel_x = mon.column_x - viewer_col_x;
-
-            for (island_idx, &id) in mon.island_ids.iter().enumerate() {
-                placements.push(IslandPlacement {
-                    id,
-                    workspace: self.ocean.workspace(id).expect("island missing from ocean"),
-                    home_rel: Point::from((rel_x, island_idx as f64 * step - viewer_home_y)),
-                    size,
-                });
-            }
+    /// Islands are shared: a monitor's view order is the list of islands its camera can
+    /// switch between, and a new island joins every monitor's order.
+    pub fn sync_view_orders(&mut self) {
+        let island_ids: Vec<IslandId> = self.ocean.iter().map(|island| island.id()).collect();
+        if island_ids.is_empty() {
+            return;
         }
 
-        placements
-    }
-
-    /// Recomputes every monitor's ocean column x.
-    ///
-    /// Columns follow monitor order, spaced by each monitor's view width plus the island gap.
-    /// Must be called whenever the monitor set or their sizes change.
-    pub fn refresh_monitor_columns(&mut self) {
         let MonitorSet::Normal { monitors, .. } = &mut self.monitor_set else {
             return;
         };
 
-        let mut col_x = 0.;
         for mon in monitors {
-            mon.column_x = col_x;
-            col_x += mon.column_width();
+            for &id in &island_ids {
+                if !mon.island_ids.contains(&id) {
+                    mon.island_ids.push(id);
+                }
+            }
         }
     }
 
@@ -2317,52 +2255,7 @@ impl<W: LayoutElement> Layout<W> {
             return (pos, FreeSnap { x: None, y: None });
         };
 
-        // Edges to snap against: islands, plus the other free windows.
-        let mut xs = Vec::new();
-        let mut ys = Vec::new();
-
-        for island in self.ocean.iter() {
-            if let Some(geo) = self.island_ocean_rect(island.id()) {
-                xs.push(geo.loc.x);
-                xs.push(geo.loc.x + geo.size.w);
-                ys.push(geo.loc.y);
-                ys.push(geo.loc.y + geo.size.h);
-            }
-        }
-
-        for (tile, other_pos) in self.ocean.free().tiles_with_positions() {
-            if tile.window().id() == window {
-                continue;
-            }
-
-            let other = Rectangle::new(other_pos, tile.tile_size().to_f64());
-            xs.push(other.loc.x);
-            xs.push(other.loc.x + other.size.w);
-            ys.push(other.loc.y);
-            ys.push(other.loc.y + other.size.h);
-        }
-
-        // For each axis, prefer the smallest nudge among the plausible alignments.
-        let snap_axis = |edges: &[f64], start: f64, len: f64| -> (f64, Option<f64>) {
-            let mut best: Option<(f64, f64)> = None;
-
-            for &edge in edges {
-                // Align the dragged window's start or end edge to this edge.
-                for delta in [edge - start, edge - (start + len)] {
-                    if delta.abs() > SNAP_DISTANCE {
-                        continue;
-                    }
-                    if best.is_none_or(|(best_delta, _)| delta.abs() < best_delta.abs()) {
-                        best = Some((delta, edge));
-                    }
-                }
-            }
-
-            match best {
-                Some((delta, edge)) => (start + delta, Some(edge)),
-                None => (start, None),
-            }
-        };
+        let (xs, ys) = self.snap_edges(Some(window), None);
 
         let (x, guide_x) = snap_axis(&xs, pos.x, size.w);
         let (y, guide_y) = snap_axis(&ys, pos.y, size.h);
@@ -2374,6 +2267,40 @@ impl<W: LayoutElement> Layout<W> {
                 y: guide_y,
             },
         )
+    }
+
+    /// Edges of every island and free window, for snapping (excluding the dragged ones).
+    fn snap_edges(
+        &self,
+        exclude_window: Option<&W::Id>,
+        exclude_island: Option<IslandId>,
+    ) -> (Vec<f64>, Vec<f64>) {
+        let mut xs = Vec::new();
+        let mut ys = Vec::new();
+
+        for island in self.ocean.iter() {
+            if Some(island.id()) == exclude_island {
+                continue;
+            }
+            let geo = Rectangle::new(island.origin, island.workspace.view_size());
+            xs.push(geo.loc.x);
+            xs.push(geo.loc.x + geo.size.w);
+            ys.push(geo.loc.y);
+            ys.push(geo.loc.y + geo.size.h);
+        }
+
+        for (tile, other_pos) in self.ocean.free().tiles_with_positions() {
+            if exclude_window == Some(tile.window().id()) {
+                continue;
+            }
+            let other = Rectangle::new(other_pos, tile.tile_size().to_f64());
+            xs.push(other.loc.x);
+            xs.push(other.loc.x + other.size.w);
+            ys.push(other.loc.y);
+            ys.push(other.loc.y + other.size.h);
+        }
+
+        (xs, ys)
     }
 
     /// Snap guides to draw while dragging, in ocean coordinates.
@@ -2394,6 +2321,203 @@ impl<W: LayoutElement> Layout<W> {
 
         let pan = mon.drag_pan_delta(pointer_pos_within_output, pointer_delta);
         mon.camera.pan_by(pan);
+    }
+
+    /// The first free ocean position for a new island, starting at `anchor` and moving right.
+    ///
+    /// Islands never overlap, so an automatic placement skips over the ones already there.
+    pub fn free_island_origin(
+        &self,
+        anchor: Point<f64, Logical>,
+        size: Size<f64, Logical>,
+        offset: Point<f64, Logical>,
+    ) -> Point<f64, Logical> {
+        let mut origin = anchor;
+
+        for _ in 0..self.ocean.iter().count() + 1 {
+            let candidate = Rectangle::new(origin, size);
+            let overlaps = self
+                .ocean
+                .iter()
+                .any(|island| {
+                    let rect = Rectangle::new(island.origin, island.workspace.view_size());
+                    rect.overlaps(candidate)
+                });
+
+            if !overlaps {
+                break;
+            }
+
+            origin += offset;
+        }
+
+        origin
+    }
+
+    /// Creates an island at an ocean position; every monitor gets a view of it.
+    ///
+    /// Islands are shared ocean objects: a monitor's view order is the list of islands its
+    /// camera can switch between, and a new island joins every order.
+    pub fn add_island_at(
+        &mut self,
+        origin: Point<f64, Logical>,
+        name: Option<europa_config::workspace::Workspace>,
+    ) -> IslandId {
+        let ws = Workspace::new_with_config_no_outputs(name, self.clock.clone(), self.options.clone());
+        let mut island = Island::new(ws);
+        island.origin = origin;
+        let id = self.ocean.insert(island);
+
+        self.sync_view_orders();
+        id
+    }
+
+    /// Creates an empty island to the right of the active one and switches to it.
+    pub fn new_island(&mut self) -> bool {
+        let Some(mon) = self.active_monitor_ref() else {
+            return false;
+        };
+        let Some(&active_id) = mon.island_ids.get(mon.active_workspace_idx) else {
+            return false;
+        };
+        let Some(rect) = self.island_ocean_rect(active_id) else {
+            return false;
+        };
+        let offset = mon.island_placement_offset();
+        let size = mon.view_size();
+        let origin = self.free_island_origin(rect.loc + offset, size, offset);
+
+        let id = self.add_island_at(origin, None);
+
+        // The active monitor moves its camera to the new island.
+        let Some(output) = self.active_output().cloned() else {
+            return false;
+        };
+        let Some(mon) = self.monitor_set.active_monitor_mut() else {
+            return false;
+        };
+        let Some(idx) = mon.idx_of_ws(id) else {
+            return false;
+        };
+        mon.switch_workspace(idx);
+        self.adopt_active_island(&output);
+        true
+    }
+
+    /// Moves an island by an ocean-space delta, snapping it to nearby edges.
+    pub fn move_island_by(&mut self, id: IslandId, delta: Point<f64, Logical>, snap: bool) -> bool {
+        let Some(island) = self.ocean.island(id) else {
+            return false;
+        };
+
+        let mut origin = island.origin + delta;
+        if snap {
+            origin = self.snap_island_origin(id, origin);
+        }
+
+        self.ocean.move_island(id, origin)
+    }
+
+    /// Snaps an island's origin into alignment with other islands and free windows.
+    fn snap_island_origin(&self, id: IslandId, origin: Point<f64, Logical>) -> Point<f64, Logical> {
+        let Some(island) = self.ocean.island(id) else {
+            return origin;
+        };
+        let size = island.workspace.view_size();
+
+        let (xs, ys) = self.snap_edges(None, Some(id));
+
+        let (x, _) = snap_axis(&xs, origin.x, size.w);
+        let (y, _) = snap_axis(&ys, origin.y, size.h);
+
+        Point::from((x, y))
+    }
+
+    /// Maps an output-local point to ocean-absolute coordinates, for input handling.
+    pub fn output_to_ocean(
+        &self,
+        output: &Output,
+        pos_within_output: Point<f64, Logical>,
+    ) -> Point<f64, Logical> {
+        match self.monitor_for_output(output) {
+            Some(mon) => mon.output_to_ocean(&self.ocean, pos_within_output),
+            None => pos_within_output,
+        }
+    }
+
+    /// The island under an ocean point.
+    pub fn island_at(&self, ocean_pos: Point<f64, Logical>) -> Option<IslandId> {
+        self.ocean.iter().find_map(|island| {
+            let rect = Rectangle::new(island.origin, island.workspace.view_size());
+            rect.contains(ocean_pos).then_some(island.id())
+        })
+    }
+
+    /// Starts dragging a whole island from a point within it.
+    pub fn island_drag_begin(
+        &mut self,
+        island_id: IslandId,
+        output: &Output,
+        pos_within_output: Point<f64, Logical>,
+    ) -> bool {
+        let Some(mon) = self.monitor_for_output(output) else {
+            return false;
+        };
+        let Some(island) = self.ocean.island(island_id) else {
+            return false;
+        };
+
+        let pointer_ocean = mon.output_to_ocean(&self.ocean, pos_within_output);
+
+        self.island_drag = Some(IslandDrag {
+            island_id,
+            output: output.clone(),
+            grab_offset: pointer_ocean - island.origin,
+            _phantom: std::marker::PhantomData,
+        });
+
+        true
+    }
+
+    /// Moves the dragged island with the pointer.
+    pub fn island_drag_update(&mut self, pos_within_output: Point<f64, Logical>) -> bool {
+        let Some(drag) = &self.island_drag else {
+            return false;
+        };
+        let (island_id, grab_offset, output) =
+            (drag.island_id, drag.grab_offset, drag.output.clone());
+
+        let Some(mon) = self.monitor_for_output(&output) else {
+            return false;
+        };
+        let pointer_ocean = mon.output_to_ocean(&self.ocean, pos_within_output);
+        let origin = pointer_ocean - grab_offset;
+
+        let origin = self.snap_island_origin(island_id, origin);
+        self.ocean.move_island(island_id, origin)
+    }
+
+    pub fn island_drag_end(&mut self) {
+        self.island_drag = None;
+    }
+
+    /// Whether an island is being dragged right now.
+    pub fn island_drag_is_active(&self) -> bool {
+        self.island_drag.is_some()
+    }
+
+    /// Moves the active island by a tenth of the view in the given direction.
+    pub fn move_active_island(&mut self, dir: Point<f64, Logical>) -> bool {
+        let Some(mon) = self.active_monitor_ref() else {
+            return false;
+        };
+        let Some(&island_id) = mon.island_ids.get(mon.active_workspace_idx) else {
+            return false;
+        };
+        let view = mon.view_size();
+
+        let delta = Point::from((dir.x * view.w * 0.1, dir.y * view.h * 0.1));
+        self.move_island_by(island_id, delta, true)
     }
 
     /// Whether the window is a free window (on the ocean, not in any island).
@@ -2517,24 +2641,12 @@ impl<W: LayoutElement> Layout<W> {
         true
     }
 
-    /// Ocean-absolute rectangle of an island, from the owning monitor's column and stack index.
+    /// Ocean-absolute rectangle of an island.
     ///
-    /// Used for snapping free windows against islands.
+    /// Used for snapping against island edges and for finding the island under a point.
     pub fn island_ocean_rect(&self, id: IslandId) -> Option<Rectangle<f64, Logical>> {
-        let MonitorSet::Normal { monitors, .. } = &self.monitor_set else {
-            return None;
-        };
-
-        for mon in monitors {
-            let Some(idx) = mon.island_ids.iter().position(|&id2| id2 == id) else {
-                continue;
-            };
-
-            let origin = Point::from((mon.column_x, idx as f64 * mon.island_step()));
-            return Some(Rectangle::new(origin, mon.island_size()));
-        }
-
-        None
+        let island = self.ocean.island(id)?;
+        Some(Rectangle::new(island.origin, island.workspace.view_size()))
     }
 
     /// The island containing an ocean point, with the island's origin.
@@ -2967,7 +3079,7 @@ impl<W: LayoutElement> Layout<W> {
             .or_else(|| {
                 // Nothing focused: move relative to what the active camera shows.
                 let mon = self.active_monitor_ref()?;
-                Some(mon.ocean_view_rect())
+                Some(mon.ocean_view_rect(&self.ocean))
             });
 
         let Some(current) = current else {
@@ -3069,7 +3181,7 @@ impl<W: LayoutElement> Layout<W> {
         // Keep a margin so the window doesn't land exactly at the edge (constant on screen).
         let margin = 32. / mon.view_zoom();
 
-        let view = mon.ocean_view_rect();
+        let view = mon.ocean_view_rect(&self.ocean);
         let shift = Point::from((
             reveal_shift(rect.loc.x, rect.size.w, view.loc.x, view.size.w, margin),
             reveal_shift(rect.loc.y, rect.size.h, view.loc.y, view.size.h, margin),
@@ -3235,32 +3347,76 @@ impl<W: LayoutElement> Layout<W> {
         monitor.move_column_to_workspace(&mut self.ocean, idx, activate);
     }
 
+    /// The monitor's active island takes this monitor's output, size and options.
+    ///
+    /// Islands are shared, so an island adopts the camera that moves onto it; other cameras
+    /// render it as it is.
+    fn adopt_active_island(&mut self, output: &Output) {
+        let Some(mon) = self.monitor_set.monitor_for_output_mut(output) else {
+            return;
+        };
+        let Some(&id) = mon.island_ids.get(mon.active_workspace_idx) else {
+            return;
+        };
+
+        let mon_output = mon.output().clone();
+        let options = mon.options.clone();
+
+        if let Some(ws) = self.ocean.workspace_mut(id) {
+            // First claim only: an island keeps the size of the camera that created it, so a
+            // second camera of a different size shows it as it is instead of resizing it.
+            if ws.current_output().is_none() {
+                ws.set_output(Some(mon_output));
+                // set_output() early-returns when the output is unchanged, so the size and
+                // scale are applied explicitly.
+                ws.update_output_size();
+                ws.update_config(options);
+            }
+        }
+    }
+
     pub fn switch_workspace_up(&mut self) {
-        let Some(monitor) = self.monitor_set.active_monitor_mut() else {
+        let Some(output) = self.active_output().cloned() else {
+            return;
+        };
+        let Some(monitor) = self.monitor_set.monitor_for_output_mut(&output) else {
             return;
         };
         monitor.switch_workspace_up();
+        self.adopt_active_island(&output);
     }
 
     pub fn switch_workspace_down(&mut self) {
-        let Some(monitor) = self.monitor_set.active_monitor_mut() else {
+        let Some(output) = self.active_output().cloned() else {
+            return;
+        };
+        let Some(monitor) = self.monitor_set.monitor_for_output_mut(&output) else {
             return;
         };
         monitor.switch_workspace_down();
+        self.adopt_active_island(&output);
     }
 
     pub fn switch_workspace(&mut self, idx: usize) {
-        let Some(monitor) = self.monitor_set.active_monitor_mut() else {
+        let Some(output) = self.active_output().cloned() else {
+            return;
+        };
+        let Some(monitor) = self.monitor_set.monitor_for_output_mut(&output) else {
             return;
         };
         monitor.switch_workspace(idx);
+        self.adopt_active_island(&output);
     }
 
     pub fn switch_workspace_auto_back_and_forth(&mut self, idx: usize) {
-        let Some(monitor) = self.monitor_set.active_monitor_mut() else {
+        let Some(output) = self.active_output().cloned() else {
+            return;
+        };
+        let Some(monitor) = self.monitor_set.monitor_for_output_mut(&output) else {
             return;
         };
         monitor.switch_workspace_auto_back_and_forth(idx);
+        self.adopt_active_island(&output);
     }
 
     pub fn switch_workspace_previous(&mut self) {
@@ -3408,18 +3564,8 @@ impl<W: LayoutElement> Layout<W> {
     ) -> Option<(&W, HitType)> {
         let mon = self.monitor_for_output(output)?;
 
-        // Hit in paint order: free windows paint on top, then other monitors' islands (drawn
-        // after this monitor's own stack), then this monitor's own islands.
-        if let Some(hit) = mon.free_window_under(&self.ocean, pos_within_output) {
-            return Some(hit);
-        }
-
-        let placements = self.foreign_island_placements(output);
-        if let Some(hit) = mon.foreign_window_under(&placements, pos_within_output) {
-            return Some(hit);
-        }
-
-        mon.own_window_under(&self.ocean, pos_within_output)
+        // Free windows paint on top of islands; the monitor hits both.
+        mon.window_under(&self.ocean, pos_within_output)
     }
 
     pub fn resize_edges_under(
@@ -3433,7 +3579,7 @@ impl<W: LayoutElement> Layout<W> {
         if let Some(edges) = mon
             .free_window_under(&self.ocean, pos_within_output)
             .and_then(|_| {
-                let pos_in_ocean = mon.output_to_ocean(pos_within_output);
+                let pos_in_ocean = mon.output_to_ocean(&self.ocean, pos_within_output);
                 self.ocean.free().resize_edges_under(pos_in_ocean)
             })
         {
@@ -3557,14 +3703,12 @@ impl<W: LayoutElement> Layout<W> {
             } => (monitors, primary_idx, active_monitor_idx),
             MonitorSet::NoOutputs { island_ids, .. } => {
                 for &id in island_ids.iter() {
+                    // With no outputs, islands are still shared ocean objects: an empty one is
+                    // allowed (the ocean does not need a camera to exist).
                     let workspace = self
                         .ocean
                         .workspace(id)
                         .expect("island missing from ocean");
-                    assert!(
-                        workspace.has_windows_or_name(),
-                        "with no outputs there cannot be empty unnamed workspaces"
-                    );
 
                     assert_eq!(self.clock, workspace.clock);
 
@@ -3615,35 +3759,20 @@ impl<W: LayoutElement> Layout<W> {
 
             monitor.verify_invariants(&self.ocean);
 
-            for &id in monitor.island_ids.iter() {
-                let workspace = self
-                    .ocean
-                    .workspace(id)
-                    .expect("island missing from ocean");
-                let preferred =
-                    workspace.find_preferred_output(monitors.iter().map(|monitor| &monitor.output));
-                let Some(preferred_idx) = preferred else {
-                    assert_eq!(
-                        idx, primary_idx,
-                        "workspace without a connected output candidate must be on the primary monitor"
-                    );
-                    continue;
-                };
-                assert_eq!(
-                    idx, preferred_idx,
-                    "workspace must be on its preferred connected output"
-                );
-            }
+            // Islands are shared ocean objects, so there is no per-monitor distribution to
+            // check here any more.
 
             for &id in monitor.island_ids.iter() {
+                // Islands are shared, so each one is checked once even though it appears in
+                // every monitor's view order.
+                if !seen_workspace_id.insert(id) {
+                    continue;
+                }
+
                 let workspace = self
                     .ocean
                     .workspace(id)
                     .expect("island missing from ocean");
-                assert!(
-                    seen_workspace_id.insert(workspace.id()),
-                    "workspace id must be unique"
-                );
 
                 if let Some(name) = &workspace.name {
                     assert!(
@@ -3941,9 +4070,8 @@ impl<W: LayoutElement> Layout<W> {
         let is_active = self.is_active
             && !matches!(self.interactive_move, Some(InteractiveMoveState::Moving(_)));
 
-        let free = self.ocean.free_mut();
         if let Some((view_size, scale, options)) = free_config {
-            free.update_config(view_size, scale, options);
+            self.ocean.free_mut().update_config(view_size, scale, options);
         }
 
         let MonitorSet::Normal { monitors, .. } = &self.monitor_set else {
@@ -3954,7 +4082,8 @@ impl<W: LayoutElement> Layout<W> {
                 continue;
             }
 
-            free.update_render_elements(is_active, mon.ocean_view_rect());
+            let view_rect = mon.ocean_view_rect(&self.ocean);
+            self.ocean.free_mut().update_render_elements(is_active, view_rect);
         }
     }
 
@@ -4031,7 +4160,7 @@ impl<W: LayoutElement> Layout<W> {
                         corner_radius,
                     });
                 }
-                InsertWorkspace::NewAt(_) => {
+                InsertWorkspace::NewIsland => {
                     let position = if move_.is_floating {
                         InsertPosition::Floating
                     } else {
@@ -4063,20 +4192,9 @@ impl<W: LayoutElement> Layout<W> {
                 primary_idx,
                 active_monitor_idx,
             } => {
-                let mon_idx = if ws_config.open_on_output.is_empty() {
-                    *active_monitor_idx
-                } else {
-                    ws_config
-                        .open_on_output
-                        .iter()
-                        .find_map(|name| {
-                            monitors
-                                .iter()
-                                .position(|monitor| output_matches_name(&monitor.output, name))
-                        })
-                        .unwrap_or(*primary_idx)
-                };
-                let mon = &mut monitors[mon_idx];
+                // Islands are shared: a named workspace becomes an island placed to the right of
+                // the active one, and every monitor gets a view of it.
+                let mon = &mut monitors[*active_monitor_idx];
 
                 let ws = Workspace::new_with_config(
                     mon.output.clone(),
@@ -4084,7 +4202,20 @@ impl<W: LayoutElement> Layout<W> {
                     clock,
                     options,
                 );
-                mon.insert_workspace(&mut self.ocean, ws, 0, false);
+
+                let offset = mon.island_placement_offset();
+                let anchor = mon.island_ids.get(mon.active_workspace_idx).copied();
+                let origin = anchor
+                    .and_then(|id| self.ocean.island(id))
+                    .map(|island| island.origin + offset)
+                    .unwrap_or_default();
+
+                let mut island = Island::new(ws);
+                island.origin = origin;
+                let id = self.ocean.insert(island);
+
+                self.sync_view_orders();
+                let _ = id;
             }
             MonitorSet::NoOutputs { island_ids, .. } => {
                 let ws =
@@ -4411,7 +4542,7 @@ impl<W: LayoutElement> Layout<W> {
                 return;
             };
             let view = mon.view_size();
-            let view_origin = mon.camera_home_ocean() + mon.camera.pan;
+            let view_origin = mon.camera_home_ocean(&self.ocean) + mon.camera.pan;
 
             let Some(current) = self.ocean.free().position(&id) else {
                 return;
@@ -5030,7 +5161,7 @@ impl<W: LayoutElement> Layout<W> {
                 return false;
             };
 
-            let pointer_ocean = mon.output_to_ocean(start_pos_within_output);
+            let pointer_ocean = mon.output_to_ocean(&self.ocean, start_pos_within_output);
             let Some(pos) = self.ocean.free().position(&window_id) else {
                 return false;
             };
@@ -5116,7 +5247,7 @@ impl<W: LayoutElement> Layout<W> {
             // Free drags use the absolute pointer position: the window stays pinned to the
             // cursor, and snapping pulls it into alignment with nearby edges.
             let pointer_ocean = match self.monitor_for_output(&output) {
-                Some(mon) => mon.output_to_ocean(pointer_pos_within_output),
+                Some(mon) => mon.output_to_ocean(&self.ocean, pointer_pos_within_output),
                 None => return false,
             };
 
@@ -5456,12 +5587,12 @@ impl<W: LayoutElement> Layout<W> {
         // where it was dropped. (The island it came from is view-sized, so this needs a panned
         // or zoomed-out camera, a second monitor's column, or the keyboard toggle.)
         if let Some(mon) = self.monitor_for_output(&move_.output) {
-            let pointer_ocean = mon.output_to_ocean(move_.pointer_pos_within_output);
+            let pointer_ocean = mon.output_to_ocean(&self.ocean, move_.pointer_pos_within_output);
 
             if self.island_containing(pointer_ocean).is_none() {
                 let zoom = mon.overview_zoom();
                 let tile_output_loc = move_.tile_render_location(zoom);
-                let free_pos = mon.output_to_ocean(tile_output_loc);
+                let free_pos = mon.output_to_ocean(&self.ocean, tile_output_loc);
 
                 let mut tile = move_.tile;
                 tile.stop_move_animations();
@@ -5489,6 +5620,30 @@ impl<W: LayoutElement> Layout<W> {
             }
         }
 
+        // Resolve the drop before touching the monitor set: a new island may need creating.
+        let pointer_ocean = self
+            .monitor_for_output(&move_.output)
+            .map(|mon| mon.output_to_ocean(&self.ocean, move_.pointer_pos_within_output))
+            .unwrap_or_default();
+
+        let drop = self
+            .monitor_for_output(&move_.output)
+            .map(|mon| mon.insert_position(&self.ocean, move_.pointer_pos_within_output));
+
+        // Dropped on open ocean: create the island now, centred on the pointer.
+        let created_island = match drop.as_ref().map(|&(insert_ws, _)| insert_ws) {
+            Some(InsertWorkspace::NewIsland) => {
+                let size = self
+                    .monitor_for_output(&move_.output)
+                    .map(|mon| mon.view_size())
+                    .unwrap_or_else(|| Size::from((1280., 720.)));
+                let origin = pointer_ocean - size.to_point().downscale(2.);
+
+                Some(self.add_island_at(origin, None))
+            }
+            _ => None,
+        };
+
         match &mut self.monitor_set {
             MonitorSet::Normal {
                 monitors,
@@ -5499,7 +5654,7 @@ impl<W: LayoutElement> Layout<W> {
                     if let Some(mon) = monitors.iter_mut().find(|mon| mon.output == move_.output) {
                         let zoom = mon.overview_zoom();
 
-                        let (insert_ws, geo) = mon.insert_position(&self.ocean, move_.pointer_pos_within_output);
+                        let (insert_ws, geo) = drop.unwrap_or_else(|| mon.insert_position(&self.ocean, move_.pointer_pos_within_output));
                         let (position, offset) = match insert_ws {
                             InsertWorkspace::Existing(ws_id) => {
                                 let ws_idx = mon.idx_of_ws(ws_id).unwrap();
@@ -5518,7 +5673,7 @@ impl<W: LayoutElement> Layout<W> {
 
                                 (position, Some(geo.loc))
                             }
-                            InsertWorkspace::NewAt(_) => {
+                            InsertWorkspace::NewIsland => {
                                 let position = if move_.is_floating {
                                     InsertPosition::Floating
                                 } else {
@@ -5539,7 +5694,7 @@ impl<W: LayoutElement> Layout<W> {
                             .ocean
                             .workspace(ws_id)
                             .expect("island missing from ocean");
-                        let ws_geo = mon.workspaces_render_geo().next().unwrap();
+                        let ws_geo = mon.workspaces_render_geo(&self.ocean).next().unwrap();
 
                         let position = if move_.is_floating {
                             InsertPosition::Floating
@@ -5556,18 +5711,9 @@ impl<W: LayoutElement> Layout<W> {
 
                 let ws_idx = match insert_ws {
                     InsertWorkspace::Existing(ws_id) => mon.idx_of_ws(ws_id).unwrap(),
-                    InsertWorkspace::NewAt(ws_idx) => {
-                        if mon.options.layout.empty_workspace_above_first && ws_idx == 0 {
-                            // Reuse the top empty workspace.
-                            0
-                        } else if mon.island_ids.len() - 1 <= ws_idx {
-                            // Reuse the bottom empty workspace.
-                            mon.island_ids.len() - 1
-                        } else {
-                            mon.add_workspace_at(&mut self.ocean, ws_idx);
-                            ws_idx
-                        }
-                    }
+                    InsertWorkspace::NewIsland => mon
+                        .idx_of_ws(created_island.expect("new island must exist"))
+                        .expect("new island missing from view order"),
                 };
 
                 match position {
@@ -5620,7 +5766,7 @@ impl<W: LayoutElement> Layout<W> {
                                     );
                                 }
                             }
-                            InsertWorkspace::NewAt(_) => {
+                            InsertWorkspace::NewIsland => {
                                 // When putting a floating tile on a new workspace, we don't really
                                 // have a good pre-existing position.
                             }
@@ -5652,7 +5798,7 @@ impl<W: LayoutElement> Layout<W> {
 
                 // needed because empty_workspace_above_first could have modified the idx
                 let (found_id, ws_geo) = mon
-                    .workspace_geos_with_ids(false)
+                    .workspace_geos_with_ids(&self.ocean, false)
                     .find(|(id, _)| {
                         self.ocean
                             .workspace(*id)
@@ -6083,7 +6229,7 @@ impl<W: LayoutElement> Layout<W> {
         match &mut self.monitor_set {
             MonitorSet::Normal { monitors, .. } => {
                 for mon in monitors {
-                    for (id, geo) in mon.workspace_geos_with_ids(false) {
+                    for (id, geo) in mon.workspace_geos_with_ids(&self.ocean, false).collect::<Vec<_>>() {
                         let ws = self
                             .ocean
                             .workspace_mut(id)
@@ -6308,6 +6454,8 @@ impl<W: LayoutElement> Layout<W> {
             });
         }
 
+        let mut island_claims: HashMap<IslandId, (bool, bool)> = HashMap::new();
+
         match &mut self.monitor_set {
             MonitorSet::Normal {
                 monitors,
@@ -6327,12 +6475,23 @@ impl<W: LayoutElement> Layout<W> {
                     }
 
                     for (ws_idx, &id) in mon.island_ids.iter().enumerate() {
+                        // Islands are shared, so each one is refreshed once, with the strongest
+                        // claim from the cameras looking at it (a second refresh with weaker
+                        // flags would toggle window activation back and forth).
+                        // is_active is monitor-level (the monitor has focus); is_focused means this
+                        // island is the one that camera is on.
+                        let focused = is_active && ws_idx == mon.active_workspace_idx;
+                        let entry = island_claims.entry(id).or_insert((false, false));
+                        entry.0 |= is_active;
+                        entry.1 |= focused;
+                    }
+
+                    // Gesture bookkeeping is per monitor, so it stays in this loop.
+                    for (ws_idx, &id) in mon.island_ids.iter().enumerate() {
                         let ws = self
                             .ocean
                             .workspace_mut(id)
                             .expect("island missing from ocean");
-                        let is_focused = is_active && ws_idx == mon.active_workspace_idx;
-                        ws.refresh(is_active, is_focused);
 
                         if let Some(is_scrolling) = ongoing_scrolling_dnd {
                             // Lock or unlock the view for scrolling interactive move.
@@ -6348,6 +6507,16 @@ impl<W: LayoutElement> Layout<W> {
                             }
                         }
                     }
+                }
+
+                // Refresh every island once, with its cameras' combined claim.
+                let ocean = &mut self.ocean;
+                for island in ocean.iter_mut() {
+                    let (is_active, is_focused) = island_claims
+                        .get(&island.id())
+                        .copied()
+                        .unwrap_or((false, false));
+                    island.workspace.refresh(is_active, is_focused);
                 }
             }
             MonitorSet::NoOutputs { island_ids, .. } => {

@@ -188,6 +188,16 @@ pub enum Action {
     ResetCamera,
     /// Zoom the camera of the active output by a factor (greater than 1 zooms in).
     ZoomCamera(#[knuffel(argument)] ZoomFactor),
+    /// Create a new empty island to the right of the active one and switch to it.
+    NewIsland,
+    /// Move the active island left over the ocean.
+    MoveIslandLeft,
+    /// Move the active island right over the ocean.
+    MoveIslandRight,
+    /// Move the active island up over the ocean.
+    MoveIslandUp,
+    /// Move the active island down over the ocean.
+    MoveIslandDown,
     /// Move the focused window between its island's strip and the ocean (free).
     ToggleWindowFree,
     #[knuffel(skip)]
@@ -482,6 +492,11 @@ impl From<europa_ipc::Action> for Action {
             europa_ipc::Action::PanCameraDown {} => Self::PanCameraDown,
             europa_ipc::Action::ResetCamera {} => Self::ResetCamera,
             europa_ipc::Action::ZoomCamera { factor } => Self::ZoomCamera(ZoomFactor(factor)),
+            europa_ipc::Action::NewIsland {} => Self::NewIsland,
+            europa_ipc::Action::MoveIslandLeft {} => Self::MoveIslandLeft,
+            europa_ipc::Action::MoveIslandRight {} => Self::MoveIslandRight,
+            europa_ipc::Action::MoveIslandUp {} => Self::MoveIslandUp,
+            europa_ipc::Action::MoveIslandDown {} => Self::MoveIslandDown,
             europa_ipc::Action::ToggleWindowFree { id: None } => Self::ToggleWindowFree,
             europa_ipc::Action::ToggleWindowFree { id: Some(id) } => {
                 Self::ToggleWindowFreeById(id)
