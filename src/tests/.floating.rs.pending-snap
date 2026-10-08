@@ -1,0 +1,40 @@
+{"run_id":"1791503692-9599142","line":1172,"new":{"module_name":"europa__tests__floating","snapshot_name":"unmaximize_to_same_size_windowed_fullscreen_floating","metadata":{"source":"src/tests/floating.rs","assertion_line":1172,"expression":"f.client(id).window(&surface).format_recent_configures()"},"snapshot":"size: 1920 × 1080, bounds: 1920 × 1080, states: [Activated, Maximized]"},"old":{"module_name":"europa__tests__floating","metadata":{},"snapshot":"size: 1920 × 1080, bounds: 1888 × 1048, states: [Activated, Maximized]"}}
+{"run_id":"1791503692-9599142","line":437,"new":{"module_name":"europa__tests__floating","snapshot_name":"interactive_move_unfullscreen_to_floating_restores_size","metadata":{"source":"src/tests/floating.rs","assertion_line":437,"expression":"f.client(id).window(&surface).format_recent_configures()"},"snapshot":"size: 1920 × 1080, bounds: 1920 × 1080, states: [Activated, Fullscreen]"},"old":{"module_name":"europa__tests__floating","metadata":{},"snapshot":"size: 1920 × 1080, bounds: 1888 × 1048, states: [Activated, Fullscreen]"}}
+{"run_id":"1791503692-9599142","line":1090,"new":{"module_name":"europa__tests__floating","snapshot_name":"unmaximize_to_same_size_floating","metadata":{"source":"src/tests/floating.rs","assertion_line":1090,"expression":"f.client(id).window(&surface).format_recent_configures()"},"snapshot":"size: 1920 × 1080, bounds: 1920 × 1080, states: [Activated, Maximized]"},"old":{"module_name":"europa__tests__floating","metadata":{},"snapshot":"size: 1920 × 1080, bounds: 1888 × 1048, states: [Activated, Maximized]"}}
+{"run_id":"1791503692-9599142","line":486,"new":{"module_name":"europa__tests__floating","snapshot_name":"interactive_move_unmaximize_to_floating_restores_size","metadata":{"source":"src/tests/floating.rs","assertion_line":486,"expression":"f.client(id).window(&surface).format_recent_configures()"},"snapshot":"size: 1920 × 1080, bounds: 1920 × 1080, states: [Activated, Maximized]"},"old":{"module_name":"europa__tests__floating","metadata":{},"snapshot":"size: 1920 × 1080, bounds: 1888 × 1048, states: [Activated, Maximized]"}}
+{"run_id":"1791503692-9599142","line":1052,"new":{"module_name":"europa__tests__floating","snapshot_name":"unfullscreen_to_same_size_floating","metadata":{"source":"src/tests/floating.rs","assertion_line":1052,"expression":"f.client(id).window(&surface).format_recent_configures()"},"snapshot":"size: 1920 × 1080, bounds: 1920 × 1080, states: [Activated, Fullscreen]"},"old":{"module_name":"europa__tests__floating","metadata":{},"snapshot":"size: 1920 × 1080, bounds: 1888 × 1048, states: [Activated, Fullscreen]"}}
+{"run_id":"1791503692-9599142","line":1131,"new":{"module_name":"europa__tests__floating","snapshot_name":"unfullscreen_to_same_size_windowed_fullscreen_floating","metadata":{"source":"src/tests/floating.rs","assertion_line":1131,"expression":"f.client(id).window(&surface).format_recent_configures()"},"snapshot":"size: 1920 × 1080, bounds: 1920 × 1080, states: [Activated, Fullscreen]"},"old":{"module_name":"europa__tests__floating","metadata":{},"snapshot":"size: 1920 × 1080, bounds: 1888 × 1048, states: [Activated, Fullscreen]"}}
+{"run_id":"1791503756-86618317","line":399,"new":null,"old":null}
+{"run_id":"1791503756-86618317","line":1306,"new":null,"old":null}
+{"run_id":"1791503756-86618317","line":544,"new":null,"old":null}
+{"run_id":"1791503756-86618317","line":437,"new":null,"old":null}
+{"run_id":"1791503756-86618317","line":352,"new":null,"old":null}
+{"run_id":"1791503756-86618317","line":1321,"new":null,"old":null}
+{"run_id":"1791503756-86618317","line":409,"new":null,"old":null}
+{"run_id":"1791503756-86618317","line":592,"new":null,"old":null}
+{"run_id":"1791503756-86618317","line":732,"new":null,"old":null}
+{"run_id":"1791503756-86618317","line":556,"new":null,"old":null}
+{"run_id":"1791503756-86618317","line":486,"new":null,"old":null}
+{"run_id":"1791503756-86618317","line":1332,"new":null,"old":null}
+{"run_id":"1791503756-86618317","line":1348,"new":null,"old":null}
+{"run_id":"1791503756-86618317","line":760,"new":null,"old":null}
+{"run_id":"1791503756-86618317","line":1365,"new":null,"old":null}
+{"run_id":"1791503756-86618317","line":98,"new":null,"old":null}
+{"run_id":"1791503756-86618317","line":225,"new":null,"old":null}
+{"run_id":"1791503756-86618317","line":250,"new":null,"old":null}
+{"run_id":"1791503756-86618317","line":309,"new":null,"old":null}
+{"run_id":"1791503756-86618317","line":661,"new":null,"old":null}
+{"run_id":"1791503756-86618317","line":194,"new":null,"old":null}
+{"run_id":"1791503756-86618317","line":166,"new":null,"old":null}
+{"run_id":"1791503756-86618317","line":1236,"new":null,"old":null}
+{"run_id":"1791503756-86618317","line":1052,"new":null,"old":null}
+{"run_id":"1791503756-86618317","line":1131,"new":null,"old":null}
+{"run_id":"1791503756-86618317","line":1141,"new":null,"old":null}
+{"run_id":"1791503756-86618317","line":1280,"new":null,"old":null}
+{"run_id":"1791503756-86618317","line":1172,"new":null,"old":null}
+{"run_id":"1791503756-86618317","line":1090,"new":null,"old":null}
+{"run_id":"1791503756-86618317","line":1182,"new":null,"old":null}
+{"run_id":"1791503759-413976910","line":1052,"new":null,"old":null}
+{"run_id":"1791503759-413976910","line":1090,"new":null,"old":null}
+{"run_id":"1791503759-413976910","line":437,"new":null,"old":null}
+{"run_id":"1791503768-898448295","line":1052,"new":null,"old":null}
