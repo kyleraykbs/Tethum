@@ -2633,6 +2633,10 @@ impl<W: LayoutElement> Monitor<W> {
         self.view_size
     }
 
+    pub fn transform(&self) -> smithay::utils::Transform {
+        self.output.current_transform()
+    }
+
     pub fn working_area(&self) -> Rectangle<f64, Logical> {
         self.working_area
     }

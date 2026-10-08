@@ -852,8 +852,17 @@ impl<W: LayoutElement> Workspace<W> {
         rules: &ResolvedWindowRules,
         (min_size, max_size): (Size<i32, Logical>, Size<i32, Logical>),
     ) -> Size<i32, Logical> {
+        // Floating means free: floating sizes are resolved the same way the ocean's free space
+        // resolves them, against this workspace's view.
         let mut size = if is_floating {
-            self.floating.new_window_size(width, height, rules)
+            super::free::free_window_size(
+                self.view_size,
+                &self.options,
+                width,
+                height,
+                rules,
+                (Size::from((0, 0)), Size::from((0, 0))),
+            )
         } else {
             self.scrolling.new_window_size(width, height, rules)
         };
@@ -905,7 +914,11 @@ impl<W: LayoutElement> Workspace<W> {
             }
 
             if is_floating {
-                state.bounds = Some(self.floating.new_window_toplevel_bounds(rules));
+                state.bounds = Some(super::free::free_toplevel_bounds(
+                    self.view_size,
+                    &self.options,
+                    rules,
+                ));
             } else {
                 state.bounds = Some(self.scrolling.new_window_toplevel_bounds(rules));
             }

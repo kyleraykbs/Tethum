@@ -6,16 +6,28 @@
 //! niri's per-workspace floating layer there is no working area to clamp to: the ocean is
 //! unbounded, and placement is the user's business (snap, don't block).
 
+use std::cmp::max;
 use std::rc::Rc;
+
+use europa_config::PresetSize;
 
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
 use smithay::utils::{Logical, Point, Rectangle, Size};
 
 use europa_config::utils::MergeWith as _;
-use super::floating::compute_toplevel_bounds;
+use smithay::utils::Transform;
+use smithay::wayland::compositor::with_states;
+use smithay::wayland::shell::xdg::SurfaceCachedState;
+use smithay::reexports::wayland_protocols::xdg::shell::server::xdg_toplevel;
+
 use super::tile::Tile;
 use super::workspace::InteractiveResize;
-use crate::utils::{ensure_min_max_size, ResizeEdge};
+use crate::utils::{
+    ensure_min_max_size, ensure_min_max_size_maybe_zero, send_scale_transform, ResizeEdge,
+};
+use crate::window::ResolvedWindowRules;
+use europa_ipc::SizeChange;
+use europa_config::RelativeTo;
 use super::{ConfigureIntent, HitType, InteractiveResizeData, LayoutElement, Options};
 
 /// Windows placed at ocean coordinates, outside any island's tiling strip.
@@ -36,7 +48,9 @@ pub struct FreeSpace<W: LayoutElement> {
     /// focused one.
     view_size: Size<f64, Logical>,
     /// Scale of the monitor this space was most recently configured from.
-    scale: f64,
+    scale: smithay::output::Scale,
+    /// Transform of that monitor, for the initial configure.
+    transform: Transform,
 }
 
 impl<W: LayoutElement> Default for FreeSpace<W> {
@@ -53,17 +67,25 @@ impl<W: LayoutElement> FreeSpace<W> {
             interactive_resize: None,
             options,
             view_size: Size::from((0., 0.)),
-            scale: 1.,
+            scale: smithay::output::Scale::Integer(1),
+            transform: Transform::Normal,
         }
     }
 
-    pub fn update_config(&mut self, view_size: Size<f64, Logical>, scale: f64, options: Rc<Options>) {
+    pub fn update_config(
+        &mut self,
+        view_size: Size<f64, Logical>,
+        scale: smithay::output::Scale,
+        transform: Transform,
+        options: Rc<Options>,
+    ) {
         for (tile, _) in &mut self.tiles {
-            tile.update_config(view_size, scale, options.clone());
+            tile.update_config(view_size, scale.fractional_scale(), options.clone());
         }
 
         self.view_size = view_size;
         self.scale = scale;
+        self.transform = transform;
         self.options = options;
     }
 
@@ -356,7 +378,7 @@ impl<W: LayoutElement> FreeSpace<W> {
             win.set_interactive_resize(resize_data);
 
             let border_config = self.options.layout.border.merged_with(&win.rules().border);
-            let bounds = compute_toplevel_bounds(border_config, view_size);
+            let bounds = compute_free_toplevel_bounds(border_config, view_size);
             win.set_bounds(bounds);
 
             // If transactions are disabled, also disable combined throttling, for more
@@ -526,4 +548,261 @@ impl<W: LayoutElement> FreeSpace<W> {
             .iter()
             .position(|(tile, _)| tile.window().id() == id)
     }
+}
+
+// {{{ Free-window rule support (ported from the deleted floating layer)
+//
+// A window that opens free gets its size and position from its window rules, resolved against
+// the view of the monitor it opens on — the same reference frame niri used for floating
+// windows, since free windows have no working area of their own.
+
+impl<W: LayoutElement> FreeSpace<W> {
+    /// Sends the initial configure for a window that opens free.
+    pub fn configure_new_window(
+        &self,
+        window: &smithay::desktop::Window,
+        width: Option<PresetSize>,
+        height: Option<PresetSize>,
+        rules: &ResolvedWindowRules,
+    ) {
+        window.with_surfaces(|surface, data| {
+            send_scale_transform(surface, data, self.scale, self.transform);
+        });
+
+        let toplevel = window.toplevel().expect("no x11 support");
+        let (min_size, max_size) = with_states(toplevel.wl_surface(), |state| {
+            let mut guard = state.cached_state.get::<SurfaceCachedState>();
+            let current = guard.current();
+            (current.min_size, current.max_size)
+        });
+
+        toplevel.with_pending_state(|state| {
+            if state.states.contains(xdg_toplevel::State::Fullscreen) {
+                state.size = Some(self.view_size.to_i32_round());
+            } else if state.states.contains(xdg_toplevel::State::Maximized) {
+                state.size = Some(self.view_size.to_i32_round());
+            } else {
+                state.size = Some(self.new_window_size(width, height, rules, (min_size, max_size)));
+            }
+
+            state.bounds = Some(self.new_window_toplevel_bounds(rules));
+        });
+    }
+
+    /// Size a window opening free should take, from its rules (0 means "the window picks").
+    pub fn new_window_size(
+        &self,
+        width: Option<PresetSize>,
+        height: Option<PresetSize>,
+        rules: &ResolvedWindowRules,
+        min_max: (Size<i32, Logical>, Size<i32, Logical>),
+    ) -> Size<i32, Logical> {
+        free_window_size(self.view_size, &self.options, width, height, rules, min_max)
+    }
+
+    /// Toplevel bounds for a window opening free.
+    pub fn new_window_toplevel_bounds(&self, rules: &ResolvedWindowRules) -> Size<i32, Logical> {
+        free_toplevel_bounds(self.view_size, &self.options, rules)
+    }
+}
+
+/// Size a window opening free should take, from its rules (0 means "the window picks").
+pub(super) fn free_window_size(
+    view_size: Size<f64, Logical>,
+    options: &Options,
+    width: Option<PresetSize>,
+    height: Option<PresetSize>,
+    rules: &ResolvedWindowRules,
+    (min_size, max_size): (Size<i32, Logical>, Size<i32, Logical>),
+) -> Size<i32, Logical> {
+    let border = options.layout.border.merged_with(&rules.border);
+
+        let resolve = |size: Option<PresetSize>, view: f64| {
+            let Some(size) = size else {
+                return 0;
+            };
+
+            let size = match size {
+                PresetSize::Proportion(proportion) => {
+                    let mut size = view * proportion;
+                    if !border.off {
+                        size -= border.width * 2.;
+                    }
+                    size
+                }
+                PresetSize::Fixed(size) => f64::from(size),
+            };
+
+            max(1, size.floor() as i32)
+        };
+
+        let mut size = Size::from((
+            resolve(width, view_size.w),
+            resolve(height, view_size.h),
+        ));
+
+        // A fixed size rule is honoured on open; otherwise the window picks its own size.
+        let (min_size, max_size) = rules.apply_min_max_size(min_size, max_size);
+        size.w = ensure_min_max_size_maybe_zero(size.w, min_size.w, max_size.w);
+        if min_size.h == max_size.h {
+            size.h = ensure_min_max_size(size.h, min_size.h, max_size.h);
+        } else if size.h > 0 {
+            size.h = max(size.h, min_size.h);
+        }
+
+        size
+}
+
+/// Toplevel bounds for a window opening free.
+pub(super) fn free_toplevel_bounds(
+    view_size: Size<f64, Logical>,
+    options: &Options,
+    rules: &ResolvedWindowRules,
+) -> Size<i32, Logical> {
+    let border_config = options.layout.border.merged_with(&rules.border);
+
+    let mut border = 0.;
+    if !border_config.off {
+        border = border_config.width * 2.;
+    }
+
+    Size::from((
+        f64::max(view_size.w - border, 1.),
+        f64::max(view_size.h - border, 1.),
+    ))
+    .to_i32_floor()
+}
+
+impl<W: LayoutElement> FreeSpace<W> {
+    /// Ocean position for a window opening free: its rule position, or centred in the view.
+    ///
+    /// The position is returned relative to the view's top-left; the caller adds the camera's
+    /// home to turn it into ocean coordinates.
+    pub fn new_window_position(
+        &self,
+        rules: &ResolvedWindowRules,
+        size: Size<f64, Logical>,
+    ) -> Point<f64, Logical> {
+        let Some(pos) = rules.default_floating_position else {
+            return (self.view_size.to_point() - size.to_point()).downscale(2.);
+        };
+
+        let area = Rectangle::from_size(self.view_size);
+
+        let mut point = Point::from((pos.x.0, pos.y.0));
+        if matches!(
+            pos.relative_to,
+            RelativeTo::TopRight | RelativeTo::BottomRight | RelativeTo::Right
+        ) {
+            point.x = area.size.w - size.w - point.x;
+        }
+        if matches!(
+            pos.relative_to,
+            RelativeTo::BottomLeft | RelativeTo::BottomRight | RelativeTo::Bottom
+        ) {
+            point.y = area.size.h - size.h - point.y;
+        }
+        if matches!(pos.relative_to, RelativeTo::Top | RelativeTo::Bottom) {
+            point.x += area.size.w / 2.0 - size.w / 2.0;
+        }
+        if matches!(pos.relative_to, RelativeTo::Left | RelativeTo::Right) {
+            point.y += area.size.h / 2.0 - size.h / 2.0;
+        }
+
+        point
+    }
+
+    /// Sets a free window's width, for the `set-window-width` action.
+    pub fn set_window_width(&mut self, id: Option<&W::Id>, change: SizeChange, animate: bool) {
+        let Some(id) = id.or(self.active_window_id.as_ref()) else {
+            return;
+        };
+
+        let view = self.view_size.w;
+        let Some((tile, _)) = self.tiles.iter_mut().find(|(tile, _)| tile.window().id() == id) else {
+            return;
+        };
+
+        tile.floating_preset_width_idx = None;
+
+        let win = tile.window();
+        let current_window = win.expected_size().unwrap_or_else(|| win.size()).w;
+
+        const MAX_PX: f64 = 100_000.;
+        let win_width = match change {
+            SizeChange::SetFixed(width) => f64::from(width),
+            SizeChange::SetProportion(prop) => view * (prop / 100.).clamp(0., 10000.),
+            SizeChange::AdjustFixed(delta) => f64::from(current_window.saturating_add(delta)),
+            SizeChange::AdjustProportion(delta) => {
+                f64::from(current_window) + view * delta / 100.
+            }
+        };
+        let win_width = win_width.round().clamp(1., MAX_PX) as i32;
+
+        let win = tile.window_mut();
+        let min_size = win.min_size();
+        let max_size = win.max_size();
+        let win_width = ensure_min_max_size(win_width, min_size.w, max_size.w);
+
+        let win_height = win.expected_size().unwrap_or_default().h;
+        let win_height = ensure_min_max_size(win_height, min_size.h, max_size.h);
+
+        win.request_size_once(Size::from((win_width, win_height)), animate);
+    }
+
+    /// Sets a free window's height, for the `set-window-height` action.
+    pub fn set_window_height(&mut self, id: Option<&W::Id>, change: SizeChange, animate: bool) {
+        let Some(id) = id.or(self.active_window_id.as_ref()) else {
+            return;
+        };
+
+        let view = self.view_size.h;
+        let Some((tile, _)) = self.tiles.iter_mut().find(|(tile, _)| tile.window().id() == id) else {
+            return;
+        };
+
+        tile.floating_preset_height_idx = None;
+
+        let win = tile.window();
+        let current_window = win.expected_size().unwrap_or_else(|| win.size()).h;
+
+        const MAX_PX: f64 = 100_000.;
+        let win_height = match change {
+            SizeChange::SetFixed(height) => f64::from(height),
+            SizeChange::SetProportion(prop) => view * (prop / 100.).clamp(0., 10000.),
+            SizeChange::AdjustFixed(delta) => f64::from(current_window.saturating_add(delta)),
+            SizeChange::AdjustProportion(delta) => {
+                f64::from(current_window) + view * delta / 100.
+            }
+        };
+        let win_height = win_height.round().clamp(1., MAX_PX) as i32;
+
+        let win = tile.window_mut();
+        let min_size = win.min_size();
+        let max_size = win.max_size();
+        let win_height = ensure_min_max_size(win_height, min_size.h, max_size.h);
+
+        let win_width = win.expected_size().unwrap_or_default().w;
+        let win_width = ensure_min_max_size(win_width, min_size.w, max_size.w);
+
+        win.request_size_once(Size::from((win_width, win_height)), animate);
+    }
+}
+// }}}
+
+/// Toplevel bounds for a free window: the view minus the border, with no gaps.
+fn compute_free_toplevel_bounds(
+    border_config: europa_config::Border,
+    view_size: Size<f64, Logical>,
+) -> Size<i32, Logical> {
+    let mut border = 0.;
+    if !border_config.off {
+        border = border_config.width * 2.;
+    }
+
+    Size::from((
+        f64::max(view_size.w - border, 1.),
+        f64::max(view_size.h - border, 1.),
+    ))
+    .to_i32_floor()
 }

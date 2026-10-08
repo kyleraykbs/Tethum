@@ -22,3 +22,46 @@
   or a worker thread for these requests, and whether the idle callback ever ran (it should send on
   the channel; a dropped sender would return early, not hang). Everything else from that attempt
   (the `Output.camera` field, `refresh_ipc_outputs` filling it) looked fine but was reverted with it.
+
+### P9 second pass (2026-10-08, later)
+Restored the stash and went further: `set-window-width/height`, `set-column-width` and
+`reset-window-height` now route to the focused free window; `Workspace::new_window_size` and
+`configure_new_window` resolve *floating* sizes/bounds through `free_window_size` /
+`free_toplevel_bounds` (against the workspace's view). That took the suite from 30 to **26**
+failures (185 pass). The work is stashed again (`git stash list`).
+
+Remaining causes, precisely:
+1. **Free windows have no fullscreen/maximize.** niri implements both inside the workspace/tile
+   container, which free windows are outside of. Needed: `Layout::set_window_fullscreen` /
+   `set_window_maximized` route to `FreeSpace`, which remembers the pre-fullscreen position and
+   size, sizes the window to the monitor's working area, and restores on exit (also fixes the
+   `windowed_fullscreen*` and `*_unfullscreen_*` / `*_unmaximize_*` tests).
+   Failing: tests::fullscreen::{windowed_fullscreen, windowed_fullscreen_chain},
+   tests::floating::{unfullscreen_to_same_size_floating, unfullscreen_to_same_size_same_bounds_floating,
+   unfullscreen_to_same_size_windowed_fullscreen_floating, unmaximize_to_same_size_floating,
+   unmaximize_to_same_size_same_bounds_floating, unmaximize_to_same_size_windowed_fullscreen_floating,
+   floating_doesnt_store_fullscreen_size, floating_doesnt_store_maximized_size,
+   interactive_move_unfullscreen_to_floating_restores_size,
+   interactive_move_unmaximize_to_floating_restores_size},
+   layout::tests::{restore_to_floating_persists_across_fullscreen_maximize,
+   unmaximize_during_fullscreen_does_not_float,
+   fullscreen::interactive_move_restore_to_floating_animates_view_offset}.
+2. **Remembered floating size.** niri restores `tile.floating_window_size` when a window floats
+   again; the user explicitly chose "keep its current size" on detach, so these tests assert
+   behaviour we intentionally changed -> update or delete them (do NOT re-pin):
+   tests::floating::{restore_floating_size, interactive_move_restores_floating_size_when_set_to_floating}.
+3. **Resize bookkeeping while free.** tests::floating::{resize_in_steps, resize_to_different_size,
+   resize_to_different_then_same, resize_during_interactive_move_propagates_to_floating,
+   moving_across_workspaces_doesnt_cancel_resize, state_change_doesnt_break_use_window_size,
+   floating_respects_non_fixed_min_max_rule} - check each: some may need `FreeSpace` to honour
+   `floating_preset_width_idx`/presets, others are stale.
+4. **Activation semantics.** tests::floating::unfocus_preserves_current_size expects a configure
+   when another *output* takes focus. With shared islands both cameras look at the same space, so
+   the window stays visible and activated; make the free space's `is_focused` mean "the focused
+   monitor's view contains the window" and update the test's expectation.
+5. **Delete the floating layer** (still present, now unreachable): `layout/floating.rs` +
+   workspace.rs (195 refs) + monitor.rs (11) + mod.rs. Mechanical but wide; do it in one pass with
+   the compiler driving, after the behavioural tests above are green.
+6. `tests::window_opening::target_output_and_workspaces` is the pre-existing model change
+   (workspace->output targeting); decide its replacement (named islands + `open-on-output` as a
+   camera-home anchor).
