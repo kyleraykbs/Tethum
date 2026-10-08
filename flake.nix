@@ -2,15 +2,67 @@
 {
   description = "Europa: A scrollable-tiling Wayland compositor.";
 
-  inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixpkgs-unstable";
+  inputs = {
+    nixpkgs.url = "github:NixOS/nixpkgs/nixpkgs-unstable";
+
+    xwayland-satellite-stable.url = "github:Supreeeme/xwayland-satellite/v0.7";
+    xwayland-satellite-unstable.url = "github:Supreeeme/xwayland-satellite";
+
+    # they do all have flakes, but we specifically want just the Rust sources and no flakes.
+    xwayland-satellite-stable.flake = false;
+    xwayland-satellite-unstable.flake = false;
+  };
 
   outputs =
-    {
+    inputs@{
       self,
       nixpkgs,
+      ...
     }:
     let
+      call = nixpkgs.lib.flip import {
+        inherit inputs;
+        inherit (nixpkgs) lib;
+        inherit kdl docs html-docs binds settings;
+      };
+
+      kdl = call ./kdl.nix;
+      binds = call ./parse-binds.nix;
+      docs = call ./generate-docs.nix;
+      html-docs = call ./generate-html-docs.nix;
+      settings = call ./settings.nix;
+      stylix-module = call ./stylix.nix;
+
+      stable-revs = import ./refs.nix;
+
+      date = {
+        year = builtins.substring 0 4;
+        month = builtins.substring 4 2;
+        day = builtins.substring 6 2;
+        hour = builtins.substring 8 2;
+        minute = builtins.substring 10 2;
+        second = builtins.substring 12 2;
+      };
+
+      fmt-date = raw: "${date.year raw}-${date.month raw}-${date.day raw}";
+      fmt-time = raw: "${date.hour raw}:${date.minute raw}:${date.second raw}";
+
+      version-string =
+        src:
+        if stable-revs ? ${src.rev} then
+          "stable ${stable-revs.${src.rev}} (commit ${src.rev})"
+        else
+          "unstable ${fmt-date src.lastModifiedDate} (commit ${src.rev})";
+
+      package-version =
+        src:
+        if stable-revs ? ${src.rev} then
+          nixpkgs.lib.removePrefix "v" stable-revs.${src.rev}
+        else
+          "unstable-${fmt-date src.lastModifiedDate}-${src.shortRev}";
+
       revision = self.shortRev or self.dirtyShortRev or "unknown";
+
       europa-package =
         {
           lib,
@@ -156,6 +208,104 @@
           };
         };
 
+      make-xwayland-satellite =
+        {
+          src,
+          patches ? [ ],
+          rustPlatform,
+          pkg-config,
+          makeWrapper,
+          xwayland,
+          xcb-util-cursor,
+          withSystemd ? true,
+        }:
+        rustPlatform.buildRustPackage {
+          pname = "xwayland-satellite";
+          version = package-version src;
+          inherit src patches;
+          cargoLock = {
+            lockFile = "${src}/Cargo.lock";
+            allowBuiltinFetchGit = true;
+          };
+          nativeBuildInputs = [
+            pkg-config
+            rustPlatform.bindgenHook
+            makeWrapper
+          ];
+
+          buildInputs = [
+            xcb-util-cursor
+          ];
+
+          buildNoDefaultFeatures = true;
+          buildFeatures = nixpkgs.lib.optional withSystemd "systemd";
+
+          # All tests require a display server to be running.
+          doCheck = false;
+
+          # https://github.com/Supreeeme/xwayland-satellite/blob/388d291e82ffbc73be18169d39470f340707edaa/src/lib.rs#L51
+          # https://github.com/rustyhorde/vergen/blob/9374f497395238b68ec4c6b43f69c4a78a111121/vergen-gitcl/src/lib.rs#L232
+          VERGEN_GIT_DESCRIBE = version-string src;
+
+          postInstall = ''
+            wrapProgram $out/bin/xwayland-satellite \
+              --prefix PATH : "${nixpkgs.lib.makeBinPath [ xwayland ]}"
+          ''
+          + nixpkgs.lib.optionalString withSystemd ''
+            install -Dm0644 resources/xwayland-satellite.service -t $out/lib/systemd/user
+          '';
+
+          postFixup =
+            nixpkgs.lib.optionalString withSystemd ''
+              substituteInPlace $out/lib/systemd/user/xwayland-satellite.service \
+                --replace-fail /usr/local/bin $out/bin
+            '';
+
+          meta = {
+            description = "Rootless Xwayland integration to any Wayland compositor implementing xdg_wm_base";
+            homepage = "https://github.com/Supreeeme/xwayland-satellite";
+            license = nixpkgs.lib.licenses.mpl20;
+            mainProgram = "xwayland-satellite";
+            platforms = nixpkgs.lib.platforms.linux;
+          };
+        };
+
+      validated-config-for =
+        pkgs: package: config:
+        pkgs.runCommand "config.kdl"
+          {
+            inherit config;
+            passAsFile = [ "config" ];
+            buildInputs = [ package ];
+          }
+          ''
+            europa validate -c $configPath
+            cp $configPath $out
+          '';
+
+      make-package-set = pkgs: {
+        europa = pkgs.callPackage europa-package { };
+        xwayland-satellite-stable = pkgs.callPackage make-xwayland-satellite {
+          src = inputs.xwayland-satellite-stable;
+        };
+        xwayland-satellite-unstable = pkgs.callPackage make-xwayland-satellite {
+          src = inputs.xwayland-satellite-unstable;
+        };
+      };
+
+      cached-packages-for =
+        system:
+        nixpkgs.legacyPackages.${system}.runCommand "all-europa-flake-packages" { } (
+          ''
+            mkdir $out
+          ''
+          + builtins.concatStringsSep "" (
+            nixpkgs.lib.mapAttrsToList (name: package: ''
+              ln -s ${package} $out/${name}
+            '') (make-package-set nixpkgs.legacyPackages.${system})
+          )
+        );
+
       inherit (nixpkgs) lib;
       # Support all Linux systems that the nixpkgs flake exposes
       systems = lib.intersectLists lib.systems.flakeExposed lib.platforms.linux;
@@ -164,10 +314,76 @@
       nixpkgsFor = forAllSystems (system: nixpkgs.legacyPackages.${system});
     in
     {
-      checks = forAllSystems (system: {
-        # We use the debug build here to save a bit of time
-        inherit (self.packages.${system}) europa-debug;
-      });
+      lib = {
+        inherit kdl;
+        internal = {
+          inherit make-package-set validated-config-for;
+          docs-markdown = docs.make-docs (settings.fake-docs { inherit fmt-date fmt-time; });
+          docs-html = html-docs.make-docs (settings.type-with html-docs.settings-fmt);
+          settings-module = settings.module;
+          memo-binds = nixpkgs.lib.pipe (binds "${self}/europa-config/src/binds.rs") [
+            (map (bind: "  \"${bind.name}\""))
+            (builtins.concatStringsSep "\n")
+            (memo'd: ''
+              # This is a generated file.
+              # It caches the output of `parse-binds.nix` for europa.
+              # That script is slow and also now exceeds the default call depth limit.
+              # So, we memoize it here. It doesn't change anyway.
+              [
+              ${memo'd}
+              ]
+            '')
+          ];
+        };
+      };
+
+      checks = forAllSystems (
+        system:
+        let
+          test-nixos-for =
+            nixpkgs': modules:
+            (nixpkgs'.lib.nixosSystem {
+              inherit system;
+              modules = [
+                {
+                  # This doesn't need to be a bootable system. It just needs to build.
+                  system.stateVersion = "23.11";
+                  fileSystems."/".fsType = "ext4";
+                  fileSystems."/".device = "/dev/sda1";
+                  boot.loader.systemd-boot.enable = true;
+                }
+              ]
+              ++ modules;
+            }).config.system.build.toplevel;
+        in
+        {
+          # We use the debug build here to save a bit of time
+          inherit (self.packages.${system}) europa-debug;
+
+          empty-config-valid =
+            let
+              eval = nixpkgs.lib.evalModules {
+                modules = [
+                  settings.module
+                  {
+                    config.programs.europa.settings = { };
+                  }
+                ];
+              };
+            in
+            validated-config-for nixpkgsFor.${system} self.packages.${system}.europa
+              eval.config.programs.europa.finalConfig;
+
+          nixos-unstable = test-nixos-for nixpkgs [
+            self.nixosModules.europa
+            {
+              programs.europa.enable = true;
+            }
+          ];
+
+          cached-packages = cached-packages-for system;
+        }
+      );
 
       devShells = forAllSystems (
         system:
@@ -207,6 +423,12 @@
               RUSTFLAGS = europa.RUSTFLAGS;
             };
           };
+
+          # For maintaining this flake: formatting, docs generation, git hooks.
+          maintenance = import ./shell.nix {
+            flake = self;
+            inherit system;
+          };
         }
       );
 
@@ -215,11 +437,11 @@
       packages = forAllSystems (
         system:
         let
-          europa = nixpkgsFor.${system}.callPackage europa-package { };
+          set = make-package-set nixpkgsFor.${system};
+          inherit (set) europa;
         in
-        {
-          inherit europa;
-
+        set
+        // {
           # NOTE: This is for development purposes only
           #
           # It is primarily to help with quickly iterating on
@@ -240,8 +462,177 @@
         }
       );
 
-      overlays.default = final: _: {
-        europa = final.callPackage europa-package { };
+      apps = forAllSystems (
+        system:
+        (builtins.mapAttrs (name: package: {
+          type = "app";
+          program = nixpkgs.lib.getExe package;
+        }) (make-package-set nixpkgsFor.${system}))
+        // {
+          default = self.apps.${system}.europa;
+        }
+      );
+
+      overlays = {
+        default = self.overlays.europa;
+        europa = final: _: make-package-set final;
       };
+
+      homeModules = {
+        config =
+          {
+            config,
+            pkgs,
+            ...
+          }:
+          let
+            cfg = config.programs.europa;
+          in
+          {
+            imports = [
+              settings.module
+            ];
+
+            options.programs.europa = {
+              package = nixpkgs.lib.mkOption {
+                type = nixpkgs.lib.types.package;
+                default = (make-package-set pkgs).europa;
+                description = "The europa package to use.";
+              };
+            };
+
+            config.lib.europa = {
+              actions = nixpkgs.lib.mergeAttrsList (
+                map (name: {
+                  ${name} = kdl.magic-leaf name;
+                }) (import ./memo-binds.nix)
+              );
+            };
+
+            config.xdg.configFile.europa-config = {
+              enable = cfg.finalConfig != null;
+              target = "europa/config.kdl";
+              source = validated-config-for pkgs cfg.package cfg.finalConfig;
+            };
+          };
+
+        stylix = stylix-module;
+
+        europa =
+          {
+            config,
+            pkgs,
+            ...
+          }:
+          let
+            cfg = config.programs.europa;
+          in
+          {
+            imports = [
+              self.homeModules.config
+            ];
+            options.programs.europa = {
+              enable = nixpkgs.lib.mkEnableOption "europa";
+            };
+
+            config = nixpkgs.lib.mkIf cfg.enable {
+              home.packages = [ cfg.package ];
+              services.gnome-keyring.enable = true;
+              xdg.portal = {
+                enable = true;
+                extraPortals = nixpkgs.lib.mkIf (
+                  !cfg.package.cargoBuildNoDefaultFeatures
+                  || nixpkgs.lib.elem "xdp-gnome-screencast" cfg.package.cargoBuildFeatures
+                ) [ pkgs.xdg-desktop-portal-gnome ];
+                configPackages = [ cfg.package ];
+              };
+            };
+          };
+      };
+
+      nixosModules.europa =
+        {
+          config,
+          options,
+          pkgs,
+          ...
+        }:
+        let
+          cfg = config.programs.europa;
+        in
+        {
+          options.programs.europa = {
+            enable = nixpkgs.lib.mkEnableOption "europa";
+            package = nixpkgs.lib.mkOption {
+              type = nixpkgs.lib.types.package;
+              default = (make-package-set pkgs).europa;
+              description = "The europa package to use.";
+            };
+          };
+
+          options.europa-flake.cache.enable = nixpkgs.lib.mkEnableOption "the niri binary cache" // {
+            default = true;
+          };
+
+          config = nixpkgs.lib.mkMerge [
+            (nixpkgs.lib.mkIf config.europa-flake.cache.enable {
+              nix.settings = {
+                substituters = [ "https://niri.cachix.org" ];
+                trusted-public-keys = [ "niri.cachix.org-1:Wv0OmO7PsuocRKzfDoJ3mulSl7Z6oezYhGhR+3W2964=" ];
+              };
+            })
+            (nixpkgs.lib.mkIf cfg.enable {
+              environment.systemPackages = [
+                pkgs.xdg-utils
+                cfg.package
+              ];
+              xdg = {
+                autostart.enable = nixpkgs.lib.mkDefault true;
+                menus.enable = nixpkgs.lib.mkDefault true;
+                mime.enable = nixpkgs.lib.mkDefault true;
+                icons.enable = nixpkgs.lib.mkDefault true;
+              };
+
+              services.displayManager.sessionPackages = [ cfg.package ];
+              hardware.graphics.enable = nixpkgs.lib.mkDefault true;
+
+              xdg.portal = {
+                enable = true;
+                extraPortals = nixpkgs.lib.mkIf (
+                  !cfg.package.cargoBuildNoDefaultFeatures
+                  || nixpkgs.lib.elem "xdp-gnome-screencast" cfg.package.cargoBuildFeatures
+                ) [ pkgs.xdg-desktop-portal-gnome ];
+                configPackages = [ cfg.package ];
+              };
+
+              security.polkit.enable = true;
+              services.gnome.gnome-keyring.enable = true;
+              systemd.user.services.europa-flake-polkit = {
+                description = "PolicyKit Authentication Agent provided by europa-flake";
+                wantedBy = [ "europa.service" ];
+                after = [ "graphical-session.target" ];
+                partOf = [ "graphical-session.target" ];
+                serviceConfig = {
+                  Type = "simple";
+                  ExecStart = "${pkgs.kdePackages.polkit-kde-agent-1}/libexec/polkit-kde-authentication-agent-1";
+                  Restart = "on-failure";
+                  RestartSec = 1;
+                  TimeoutStopSec = 10;
+                };
+              };
+
+              security.pam.services.swaylock = { };
+              programs.dconf.enable = nixpkgs.lib.mkDefault true;
+              fonts.enableDefaultPackages = nixpkgs.lib.mkDefault true;
+            })
+            (nixpkgs.lib.optionalAttrs (options ? home-manager) {
+              home-manager.sharedModules = [
+                self.homeModules.config
+                { programs.europa.package = nixpkgs.lib.mkForce cfg.package; }
+              ]
+              ++ nixpkgs.lib.optionals (options ? stylix) [ self.homeModules.stylix ];
+            })
+          ];
+        };
     };
 }
