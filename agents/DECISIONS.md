@@ -55,3 +55,18 @@
 - Why: niri's stack geometry already means "island position - view position", so the pan composes with existing scroll/switch machinery instead of replacing it; not re-plumbing scrolling.rs's view_offset/animations (that unification is a separate, larger change).
 - Side decision: panning resets when the active island changes (niri-like per-workspace view semantics); the dragged tile's render position is pan-corrected.
 - Reversible: yes
+
+## [2026-10-08] P2b: per-monitor island columns; cameras can see each other's islands
+- Decision: each monitor's island stack occupies a column on the ocean, spaced by `Monitor::column_width`
+  (view width + the 10%-of-height island gap), in monitor order. A camera's home is its own column, so
+  pan is a pure view offset; `Camera` keeps `{ pan, zoom }` unchanged from P2.
+- Cross-camera visibility: `Layout::foreign_island_placements()` hands a viewer the other monitors' islands
+  as home-relative positions; `Monitor::render_workspaces()` chains them after its own stack and culls to
+  the view. Both cameras render the same island, each with its own zoom/scale.
+- Own stack stays on the existing pixel-exact geometry path (`workspaces_render_geo`), so single-monitor
+  rendering (and all snapshots) is bit-identical; foreign islands accept sub-pixel rounding differences.
+- Known limits (deferred): hit-testing/insert hints stay per-monitor, so an island visible through another
+  camera is drawn but not interactive (P4/P5: drag + spatial focus own input routing). Cross-monitor
+  rendering mixes output scales as-is; scale-aware rendering is a later refinement. Columns follow monitor
+  order, not the physical arrangement in the global space.
+- Reversible: yes

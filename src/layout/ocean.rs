@@ -4,7 +4,7 @@
 //! origin) or float as free windows. Outputs are **cameras** viewing a
 //! rectangle of the ocean; no window belongs to an output.
 
-use smithay::utils::{Logical, Point};
+use smithay::utils::{Logical, Point, Size};
 
 use super::workspace::{Workspace, WorkspaceId};
 use super::LayoutElement;
@@ -84,6 +84,26 @@ impl Camera {
     pub fn pan_by(&mut self, delta: Point<f64, Logical>) {
         self.pan += delta;
     }
+}
+
+/// An island as seen by a camera, for islands the camera's output does not own.
+///
+/// Positions are *home-relative*: relative to the viewing camera's home (its active
+/// island's stack slot), so they are in the same coordinate space that the viewing
+/// monitor's own geometry functions produce, before that camera's pan and zoom.
+///
+/// A monitor's own islands are not exposed this way: its own geometry functions stay
+/// authoritative for them, which keeps niri's pixel-exact rounding on the common path.
+/// These placements carry *other* monitors' islands, which is what lets two cameras view
+/// the same island.
+#[derive(Debug)]
+pub struct IslandPlacement<'a, W: LayoutElement> {
+    pub id: IslandId,
+    pub workspace: &'a Workspace<W>,
+    /// Top-left of the island relative to the viewing camera's home.
+    pub home_rel: Point<f64, Logical>,
+    /// Island size at rest (zoom 1).
+    pub size: Size<f64, Logical>,
 }
 
 /// Global storage for all islands.

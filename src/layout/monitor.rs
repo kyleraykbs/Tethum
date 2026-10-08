@@ -11,7 +11,7 @@ use smithay::output::Output;
 use smithay::utils::{Logical, Point, Rectangle, Size};
 
 use super::insert_hint_element::{InsertHintElement, InsertHintRenderElement};
-use super::ocean::{Camera, Island, IslandId, Ocean};
+use super::ocean::{Camera, Island, IslandId, IslandPlacement, Ocean};
 use super::scrolling::{Column, ColumnWidth};
 use super::tile::Tile;
 use super::workspace::{
@@ -1514,6 +1514,30 @@ impl<W: LayoutElement> Monitor<W> {
         compute_overview_zoom(&self.options, progress)
     }
 
+    /// Offset from the view's top-left to the island's top-left.
+    ///
+    /// Non-zero only when zoomed out (the zoomed island is centered in the view); island
+    /// geometry at rest has it at zero, since there the island fills the view.
+    fn static_offset(&self, zoom: f64) -> Point<f64, Logical> {
+        let scale = self.scale.fractional_scale();
+
+        let ws_size = self.workspace_size(zoom);
+        (self.view_size.to_point() - ws_size.to_point())
+            .downscale(2.)
+            .to_physical_precise_round(scale)
+            .to_logical(scale)
+    }
+
+    /// Distance between island origins in this monitor's stack, at rest (zoom 1).
+    pub fn island_step(&self) -> f64 {
+        self.workspace_size_with_gap(1.).h
+    }
+
+    /// Horizontal distance between this monitor's island column and the next, at rest.
+    pub fn column_width(&self) -> f64 {
+        self.view_size.w + self.workspace_gap(1.)
+    }
+
     pub(super) fn set_overview_progress(&mut self, progress: Option<&super::OverviewProgress>) {
         let prev_render_idx = self.workspace_render_idx();
         self.overview_progress = progress.map(OverviewProgress::from);
@@ -1618,10 +1642,7 @@ impl<W: LayoutElement> Monitor<W> {
         let gap = self.workspace_gap(zoom);
         let ws_height_with_gap = ws_size.h + gap;
 
-        let static_offset = (self.view_size.to_point() - ws_size.to_point()).downscale(2.);
-        let static_offset = static_offset
-            .to_physical_precise_round(scale)
-            .to_logical(scale);
+        let static_offset = self.static_offset(zoom);
 
         let first_ws_y = -self.workspace_render_idx() * ws_height_with_gap;
         let first_ws_y = round_logical_in_physical(scale, first_ws_y);
@@ -1668,6 +1689,39 @@ impl<W: LayoutElement> Monitor<W> {
         ocean: &'a Ocean<W>,
     ) -> impl Iterator<Item = (&'a Workspace<W>, Rectangle<f64, Logical>)> {
         self.workspaces_with_render_geo_cull(ocean, true)
+    }
+
+    /// Output-local geometry of an island owned by another monitor, as seen by this camera.
+    fn island_output_geo(&self, place: &IslandPlacement<W>) -> Rectangle<f64, Logical> {
+        let scale = self.scale.fractional_scale();
+        let zoom = self.overview_zoom();
+
+        let size = place.size.upscale(zoom);
+        let size = size.to_physical_precise_ceil(scale).to_logical(scale);
+
+        // Camera transform: the placement is home-relative, so subtract the pan, then zoom
+        // (the same order niri uses for its own islands), and finally center the zoomed-out
+        // island like `workspaces_render_geo()` does.
+        let loc = (place.home_rel - self.camera.pan).upscale(zoom) + self.static_offset(zoom);
+        let loc = loc.to_physical_precise_round(scale).to_logical(scale);
+
+        Rectangle::new(loc, size)
+    }
+
+    /// Islands owned by *other* monitors that intersect this output, with output-local geometry.
+    ///
+    /// Culled unconditionally: unlike this monitor's own islands, they never have "moving
+    /// between workspaces" elements that need rendering while off-screen.
+    pub fn foreign_workspaces_with_render_geo<'a>(
+        &'a self,
+        placements: &'a [IslandPlacement<'a, W>],
+    ) -> impl Iterator<Item = (&'a Workspace<W>, Rectangle<f64, Logical>)> + 'a {
+        let output_geo = Rectangle::from_size(self.view_size);
+
+        placements
+            .iter()
+            .map(move |place| (place.workspace, self.island_output_geo(place)))
+            .filter(move |(_ws, geo)| geo.intersection(output_geo).is_some())
     }
 
     pub fn workspaces_with_render_geo_idx<'a>(
@@ -1858,6 +1912,7 @@ impl<W: LayoutElement> Monitor<W> {
     pub fn render_workspaces<R: EuropaRenderer>(
         &self,
         ocean: &Ocean<W>,
+        placements: &[IslandPlacement<W>],
         mut ctx: RenderCtx<R>,
         focus_ring: bool,
         push: &mut dyn FnMut(MonitorRenderElement<R>),
@@ -1925,7 +1980,10 @@ impl<W: LayoutElement> Monitor<W> {
                     )
                 };
 
-            for (ws, geo) in self.workspaces_with_render_geo_cull(ocean, cull) {
+            for (ws, geo) in self
+                .workspaces_with_render_geo_cull(ocean, cull)
+                .chain(self.foreign_workspaces_with_render_geo(placements))
+            {
                 // Macro instead of closure because ws and insert hint have different elem types.
                 macro_rules! push {
                     () => {{

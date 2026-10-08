@@ -4456,6 +4456,9 @@ impl Europa {
         let mon = self.layout.monitor_for_output(output).unwrap();
         let zoom = mon.overview_zoom();
 
+        // Islands owned by other monitors that this camera can see (empty with one monitor).
+        let placements = self.layout.foreign_island_placements(output);
+
         // Get layer-shell elements.
         let layer_map = layer_map_for_output(output);
 
@@ -4526,7 +4529,7 @@ impl Europa {
 
             mon.render_insert_hint_between_workspaces(ctx.renderer, &mut |elem| push(elem.into()));
 
-            mon.render_workspaces(self.layout.ocean(), ctx.r(), focus_ring, &mut |elem| push(elem.into()));
+            mon.render_workspaces(self.layout.ocean(), &placements, ctx.r(), focus_ring, &mut |elem| push(elem.into()));
 
             push_popups_from_layer!(Layer::Top);
             push_normal_from_layer!(Layer::Top);
@@ -4567,7 +4570,7 @@ impl Europa {
                 push_popups_from_layer!(Layer::Background, ns, xray_pos, process!(geo));
             }
 
-            mon.render_workspaces(self.layout.ocean(), ctx.r(), focus_ring, &mut |elem| push(elem.into()));
+            mon.render_workspaces(self.layout.ocean(), &placements, ctx.r(), focus_ring, &mut |elem| push(elem.into()));
 
             for (ws, geo) in mon.workspaces_with_render_geo(self.layout.ocean()) {
                 // The render element namespace. This will be set to the workspace index for

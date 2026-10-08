@@ -4067,3 +4067,86 @@ fn camera_pan_shifts_render_geometry() {
         .collect();
     assert_eq!(before, after_reset);
 }
+
+/// P2b: monitor island stacks sit in columns, so a camera can pan onto another
+/// monitor's islands.
+#[test]
+fn cameras_see_other_monitors_islands() {
+    let mut layout = check_ops([
+        Op::AddOutput(1),
+        Op::AddOutput(2),
+        Op::AddNamedWorkspace {
+            ws_name: 2,
+            output_names: vec![2],
+            layout_config: None,
+        },
+    ]);
+
+    let output1 = layout.outputs().find(|o| o.name() == "output1").unwrap().clone();
+    let output2 = layout.outputs().find(|o| o.name() == "output2").unwrap().clone();
+
+    // 1280x720 views, scale 1: gap is 10% of the view height, so columns are 1352 apart.
+    let column_width = 1352.;
+    let step = 792.;
+
+    let placements = layout.foreign_island_placements(&output1);
+    assert_eq!(placements.len(), 2, "output2 has two islands");
+    assert_eq!(placements[0].home_rel, Point::from((column_width, 0.)));
+    assert_eq!(placements[1].home_rel, Point::from((column_width, step)));
+    assert_eq!(placements[0].size, Size::from((1280., 720.)));
+
+    // The placement is the same island the owning monitor renders.
+    let own2: Vec<IslandId> = layout
+        .monitor_for_output(&output2)
+        .unwrap()
+        .workspace_geos_with_ids(false)
+        .map(|(id, _)| id)
+        .collect();
+    assert_eq!(placements.iter().map(|p| p.id).collect::<Vec<_>>(), own2);
+
+    let own1: Vec<IslandId> = layout
+        .monitor_for_output(&output1)
+        .unwrap()
+        .workspace_geos_with_ids(false)
+        .map(|(id, _)| id)
+        .collect();
+    assert_eq!(own1.len(), 1);
+
+    // At home, output2's column is off-screen, so nothing is rendered through output1's
+    // camera; output1 still renders only its own single island.
+    let mon1 = layout.monitor_for_output(&output1).unwrap();
+    assert_eq!(mon1.foreign_workspaces_with_render_geo(&placements).count(), 0);
+    assert_eq!(mon1.workspaces_with_render_geo(layout.ocean()).count(), 1);
+
+    // Panning one column right brings output2's first island to the view origin.
+    assert!(layout.pan_camera(&output1, Point::from((column_width, 0.))));
+    // (Placements borrow the ocean, so the pan is undone by recomputing them: they do not
+    // depend on the camera's pan.)
+    let placements = layout.foreign_island_placements(&output1);
+    let mon1 = layout.monitor_for_output(&output1).unwrap();
+    let visible: Vec<_> = mon1.foreign_workspaces_with_render_geo(&placements).collect();
+    assert_eq!(visible.len(), 1, "only the first island is in view");
+    assert_eq!(visible[0].0.id(), placements[0].id);
+    assert_eq!(visible[0].1.loc, Point::from((0., 0.)));
+    assert_eq!(visible[0].1.size, Size::from((1280., 720.)));
+
+    // The other camera views the same ocean from its own column: output1's island lies to
+    // its left, one step up the ocean from output2's own active island.
+    let mon2_home_y = layout.monitor_for_output(&output2).unwrap().workspace_render_idx() * step;
+    let placements = layout.foreign_island_placements(&output2);
+    assert_eq!(placements.len(), 1);
+    assert_eq!(placements[0].home_rel, Point::from((-column_width, -mon2_home_y)));
+    assert_eq!(placements[0].id, own1[0]);
+
+    // Panning camera 2 left one column and up to that row lands output1's island exactly at
+    // the view origin — the mirror image of panning camera 1 right.
+    assert!(layout.pan_camera(&output2, Point::from((-column_width, -mon2_home_y))));
+    // Recompute: placements borrow the ocean, and panning needs it mutably. They do not
+    // depend on the camera's pan.
+    let placements = layout.foreign_island_placements(&output2);
+    let mon2 = layout.monitor_for_output(&output2).unwrap();
+    let visible: Vec<_> = mon2.foreign_workspaces_with_render_geo(&placements).collect();
+    assert_eq!(visible.len(), 1);
+    assert_eq!(visible[0].0.id(), own1[0]);
+    assert_eq!(visible[0].1.loc, Point::from((0., 0.)));
+}

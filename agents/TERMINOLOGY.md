@@ -6,3 +6,6 @@
 - ocean → 2D infinite plane where windows live (design concept, see DECISIONS.md)
 - camera → a monitor's viewport rectangle over the ocean (per-output pan + zoom)
 - soft zoom → rejected in favor of nearest-neighbor (sharp pixel) scaling
+- island column → the x band a monitor's island stack occupies on the ocean; stacks sit side by side in monitor order
+- placement (IslandPlacement) → an island as seen by a camera: home-relative position + size, for islands the viewing output does not own
+- foreign island → an island owned by another monitor, drawn through this camera (cross-camera visibility)

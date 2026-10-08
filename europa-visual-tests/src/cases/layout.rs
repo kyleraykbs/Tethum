@@ -276,7 +276,8 @@ impl TestCase for Layout {
             xray: None,
         };
         let mon = self.layout.monitor_for_output(&self.output).unwrap();
-        mon.render_workspaces(self.layout.ocean(), ctx, true, &mut |elem| {
+        // Single output: no foreign islands to draw.
+        mon.render_workspaces(self.layout.ocean(), &[], ctx, true, &mut |elem| {
             rv.push(Box::new(elem) as _)
         });
         rv

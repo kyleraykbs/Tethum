@@ -54,7 +54,7 @@ use workspace::{WorkspaceAddWindowTarget, WorkspaceId};
 
 pub use self::monitor::MonitorRenderElement;
 use self::monitor::{Monitor, WorkspaceSwitch};
-use self::ocean::{Island, IslandId, Ocean};
+use self::ocean::{Island, IslandId, IslandPlacement, Ocean};
 use self::workspace::{OutputId, Workspace};
 use crate::animation::{Animation, Clock};
 use crate::input::swipe_tracker::SwipeTracker;
@@ -2009,6 +2009,57 @@ impl<W: LayoutElement> Layout<W> {
     /// The global island storage.
     pub fn ocean(&self) -> &Ocean<W> {
         &self.ocean
+    }
+
+    /// Islands owned by *other* monitors, positioned relative to `viewer`'s camera home.
+    ///
+    /// Island stacks sit side by side on the ocean in monitor order, one column each, spaced
+    /// by the monitor's [`Monitor::column_width`]. The viewer's own islands are excluded:
+    /// its own geometry functions produce them, pixel-exact, without going through here.
+    ///
+    /// Returns an empty vector when there is only one monitor, which is the common case.
+    pub fn foreign_island_placements(&self, viewer_output: &Output) -> Vec<IslandPlacement<'_, W>> {
+        let MonitorSet::Normal { monitors, .. } = &self.monitor_set else {
+            return Vec::new();
+        };
+
+        let Some(viewer_idx) = monitors.iter().position(|mon| &mon.output == viewer_output) else {
+            return Vec::new();
+        };
+        let viewer = &monitors[viewer_idx];
+
+        // Column x of the viewer: the accumulated widths of the monitors before it.
+        let viewer_col_x: f64 = monitors[..viewer_idx].iter().map(|mon| mon.column_width()).sum();
+
+        let viewer_home_y = viewer.workspace_render_idx() * viewer.island_step();
+
+        let mut placements = Vec::new();
+        let mut col_x = 0.;
+        for (idx, mon) in monitors.iter().enumerate() {
+            let mon_col_x = col_x;
+            col_x += mon.column_width();
+            if idx == viewer_idx {
+                continue;
+            }
+
+            let step = mon.island_step();
+            let size = mon.view_size();
+            let rel_x = mon_col_x - viewer_col_x;
+
+            for (island_idx, &id) in mon.island_ids.iter().enumerate() {
+                placements.push(IslandPlacement {
+                    id,
+                    workspace: self.ocean.workspace(id).expect("island missing from ocean"),
+                    home_rel: Point::from((
+                        rel_x,
+                        island_idx as f64 * step - viewer_home_y,
+                    )),
+                    size,
+                });
+            }
+        }
+
+        placements
     }
 
     /// Pans the camera of the monitor showing `output` by `delta`.
