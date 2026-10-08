@@ -19,3 +19,23 @@
 - Decision: kdl.nix/settings.nix/docs modules/justfile/post-commit copied into repo root, namespaced as europa (programs.europa, overlays.europa, nixosModules.europa, homeModules.europa); cachix option kept but scoped to xwayland-satellite only
 - Why: user asked to integrate niri-flake "directly into" the project, renamed to europa; cachix (niri.cachix.org) only caches upstream xwayland-satellite builds, europa builds from self
 - Reversible: yes
+
+## [2026-10-07] Ocean placement: snap, don't block
+- Decision: free placement between islands; proximity snap into alignment (with gap) when dragging near another edge; overlap allowed if user insists
+- Why: keeps ocean a canvas, avoids full 2D collision solver; intra-island niri tiling already guarantees internal order
+- Reversible: yes
+
+## [2026-10-07] Attach gesture: drag-to-join
+- Decision: dragging a free window onto an island slots it into the column strip at that position; dragging out frees it; matching keybinds for keyboard-only
+- Why: direct manipulation matches the ocean metaphor; keybind parity keeps niri workflow
+- Reversible: yes
+
+## [2026-10-07] New windows spawn into the focused island
+- Decision: new windows default into the focused island's strip (niri behavior preserved); free placement is a gesture away
+- Why: keeps tiling muscle memory; ocean-ness stays opt-in per window
+- Reversible: yes
+
+## [2026-10-07] Focus: spatial nearest across whole ocean
+- Decision: directional focus = nearest window in that direction, computed globally over ocean coordinates (islands and free windows alike)
+- Why: extends niri's focus model to 2D without island-hopping state machine
+- Reversible: yes

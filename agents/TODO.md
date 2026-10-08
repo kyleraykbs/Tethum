@@ -1,11 +1,29 @@
 # TODO
 
-## 1. Europa ocean: 2D layout + cameras
-- [ ] Camera struct per output: viewport rect (pan x/y + zoom) over unbounded 2D ocean of window coordinates
-- [ ] Replace niri's 1D column strip layout with 2D placement policy (open question: free placement vs auto-tiling algorithm — ASK USER before building)
-- [ ] Scroll = pan camera; per-monitor independent cameras (two outputs can view same region)
-- [ ] Zoom: continuous camera scale; GL_NEAREST texture sampling (see DECISIONS); settle-scale renegotiation deferred until later
-- [ ] Focus/keyboard follows the camera of the focused output
+## 1. Ocean layout: islands + free windows (spec: 2026-10-07)
+Model:
+- **Island**: windows attached edge-to-edge; tiling INSIDE an island = existing niri
+  column-strip algorithm (reuse Workspace/Column code unchanged); island has an origin
+  on the ocean.
+- **Free window**: raw ocean coordinate, no strip membership.
+- **Ocean**: container of islands + free windows; replaces niri's MonitorSet.
+- **Output** = camera (pan + zoom) over the ocean; no window belongs to an output.
+  This kills the output<->window binding (monitor_for_output, active_output,
+  Monitor-owned scroll) — that is the core refactor.
 
-## 2. Screencasts as draggable boxes (stretch)
-- [ ] Treat screencast surfaces as ordinary ocean-positioned windows
+Open decisions (see DECISIONS/ask):
+- [ ] Overlap/collision policy between islands and free windows
+- [ ] Attach/detach gesture
+- [ ] New-window default placement
+- [ ] Cross-island focus navigation
+
+Phases:
+- [ ] Ocean container + island wrapping existing tiling; outputs become cameras (pan)
+- [ ] Free windows: placement, drag, render path
+- [ ] Attach/detach gesture (per decision)
+- [ ] Spatial focus across the whole ocean
+- [ ] Zoom: GL_NEAREST sampling (per DECISIONS); settle-scale renegotiation later
+- [ ] Screencasts as draggable ocean boxes (stretch)
+
+## 2. Flake/nix
+- [ ] docs.md regeneration wired into post-commit (files copied; hook not installed — `just hook` in devShells.maintenance)
