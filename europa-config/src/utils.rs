@@ -230,3 +230,62 @@ pub fn expand_home_path<S: knuffel::traits::ErrorSpan>(
         base.0.join(path).into()
     }
 }
+
+/// Camera zoom factor, as used by the `zoom-camera` action.
+///
+/// Values above 1 zoom in, below 1 zoom out.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ZoomFactor(pub f64);
+
+impl FromStr for ZoomFactor {
+    type Err = miette::Error;
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        let value: f64 = s.parse().map_err(|_| miette!("error parsing zoom factor"))?;
+        Ok(ZoomFactor(value))
+    }
+}
+
+impl<S: knuffel::traits::ErrorSpan> knuffel::DecodeScalar<S> for ZoomFactor {
+    fn type_check(
+        type_name: &Option<knuffel::span::Spanned<knuffel::ast::TypeName, S>>,
+        ctx: &mut knuffel::decode::Context<S>,
+    ) {
+        if let Some(type_name) = &type_name {
+            ctx.emit_error(DecodeError::unexpected(
+                type_name,
+                "type name",
+                "no type name expected for this node",
+            ));
+        }
+    }
+
+    fn raw_decode(
+        val: &knuffel::span::Spanned<knuffel::ast::Literal, S>,
+        ctx: &mut knuffel::decode::Context<S>,
+    ) -> Result<Self, DecodeError<S>> {
+        match &**val {
+            knuffel::ast::Literal::Int(ref value) => match TryInto::<i32>::try_into(value) {
+                Ok(v) => Ok(ZoomFactor(f64::from(v))),
+                Err(e) => {
+                    ctx.emit_error(DecodeError::conversion(val, e));
+                    Ok(ZoomFactor(1.))
+                }
+            },
+            knuffel::ast::Literal::Decimal(ref value) => match value.try_into() {
+                Ok(v) => Ok(ZoomFactor(v)),
+                Err(e) => {
+                    ctx.emit_error(DecodeError::conversion(val, e));
+                    Ok(ZoomFactor(1.))
+                }
+            },
+            _ => {
+                ctx.emit_error(DecodeError::unsupported(
+                    val,
+                    "Unsupported value, only numbers are recognized",
+                ));
+                Ok(ZoomFactor(1.))
+            }
+        }
+    }
+}

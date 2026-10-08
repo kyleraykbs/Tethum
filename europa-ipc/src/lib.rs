@@ -372,6 +372,12 @@ pub enum Action {
     PanCameraDown {},
     /// Recenter the camera on the focused island.
     ResetCamera {},
+    /// Zoom the camera of the active output by a factor (greater than 1 zooms in).
+    ZoomCamera {
+        /// Zoom factor to apply.
+        #[cfg_attr(feature = "clap", arg(allow_hyphen_values = true))]
+        factor: f64,
+    },
     /// Move the focused window between its island's strip and the ocean (free).
     ToggleWindowFree {
         /// Id of the window to move.

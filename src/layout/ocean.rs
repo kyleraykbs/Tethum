@@ -41,6 +41,12 @@ impl<W: LayoutElement> Island<W> {
     }
 }
 
+/// Lowest camera zoom: how far out a camera can pull.
+pub const MIN_ZOOM: f64 = 0.1;
+
+/// Highest camera zoom: how far in a camera can push.
+pub const MAX_ZOOM: f64 = 16.;
+
 /// A camera viewing the ocean through an output.
 ///
 /// This is the *viewport* over the ocean. `pan` is the offset of the view
@@ -84,6 +90,11 @@ impl Camera {
     /// Pans the view by the given delta.
     pub fn pan_by(&mut self, delta: Point<f64, Logical>) {
         self.pan += delta;
+    }
+
+    /// Zooms the view by a factor, clamped to sane limits.
+    pub fn zoom_by(&mut self, factor: f64) {
+        self.zoom = (self.zoom * factor).clamp(MIN_ZOOM, MAX_ZOOM);
     }
 }
 

@@ -1234,6 +1234,13 @@ impl State {
                     }
                 }
             }
+            Action::ZoomCamera(factor) => {
+                if let Some(output) = self.europa.layout.active_output().cloned() {
+                    if self.europa.layout.zoom_camera(&output, factor.0) {
+                        self.europa.queue_redraw(&output);
+                    }
+                }
+            }
             Action::ToggleWindowFree => {
                 if self.europa.layout.toggle_window_free(None) {
                     // FIXME: granular

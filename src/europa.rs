@@ -34,7 +34,7 @@ use smithay::backend::renderer::element::{
 };
 use smithay::backend::renderer::gles::GlesRenderer;
 use smithay::backend::renderer::sync::SyncPoint;
-use smithay::backend::renderer::Color32F;
+use smithay::backend::renderer::{Color32F, TextureFilter};
 use smithay::desktop::utils::{
     bbox_from_surface_tree, output_update, send_dmabuf_feedback_surface_tree,
     send_frames_surface_tree, surface_presentation_feedback_flags_from_states,
@@ -4330,6 +4330,22 @@ impl Europa {
     ) {
         let _span = tracy_client::span!("Europa::render");
 
+        // Zoomed pixels are pixels: when a camera is zoomed, sample window textures with
+        // nearest-neighbour instead of filtering them into mush. At zoom 1 the filters stay
+        // as they are, so ordinary 1:1 rendering is untouched (and fractional scales keep
+        // their linear downscale).
+        if let Some(mon) = self.layout.monitor_for_output(output) {
+            let zoomed = mon.camera.zoom != 1.;
+            let filter = if zoomed {
+                TextureFilter::Nearest
+            } else {
+                TextureFilter::Linear
+            };
+
+            let _ = ctx.renderer.upscale_filter(filter);
+            let _ = ctx.renderer.downscale_filter(filter);
+        }
+
         if ctx.target == RenderTarget::Output {
             if let Some(preview) = self.config.borrow().debug.preview_render {
                 ctx.target = match preview {
@@ -4542,6 +4558,20 @@ impl Europa {
                 &mut |elem| push(elem.into()),
             );
 
+            // Snap guides while dragging a free window.
+            if let Some(snap) = self.layout.free_snap_guides() {
+                for rect in mon.snap_guide_rects(snap) {
+                    let buffer = SolidColorBuffer::new(rect.size, SNAP_GUIDE_COLOR);
+                    let elem = SolidColorRenderElement::from_buffer(
+                        &buffer,
+                        rect.loc,
+                        1.,
+                        Kind::Unspecified,
+                    );
+                    push(elem.into());
+                }
+            }
+
             push_popups_from_layer!(Layer::Top);
             push_normal_from_layer!(Layer::Top);
 
@@ -4590,6 +4620,20 @@ impl Europa {
                 focus_ring_free,
                 &mut |elem| push(elem.into()),
             );
+
+            // Snap guides while dragging a free window.
+            if let Some(snap) = self.layout.free_snap_guides() {
+                for rect in mon.snap_guide_rects(snap) {
+                    let buffer = SolidColorBuffer::new(rect.size, SNAP_GUIDE_COLOR);
+                    let elem = SolidColorRenderElement::from_buffer(
+                        &buffer,
+                        rect.loc,
+                        1.,
+                        Kind::Unspecified,
+                    );
+                    push(elem.into());
+                }
+            }
 
             for (ws, geo) in mon.workspaces_with_render_geo(self.layout.ocean()) {
                 // The render element namespace. This will be set to the workspace index for
@@ -7143,6 +7187,9 @@ europa_render_elements! {
         Pointer = RelocateRenderElement<PointerRenderElements<R>>,
     }
 }
+
+/// Colour of the free-window snap guides.
+const SNAP_GUIDE_COLOR: [f32; 4] = [0.35, 0.6, 0.9, 0.9];
 
 europa_render_elements! {
     OutputRenderElements<R> => {

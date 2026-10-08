@@ -12,6 +12,7 @@ use smithay::utils::{Logical, Point, Rectangle, Size};
 
 use super::insert_hint_element::{InsertHintElement, InsertHintRenderElement};
 use super::free::FreeSpace;
+use crate::layout::FreeSnap;
 use super::ocean::{Camera, Island, IslandId, IslandPlacement, Ocean};
 use super::scrolling::{Column, ColumnWidth};
 use super::tile::{Tile, TileRenderElement};
@@ -1563,16 +1564,24 @@ impl<W: LayoutElement> Monitor<W> {
     }
 
     /// The ocean rectangle this camera currently sees.
+    ///
+    /// The camera zooms about the view's centre, so zooming in narrows the visible band around
+    /// the centre rather than around the view's top-left corner.
     pub fn ocean_view_rect(&self) -> Rectangle<f64, Logical> {
-        let zoom = self.overview_zoom();
-        let home = self.camera_home_ocean() + self.camera.pan;
-        Rectangle::new(home, self.view_size.downscale(zoom))
+        let zoom = self.view_zoom();
+        let size = self.view_size.downscale(zoom);
+        let center = self.view_size.to_point().downscale(2.);
+        let shrink = center - size.to_point().downscale(2.);
+
+        let home = self.camera_home_ocean() + self.camera.pan + shrink;
+        Rectangle::new(home, size)
     }
 
     /// Maps an output-local point to ocean-absolute coordinates.
     pub fn output_to_ocean(&self, pos: Point<f64, Logical>) -> Point<f64, Logical> {
         let zoom = self.overview_zoom();
-        self.camera_home_ocean() + self.camera.pan + (pos - self.static_offset(zoom)).downscale(zoom)
+        let base = self.unzoom_about_center(pos) - self.static_offset(zoom);
+        self.camera_home_ocean() + self.camera.pan + base.downscale(zoom)
     }
 
     /// Horizontal distance between this monitor's island column and the next, at rest.
@@ -1676,7 +1685,7 @@ impl<W: LayoutElement> Monitor<W> {
         }
     }
 
-    pub fn workspaces_render_geo(&self) -> impl Iterator<Item = Rectangle<f64, Logical>> {
+    pub fn workspaces_render_geo(&self) -> impl Iterator<Item = Rectangle<f64, Logical>> + '_ {
         let scale = self.scale.fractional_scale();
         let zoom = self.overview_zoom();
 
@@ -1690,7 +1699,7 @@ impl<W: LayoutElement> Monitor<W> {
         let first_ws_y = round_logical_in_physical(scale, first_ws_y);
 
         // The camera pans the view over the ocean: subtract its offset from every
-        // island's home position. (Zoom lands here in P6; zoom == 1 for now.)
+        // island's home position.
         let pan = self.camera.pan;
 
         // Return position for one-past-last workspace too.
@@ -1698,11 +1707,16 @@ impl<W: LayoutElement> Monitor<W> {
             let y = first_ws_y + idx as f64 * ws_height_with_gap;
             let loc = Point::from((0., y)) + static_offset - pan;
 
+            // The camera zoom scales the whole view about its centre, on top of the overview.
+            let loc = self.zoom_about_center(loc);
+
             // Even though all components that go into loc are rounded to physical pixels, the
             // floating point addition may lose precision. This can result for example in the
             // current workspace having y = 0.0000000000002 and thus missing pointer hits at the
             // monitor edge with y = 0. So, post-round the location too.
             let loc = loc.to_physical_precise_round(scale).to_logical(scale);
+
+            let ws_size = ws_size.upscale(self.camera.zoom);
 
             Rectangle::new(loc, ws_size)
         })
@@ -1738,13 +1752,14 @@ impl<W: LayoutElement> Monitor<W> {
         let scale = self.scale.fractional_scale();
         let zoom = self.overview_zoom();
 
-        let size = place.size.upscale(zoom);
+        let size = place.size.upscale(self.view_zoom());
         let size = size.to_physical_precise_ceil(scale).to_logical(scale);
 
         // Camera transform: the placement is home-relative, so subtract the pan, then zoom
-        // (the same order niri uses for its own islands), and finally center the zoomed-out
-        // island like `workspaces_render_geo()` does.
+        // (the same order niri uses for its own islands), center the zoomed-out island like
+        // `workspaces_render_geo()` does, and finally apply the camera zoom about the centre.
         let loc = (place.home_rel - self.camera.pan).upscale(zoom) + self.static_offset(zoom);
+        let loc = self.zoom_about_center(loc);
         let loc = loc.to_physical_precise_round(scale).to_logical(scale);
 
         Rectangle::new(loc, size)
@@ -1776,13 +1791,11 @@ impl<W: LayoutElement> Monitor<W> {
         size: Size<f64, Logical>,
     ) -> Rectangle<f64, Logical> {
         let scale = self.scale.fractional_scale();
-        let zoom = self.overview_zoom();
 
-        let size = size.upscale(zoom);
+        let size = size.upscale(self.view_zoom());
         let size = size.to_physical_precise_ceil(scale).to_logical(scale);
 
-        let rel = self.ocean_to_view_unzoomed(ocean_pos);
-        let loc = rel.upscale(zoom) + self.static_offset(zoom);
+        let loc = self.ocean_to_output(ocean_pos);
         let loc = loc.to_physical_precise_round(scale).to_logical(scale);
 
         Rectangle::new(loc, size)
@@ -1796,7 +1809,110 @@ impl<W: LayoutElement> Monitor<W> {
         ocean_pos - self.camera_home_ocean() - self.camera.pan
     }
 
-    /// Renders the ocean's free windows through this camera.
+    /// Output pixels per ocean logical unit: niri's overview zoom times the camera zoom.
+    pub fn view_zoom(&self) -> f64 {
+        self.overview_zoom() * self.camera.zoom
+    }
+
+    /// Scales an output position about the view's centre by the camera zoom.
+    fn zoom_about_center(&self, pos: Point<f64, Logical>) -> Point<f64, Logical> {
+        let center = self.view_size.to_point().downscale(2.);
+        center + (pos - center).upscale(self.camera.zoom)
+    }
+
+    /// Inverse of [`Self::zoom_about_center`].
+    fn unzoom_about_center(&self, pos: Point<f64, Logical>) -> Point<f64, Logical> {
+        let center = self.view_size.to_point().downscale(2.);
+        center + (pos - center).downscale(self.camera.zoom)
+    }
+
+    /// Maps an ocean-absolute position to output coordinates.
+    ///
+    /// Islands, free windows and foreign islands all go through this: the ocean is one space and
+    /// a camera is one transform over it.
+    pub fn ocean_to_output(&self, ocean_pos: Point<f64, Logical>) -> Point<f64, Logical> {
+        let zoom = self.overview_zoom();
+        let base = self.ocean_to_view_unzoomed(ocean_pos).upscale(zoom) + self.static_offset(zoom);
+        self.zoom_about_center(base)
+    }
+
+    /// Output-local rectangles for the snap guides of an ongoing free-window drag.
+    ///
+    /// Guides are one-pixel lines across the view at the ocean coordinates the dragged window
+    /// aligned to; they follow the camera like everything else on the ocean.
+    pub fn snap_guide_rects(&self, snap: FreeSnap) -> Vec<Rectangle<f64, Logical>> {
+        const THICKNESS: f64 = 1.;
+
+        let view = Rectangle::from_size(self.view_size);
+        let mut rects = Vec::new();
+
+        if let Some(x) = snap.x {
+            let loc = self.ocean_to_view_unzoomed(Point::from((x, 0.)));
+            let rect = Rectangle::new(
+                Point::from((loc.x, 0.)),
+                Size::from((THICKNESS, self.view_size.h)),
+            );
+            if rect.intersection(view).is_some() {
+                rects.push(rect);
+            }
+        }
+
+        if let Some(y) = snap.y {
+            let loc = self.ocean_to_view_unzoomed(Point::from((0., y)));
+            let rect = Rectangle::new(
+                Point::from((0., loc.y)),
+                Size::from((self.view_size.w, THICKNESS)),
+            );
+            if rect.intersection(view).is_some() {
+                rects.push(rect);
+            }
+        }
+
+        rects
+    }
+
+    /// Ocean-space pan delta that pulls the camera along during a drag against a view edge.
+    ///
+    /// Holding the pointer in the outer band of the view and pushing further out pans the
+    /// camera by a fixed step per motion event, so open ocean is reachable mid-drag without a
+    /// separate pan gesture. Pushing away from the edge (or merely starting a drag near it)
+    /// does not pan.
+    pub fn drag_pan_delta(
+        &self,
+        pos_within_output: Point<f64, Logical>,
+        delta: Point<f64, Logical>,
+    ) -> Point<f64, Logical> {
+        // Keep the step and margin constant on screen, whatever the zoom.
+        let zoom = self.view_zoom();
+        let margin = 32. / zoom;
+        let step = 20. / zoom;
+
+        let view = Rectangle::from_size(self.view_size);
+
+        let axis = |pos: f64, delta: f64, start: f64, len: f64| {
+            if pos < start + margin {
+                if delta < 0. {
+                    -step
+                } else {
+                    0.
+                }
+            } else if pos > start + len - margin {
+                if delta > 0. {
+                    step
+                } else {
+                    0.
+                }
+            } else {
+                0.
+            }
+        };
+
+        Point::from((
+            axis(pos_within_output.x, delta.x, view.loc.x, view.size.w),
+            axis(pos_within_output.y, delta.y, view.loc.y, view.size.h),
+        ))
+    }
+
     ///
     /// Free windows belong to no monitor: every camera that sees one draws it, each with its
     /// own zoom and scale.
@@ -1810,9 +1926,11 @@ impl<W: LayoutElement> Monitor<W> {
         let _span = tracy_client::span!("Monitor::render_free_windows");
 
         let scale = self.scale.fractional_scale();
-        let zoom = self.overview_zoom();
+        let zoom = self.view_zoom();
         let output_geo = Rectangle::from_size(self.view_size);
-        let static_offset = self.static_offset(zoom).to_physical_precise_round(scale);
+        let static_offset = self
+            .zoom_about_center(self.static_offset(self.overview_zoom()))
+            .to_physical_precise_round(scale);
 
         let active = free.active_window_id();
 
@@ -1923,12 +2041,20 @@ impl<W: LayoutElement> Monitor<W> {
             return None;
         }
 
-        let camera_offset = self.camera_home_ocean() + self.camera.pan;
-        let pos_in_ocean = pos_within_output + camera_offset;
-        ocean
-            .free()
-            .window_under(pos_in_ocean)
-            .map(|(win, hit)| (win, hit.offset_win_pos(camera_offset.upscale(-1.))))
+        let zoom = self.view_zoom();
+
+        for (tile, pos) in ocean.free().tiles_with_render_positions() {
+            let output_pos = self.ocean_to_output(pos);
+            let local = (pos_within_output - output_pos).downscale(zoom);
+            if let Some(hit) = tile.hit(local) {
+                return Some((
+                    tile.window(),
+                    hit.scale_win_pos(zoom).offset_win_pos(output_pos),
+                ));
+            }
+        }
+
+        None
     }
 
     /// Island windows of *other* monitors that this camera draws, under a point.
@@ -1944,7 +2070,7 @@ impl<W: LayoutElement> Monitor<W> {
             return None;
         }
 
-        let zoom = self.overview_zoom();
+        let zoom = self.view_zoom();
 
         for place in placements {
             let geo = self.island_output_geo(place);
@@ -1954,7 +2080,7 @@ impl<W: LayoutElement> Monitor<W> {
 
             let pos_within_workspace = (pos_within_output - geo.loc).downscale(zoom);
             if let Some((win, hit)) = place.workspace.window_under(pos_within_workspace) {
-                return Some((win, hit.offset_win_pos(geo.loc)));
+                return Some((win, hit.scale_win_pos(zoom).offset_win_pos(geo.loc)));
             }
         }
 
@@ -1982,16 +2108,16 @@ impl<W: LayoutElement> Monitor<W> {
     ) -> Option<(&'a W, HitType)> {
         let (ws, geo) = self.workspace_under(ocean, pos_within_output)?;
 
+        let zoom = self.view_zoom();
+        let pos_within_workspace = (pos_within_output - geo.loc).downscale(zoom);
+        let (win, hit) = ws.window_under(pos_within_workspace)?;
+
         if self.overview_progress.is_some() {
-            let zoom = self.overview_zoom();
-            let pos_within_workspace = (pos_within_output - geo.loc).downscale(zoom);
-            let (win, hit) = ws.window_under(pos_within_workspace)?;
             // During the overview animation, we cannot do input hits because we cannot really
             // represent scaled windows properly.
             Some((win, hit.to_activate()))
         } else {
-            let (win, hit) = ws.window_under(pos_within_output - geo.loc)?;
-            Some((win, hit.offset_win_pos(geo.loc)))
+            Some((win, hit.scale_win_pos(zoom).offset_win_pos(geo.loc)))
         }
     }
 
@@ -2109,7 +2235,7 @@ impl<W: LayoutElement> Monitor<W> {
         // Ceil the height in physical pixels.
         let height = (self.view_size.h * scale).ceil() as i32;
 
-        let zoom = self.overview_zoom();
+        let zoom = self.view_zoom();
 
         let insert_hint_render_loc = self
             .insert_hint_render_loc
@@ -2251,7 +2377,7 @@ impl<W: LayoutElement> Monitor<W> {
         let _span = tracy_client::span!("Monitor::render_workspace_shadows");
 
         let scale = self.scale.fractional_scale();
-        let zoom = self.overview_zoom();
+        let zoom = self.view_zoom();
 
         for (ws, geo) in self.workspaces_with_render_geo(ocean) {
             ws.render_shadow(renderer, &mut |elem| {

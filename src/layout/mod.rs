@@ -99,6 +99,15 @@ pub const RESIZE_ANIMATION_THRESHOLD: f64 = 10.;
 /// Distance within which a dragged free window snaps into alignment with a nearby edge.
 pub const SNAP_DISTANCE: f64 = 16.;
 
+/// Where a dragged free window is aligned, per axis, in ocean coordinates.
+///
+/// `None` means the axis did not snap; `Some` is the coordinate of the guide line.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct FreeSnap {
+    pub x: Option<f64>,
+    pub y: Option<f64>,
+}
+
 /// Direction for spatial focus and extremes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Direction {
@@ -472,6 +481,8 @@ pub struct Layout<W: LayoutElement> {
     dnd: Option<DndData<W>>,
     /// Ongoing drag of a free window.
     free_drag: Option<FreeWindowDrag<W>>,
+    /// Snap guides for the ongoing free drag, in ocean coordinates.
+    free_snap: Option<FreeSnap>,
     /// Clock for driving animations.
     clock: Clock,
     /// Time that we last updated render elements for.
@@ -623,6 +634,10 @@ struct FreeWindowDrag<W: LayoutElement> {
     output: Output,
     /// Offset from the window's ocean top-left to the pointer, in ocean coordinates.
     grab_offset: Point<f64, Logical>,
+    /// Last pointer position, in ocean coordinates.
+    ///
+    /// Dropping uses this (not the window's centre) to pick where the window lands.
+    pointer_ocean: Point<f64, Logical>,
     /// _Phantom data for the window type.
     _phantom: std::marker::PhantomData<W>,
 }
@@ -806,6 +821,15 @@ impl ActivateWindow {
 }
 
 impl HitType {
+    /// Scales the hit's window position, for hits taken in a zoomed space.
+    pub fn scale_win_pos(mut self, zoom: f64) -> Self {
+        match &mut self {
+            HitType::Input { win_pos } => *win_pos = win_pos.upscale(zoom),
+            HitType::Activate { .. } => (),
+        }
+        self
+    }
+
     pub fn offset_win_pos(mut self, offset: Point<f64, Logical>) -> Self {
         match &mut self {
             HitType::Input { win_pos } => *win_pos += offset,
@@ -901,6 +925,7 @@ impl<W: LayoutElement> Layout<W> {
             last_active_workspace_id: HashMap::new(),
             interactive_move: None,
             free_drag: None,
+            free_snap: None,
             dnd: None,
             clock,
             update_render_elements_time: Duration::ZERO,
@@ -934,6 +959,7 @@ impl<W: LayoutElement> Layout<W> {
             last_active_workspace_id: HashMap::new(),
             interactive_move: None,
             free_drag: None,
+            free_snap: None,
             dnd: None,
             clock,
             update_render_elements_time: Duration::ZERO,
@@ -2273,13 +2299,22 @@ impl<W: LayoutElement> Layout<W> {
     /// the dragged window lands within [`SNAP_DISTANCE`] of a candidate edge, it is aligned to
     /// it. Snapping only ever nudges: overlapping stays allowed (snap, don't block).
     pub fn snap_free_position(&self, window: &W::Id, pos: Point<f64, Logical>) -> Point<f64, Logical> {
+        self.snap_free_position_with_guides(window, pos).0
+    }
+
+    /// [`Self::snap_free_position`], also reporting where guides should be drawn.
+    fn snap_free_position_with_guides(
+        &self,
+        window: &W::Id,
+        pos: Point<f64, Logical>,
+    ) -> (Point<f64, Logical>, FreeSnap) {
         let Some(size) = self
             .ocean
             .free()
             .tile(window)
             .map(|tile| tile.tile_size().to_f64())
         else {
-            return pos;
+            return (pos, FreeSnap { x: None, y: None });
         };
 
         // Edges to snap against: islands, plus the other free windows.
@@ -2308,7 +2343,7 @@ impl<W: LayoutElement> Layout<W> {
         }
 
         // For each axis, prefer the smallest nudge among the plausible alignments.
-        let snap_axis = |edges: &[f64], start: f64, len: f64| -> f64 {
+        let snap_axis = |edges: &[f64], start: f64, len: f64| -> (f64, Option<f64>) {
             let mut best: Option<(f64, f64)> = None;
 
             for &edge in edges {
@@ -2323,13 +2358,42 @@ impl<W: LayoutElement> Layout<W> {
                 }
             }
 
-            best.map_or(start, |(delta, _)| start + delta)
+            match best {
+                Some((delta, edge)) => (start + delta, Some(edge)),
+                None => (start, None),
+            }
         };
 
-        let x = snap_axis(&xs, pos.x, size.w);
-        let y = snap_axis(&ys, pos.y, size.h);
+        let (x, guide_x) = snap_axis(&xs, pos.x, size.w);
+        let (y, guide_y) = snap_axis(&ys, pos.y, size.h);
 
-        Point::from((x, y))
+        (
+            Point::from((x, y)),
+            FreeSnap {
+                x: guide_x,
+                y: guide_y,
+            },
+        )
+    }
+
+    /// Snap guides to draw while dragging, in ocean coordinates.
+    pub fn free_snap_guides(&self) -> Option<FreeSnap> {
+        self.free_snap
+    }
+
+    /// Pans the camera while a window is dragged against the view's edge.
+    fn pan_camera_for_drag(
+        &mut self,
+        output: &Output,
+        pointer_pos_within_output: Point<f64, Logical>,
+        pointer_delta: Point<f64, Logical>,
+    ) {
+        let Some(mon) = self.monitor_set.monitor_for_output_mut(output) else {
+            return;
+        };
+
+        let pan = mon.drag_pan_delta(pointer_pos_within_output, pointer_delta);
+        mon.camera.pan_by(pan);
     }
 
     /// Whether the window is a free window (on the ocean, not in any island).
@@ -2493,20 +2557,28 @@ impl<W: LayoutElement> Layout<W> {
 
     /// Attaches a dropped free window to the island it was dropped on, if any.
     ///
-    /// The window's center decides: over an island it joins that island's strip, at the
-    /// column under the drop point; away from every island it stays free (the ocean is a
+    /// The pointer decides where it lands: over an island, the window joins that island's strip
+    /// at the column under the pointer. Away from every island it stays free (the ocean is a
     /// valid place to be).
     fn attach_dropped_free_window(&mut self, window: &W::Id) -> bool {
         let Some(rect) = self.ocean.free().render_rectangle(window) else {
             return false;
         };
 
-        let center = Point::from((
-            rect.loc.x + rect.size.w / 2.,
-            rect.loc.y + rect.size.h / 2.,
-        ));
+        // Where the pointer was, falling back to the window's centre.
+        let anchor = self
+            .free_drag
+            .as_ref()
+            .map(|drag| drag.pointer_ocean)
+            .filter(|pos| self.island_containing(*pos).is_some())
+            .unwrap_or_else(|| {
+                Point::from((
+                    rect.loc.x + rect.size.w / 2.,
+                    rect.loc.y + rect.size.h / 2.,
+                ))
+            });
 
-        let Some((island_id, origin)) = self.island_containing(center) else {
+        let Some((island_id, origin)) = self.island_containing(anchor) else {
             return false;
         };
 
@@ -2521,7 +2593,7 @@ impl<W: LayoutElement> Layout<W> {
             .workspace_mut(island_id)
             .expect("island missing from ocean");
 
-        let target = match ws.scrolling_insert_position(center - origin) {
+        let target = match ws.scrolling_insert_position(anchor - origin) {
             InsertPosition::NewColumn(idx) => WorkspaceAddWindowTarget::NewColumnAt(idx),
             _ => WorkspaceAddWindowTarget::Auto,
         };
@@ -2540,6 +2612,17 @@ impl<W: LayoutElement> Layout<W> {
             return false;
         };
         mon.camera.pan_by(delta);
+        true
+    }
+
+    /// Zooms the camera of the monitor showing `output` by `factor`.
+    ///
+    /// Returns `false` if there's no such monitor.
+    pub fn zoom_camera(&mut self, output: &Output, factor: f64) -> bool {
+        let Some(mon) = self.monitor_set.monitor_for_output_mut(output) else {
+            return false;
+        };
+        mon.camera.zoom_by(factor);
         true
     }
 
@@ -2983,13 +3066,13 @@ impl<W: LayoutElement> Layout<W> {
             return;
         }
 
-        // Keep a margin so the window doesn't land exactly at the edge.
-        const MARGIN: f64 = 32.;
+        // Keep a margin so the window doesn't land exactly at the edge (constant on screen).
+        let margin = 32. / mon.view_zoom();
 
         let view = mon.ocean_view_rect();
         let shift = Point::from((
-            reveal_shift(rect.loc.x, rect.size.w, view.loc.x, view.size.w, MARGIN),
-            reveal_shift(rect.loc.y, rect.size.h, view.loc.y, view.size.h, MARGIN),
+            reveal_shift(rect.loc.x, rect.size.w, view.loc.x, view.size.w, margin),
+            reveal_shift(rect.loc.y, rect.size.h, view.loc.y, view.size.h, margin),
         ));
 
         mon.camera.pan_by(shift);
@@ -3345,6 +3428,18 @@ impl<W: LayoutElement> Layout<W> {
         pos_within_output: Point<f64, Logical>,
     ) -> Option<ResizeEdge> {
         let mon = self.monitor_for_output(output)?;
+
+        // Free windows are drawn on top, so their edges are checked first.
+        if let Some(edges) = mon
+            .free_window_under(&self.ocean, pos_within_output)
+            .and_then(|_| {
+                let pos_in_ocean = mon.output_to_ocean(pos_within_output);
+                self.ocean.free().resize_edges_under(pos_in_ocean)
+            })
+        {
+            return Some(edges);
+        }
+
         mon.resize_edges_under(&self.ocean, pos_within_output)
     }
 
@@ -4944,6 +5039,7 @@ impl<W: LayoutElement> Layout<W> {
                 window: window_id,
                 output: output.clone(),
                 grab_offset: pointer_ocean - pos,
+                pointer_ocean,
                 _phantom: std::marker::PhantomData,
             });
             return true;
@@ -5023,10 +5119,17 @@ impl<W: LayoutElement> Layout<W> {
                 Some(mon) => mon.output_to_ocean(pointer_pos_within_output),
                 None => return false,
             };
+
+            if let Some(drag) = &mut self.free_drag {
+                drag.pointer_ocean = pointer_ocean;
+            }
             let pos = pointer_ocean - grab_offset;
 
-            let snapped = self.snap_free_position(window, pos);
+            let (snapped, guides) = self.snap_free_position_with_guides(window, pos);
+            self.free_snap = Some(guides);
             self.ocean.free_mut().move_to(window, snapped, false);
+
+            self.pan_camera_for_drag(&output, pointer_pos_within_output, delta);
 
             return true;
         }
@@ -5172,6 +5275,8 @@ impl<W: LayoutElement> Layout<W> {
                     tile.hold_alpha_animation_after_done();
                 }
 
+                let drag_output = output.clone();
+
                 let mut data = InteractiveMoveData {
                     tile,
                     output,
@@ -5191,6 +5296,10 @@ impl<W: LayoutElement> Layout<W> {
                 }
 
                 self.interactive_move = Some(InteractiveMoveState::Moving(data));
+
+                // Pushing against the view's edge pulls the camera along, so a window can be
+                // dragged onto open ocean.
+                self.pan_camera_for_drag(&drag_output, pointer_pos_within_output, delta);
             }
             InteractiveMoveState::Moving(mut move_) => {
                 if window != move_.tile.window().id() {
@@ -5244,7 +5353,12 @@ impl<W: LayoutElement> Layout<W> {
 
                 move_.pointer_pos_within_output = pointer_pos_within_output;
 
+                let drag_output = move_.output.clone();
                 self.interactive_move = Some(InteractiveMoveState::Moving(move_));
+
+                // Pushing against the view's edge pulls the camera along, so a window can be
+                // dragged onto open ocean.
+                self.pan_camera_for_drag(&drag_output, pointer_pos_within_output, delta);
             }
         }
 
@@ -5255,6 +5369,7 @@ impl<W: LayoutElement> Layout<W> {
         if let Some(drag) = &self.free_drag {
             if &drag.window == window {
                 self.free_drag = None;
+                self.free_snap = None;
 
                 // Dropped over an island, the window joins that island's strip; anywhere
                 // else it stays free where it was dropped (snapping already aligned it).
@@ -5336,6 +5451,43 @@ impl<W: LayoutElement> Layout<W> {
 
         // Dragging in the overview shouldn't switch the workspace and so on.
         let allow_to_activate_workspace = !self.overview_open;
+
+        // Dropped on open ocean, the window leaves its strip and becomes a free window, right
+        // where it was dropped. (The island it came from is view-sized, so this needs a panned
+        // or zoomed-out camera, a second monitor's column, or the keyboard toggle.)
+        if let Some(mon) = self.monitor_for_output(&move_.output) {
+            let pointer_ocean = mon.output_to_ocean(move_.pointer_pos_within_output);
+
+            if self.island_containing(pointer_ocean).is_none() {
+                let zoom = mon.overview_zoom();
+                let tile_output_loc = move_.tile_render_location(zoom);
+                let free_pos = mon.output_to_ocean(tile_output_loc);
+
+                let mut tile = move_.tile;
+                tile.stop_move_animations();
+                tile.interactive_move_offset = Point::from((0., 0.));
+
+                if !tile.is_moving_between_workspaces() {
+                    tile.animate_alpha(
+                        INTERACTIVE_MOVE_ALPHA,
+                        1.,
+                        self.options.animations.window_movement.0,
+                    );
+                }
+
+                // Free windows take their sizing config from the active monitor.
+                if let Some(mon) = self.active_monitor_ref() {
+                    tile.update_config(
+                        mon.view_size(),
+                        mon.scale().fractional_scale(),
+                        mon.options.clone(),
+                    );
+                }
+
+                self.ocean.free_mut().add_tile(tile, free_pos, true);
+                return;
+            }
+        }
 
         match &mut self.monitor_set {
             MonitorSet::Normal {
@@ -5599,6 +5751,10 @@ impl<W: LayoutElement> Layout<W> {
     }
 
     pub fn interactive_resize_begin(&mut self, window: W::Id, edges: ResizeEdge) -> bool {
+        if self.ocean.free().has_window(&window) {
+            return self.ocean.free_mut().interactive_resize_begin(window, edges);
+        }
+
         match &mut self.monitor_set {
             MonitorSet::Normal { monitors, .. } => {
                 for mon in monitors {
@@ -5640,6 +5796,10 @@ impl<W: LayoutElement> Layout<W> {
             }
         }
 
+        if self.ocean.free().has_window(window) {
+            return self.ocean.free_mut().interactive_resize_update(window, delta);
+        }
+
         match &mut self.monitor_set {
             MonitorSet::Normal { monitors, .. } => {
                 for mon in monitors {
@@ -5675,6 +5835,11 @@ impl<W: LayoutElement> Layout<W> {
             if move_.tile.window().id() == window {
                 return;
             }
+        }
+
+        if self.ocean.free().has_window(window) {
+            self.ocean.free_mut().interactive_resize_end(Some(window));
+            return;
         }
 
         match &mut self.monitor_set {
@@ -6082,13 +6247,18 @@ impl<W: LayoutElement> Layout<W> {
         }
 
         let scale = Scale::from(move_.output.current_scale().fractional_scale());
-        let zoom = self.overview_zoom();
-        // The dragged tile is tracked in view coordinates; subtract the camera
-        // pan so it stays aligned with the panned layout.
+        let camera_zoom = self
+            .monitor_set
+            .monitor_for_output(output)
+            .map(|mon| mon.camera.zoom)
+            .unwrap_or(1.);
+        let zoom = self.overview_zoom() * camera_zoom;
+        // The dragged tile is tracked in view coordinates; subtract the camera pan (scaled by
+        // the camera zoom, like the layout it is being moved into) so it stays aligned with it.
         let pan = self
             .monitor_set
             .monitor_for_output(output)
-            .map(|mon| mon.camera.pan)
+            .map(|mon| mon.camera.pan.upscale(mon.camera.zoom))
             .unwrap_or_default();
         let pos_in_backdrop = move_.tile_render_location(zoom) - pan;
         let xray_pos = XrayPos::new(pos_in_backdrop, zoom);

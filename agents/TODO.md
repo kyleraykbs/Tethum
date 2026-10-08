@@ -8,19 +8,23 @@ focused island; spatial-nearest focus; nearest-neighbor sampling for zoom.
 ### P2 — Pan. DONE (575edc8)
 ### P2b — Island columns + cross-camera visibility. DONE (4ed884d)
 ### P3 — Free windows + spawn + snap. DONE (0a6cae4)
-### P5 — Spatial focus + cross-camera input. DONE
-- [x] Directional focus from ocean geometry over islands, free windows and monitors alike
-- [x] "or first/last" wraps to the global extreme; "or monitor" keeps the output switch as fallback
-- [x] Camera follows focus: minimal pan to reveal a window outside the view
-- [x] Hit-testing in paint order (free, foreign islands, own islands); foreign windows clickable
-- [ ] Deferred: spatial focus between outputs by direction, resize edges for free/foreign windows
+### P5 — Spatial focus + cross-camera input. DONE (f847f32)
+### P4 — Drag out/in, drop on the pointer, free resize, guides. DONE
+- [x] Drag an island window out of its island and drop it on the ocean to free it
+- [x] Drag edge-panning so open ocean is reachable with one monitor (pushing the view edge)
+- [x] Drop-attach at the column under the pointer (centre as fallback)
+- [x] Free windows resize from their edges; snap guides drawn while dragging
+- [ ] Deferred: resize edges for foreign/free windows through another camera
 
-### P4 — Drag attach/detach, refined. NEXT
-- [ ] Detach by dragging a window out of an island's strip (currently only toggle-window-free)
-- [ ] Drop-attach: insert at the column under the pointer (currently nearest column of the drop point)
-- [ ] Resize free windows (edge drags) + snap guides while dragging
+### P6 — Camera zoom. DONE
+- [x] `zoom-camera` composes with the overview zoom about the view centre; `reset-camera` clears it
+- [x] One ocean↔output transform for islands, free windows, hits, hints, guides, drag panning
+- [x] Nearest-neighbour sampling while zoomed (linear at zoom 1)
+- [ ] Deferred: IPC layouts do not report zoom; overview keeps its own zoom semantics
 
-### P6 — Zoom (GL_NEAREST sampling; clients never see zoom)
+### Later
+- [ ] Scale-aware cross-monitor rendering (islands drawn through cameras with other scales)
+- [ ] Free-window close animation; rule-driven free placement; columns from the global-space arrangement
 
 ## 2. Flake/nix
 - [ ] install docs regen hooks once CLI work settles

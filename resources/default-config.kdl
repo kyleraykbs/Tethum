@@ -426,6 +426,8 @@ binds {
     Mod+Alt+K { pan-camera-up; }
     Mod+Alt+L { pan-camera-right; }
     Mod+Alt+R { reset-camera; }
+    Mod+Alt+Equal { zoom-camera 1.25; }
+    Mod+Alt+Minus { zoom-camera 0.8; }
 
     // Alternative commands that move across workspaces when reaching
     // the first or last window in a column.

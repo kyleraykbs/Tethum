@@ -109,3 +109,39 @@
 - Known limits (deferred): resize edges are still own-island only (free windows cannot be resized yet),
   no spatial focus *between outputs* by direction (the "or monitor" actions still use niri's output order).
 - Reversible: yes
+
+## [2026-10-08] P4: drag out to detach, drop on the pointer's column, free resize, guides
+- Drag-out: dragging an island window and releasing it outside every island frees it in place
+  (`interactive_move_end` checks the pointer's ocean position before inserting). The island is
+  view-sized, so reaching ocean mid-drag needs a panned or zoomed-out camera, a second monitor's
+  column, or the keyboard toggle.
+- Drag edge-pan: pushing the pointer into the outer 32px band of the view while dragging pans the
+  camera by 20px (screen-constant, i.e. divided by the view zoom) per motion event, so ocean is
+  reachable with one monitor and no zoom. Starting a drag near the edge does not pan (it needs
+  motion *towards* the edge), which keeps niri's interactive-move tests unchanged.
+- Drop-attach uses the pointer position (not the window centre) to pick the column, falling back to
+  the centre when the pointer is not over an island.
+- Free windows resize from their edges (`FreeSpace::interactive_resize_*`, routed through
+  `Layout::interactive_resize_*` and `resize_edges_under`): absolute sizes clamped to the window's
+  min/max, both axes taken from the size at resize start (no working-area proportions).
+- Snap guides: while a free drag is snapped, `FreeSnap` records the ocean coordinates it aligned to
+  and each camera draws a 1px line there (SolidColor element, so guides pan and zoom with the ocean).
+- Reversible: yes
+
+## [2026-10-08] P6: camera zoom composes with the overview; nearest-neighbour sampling
+- Decision: `Camera.zoom` (output pixels per ocean unit) is applied *on top of* niri's overview
+  zoom, scaling about the view's centre: `loc = center + (base_loc - center) * zoom`, sizes × zoom,
+  element rescale = overview × camera. At zoom 1 every transform is the identity, so single-monitor
+  rendering and all snapshots are unchanged. Clamped to 0.1..16.
+- `Monitor::ocean_to_output` / `output_to_ocean` are the one ocean↔output mapping (islands, free
+  windows, foreign islands, hit-testing, insert hints, drag panning, guides); `ocean_view_rect` is
+  the visible ocean band and is centred on the view centre at zoom (a bug the live check caught:
+  it was anchored at the view's top-left).
+- Sampling: when a camera is zoomed, the output's renderer samples window textures with
+  `TextureFilter::Nearest` (both up- and downscale); at zoom 1 the filters stay Linear, so
+  fractional-scale downscaling is untouched. Matches the recorded "pixels are pixels" decision.
+- Action: `zoom-camera <factor>` (config) / `zoom-camera <factor>` (IPC, positional), binds
+  `Mod+Alt+Equal` (1.25), `Mod+Alt+Minus` (0.8); `reset-camera` also resets the zoom.
+- Known limits (deferred): cross-monitor rendering still mixes output scales, camera zoom is not
+  reflected in IPC layouts, and the overview keeps its own zoom semantics.
+- Reversible: yes

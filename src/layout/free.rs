@@ -14,7 +14,9 @@ use smithay::utils::{Logical, Point, Rectangle, Size};
 use europa_config::utils::MergeWith as _;
 use super::floating::compute_toplevel_bounds;
 use super::tile::Tile;
-use super::{ConfigureIntent, HitType, LayoutElement, Options};
+use super::workspace::InteractiveResize;
+use crate::utils::{ensure_min_max_size, ResizeEdge};
+use super::{ConfigureIntent, HitType, InteractiveResizeData, LayoutElement, Options};
 
 /// Windows placed at ocean coordinates, outside any island's tiling strip.
 #[derive(Debug)]
@@ -23,6 +25,8 @@ pub struct FreeSpace<W: LayoutElement> {
     tiles: Vec<(Tile<W>, Point<f64, Logical>)>,
     /// The active free window, if any. Raising moves it to the front (index 0).
     active_window_id: Option<W::Id>,
+    /// Ongoing interactive resize, if any.
+    interactive_resize: Option<InteractiveResize<W>>,
     /// Layout options.
     options: Rc<Options>,
     /// View size of the monitor this space was most recently configured from.
@@ -46,6 +50,7 @@ impl<W: LayoutElement> FreeSpace<W> {
         Self {
             tiles: Vec::new(),
             active_window_id: None,
+            interactive_resize: None,
             options,
             view_size: Size::from((0., 0.)),
             scale: 1.,
@@ -343,6 +348,13 @@ impl<W: LayoutElement> FreeSpace<W> {
             }
             win.set_activated(is_active);
 
+            let resize_data = self
+                .interactive_resize
+                .as_ref()
+                .filter(|resize| &resize.window == win.id())
+                .map(|resize| resize.data);
+            win.set_interactive_resize(resize_data);
+
             let border_config = self.options.layout.border.merged_with(&win.rules().border);
             let bounds = compute_toplevel_bounds(border_config, view_size);
             win.set_bounds(bounds);
@@ -380,6 +392,133 @@ impl<W: LayoutElement> FreeSpace<W> {
     /// Clears focus from the free space, e.g. when an island window is focused.
     pub fn clear_active_window(&mut self) {
         self.active_window_id = None;
+    }
+
+    /// Resize edges under an ocean-absolute point, for the topmost free window.
+    ///
+    /// Mirrors the island behaviour: the outer third of each side is a resize edge.
+    pub fn resize_edges_under(&self, pos_in_ocean: Point<f64, Logical>) -> Option<ResizeEdge> {
+        for (tile, tile_pos) in &self.tiles {
+            let pos_within_tile = pos_in_ocean - *tile_pos;
+            if tile.hit(pos_within_tile).is_none() {
+                continue;
+            }
+
+            let size = tile.tile_size().to_f64();
+
+            let mut edges = ResizeEdge::empty();
+            if pos_within_tile.x < size.w / 3. {
+                edges |= ResizeEdge::LEFT;
+            } else if 2. * size.w / 3. < pos_within_tile.x {
+                edges |= ResizeEdge::RIGHT;
+            }
+            if pos_within_tile.y < size.h / 3. {
+                edges |= ResizeEdge::TOP;
+            } else if 2. * size.h / 3. < pos_within_tile.y {
+                edges |= ResizeEdge::BOTTOM;
+            }
+
+            return Some(edges);
+        }
+
+        None
+    }
+
+    pub fn interactive_resize_begin(&mut self, window: W::Id, edges: ResizeEdge) -> bool {
+        if self.interactive_resize.is_some() {
+            return false;
+        }
+
+        let Some((tile, _)) = self
+            .tiles
+            .iter_mut()
+            .find(|(tile, _)| tile.window().id() == &window)
+        else {
+            return false;
+        };
+
+        self.interactive_resize = Some(InteractiveResize {
+            window,
+            original_window_size: tile.window_size(),
+            data: InteractiveResizeData { edges },
+        });
+
+        true
+    }
+
+    pub fn interactive_resize_update(
+        &mut self,
+        window: &W::Id,
+        delta: Point<f64, Logical>,
+    ) -> bool {
+        let Some(resize) = &self.interactive_resize else {
+            return false;
+        };
+
+        if window != &resize.window {
+            return false;
+        }
+
+        let original_window_size = resize.original_window_size;
+        let edges = resize.data.edges;
+
+        let Some((tile, _)) = self
+            .tiles
+            .iter_mut()
+            .find(|(tile, _)| tile.window().id() == window)
+        else {
+            return false;
+        };
+
+        // Free windows have no working area, so sizes are absolute: resize from the original
+        // size by the pointer delta, clamped to what the window allows.
+        const MAX_PX: i32 = 100_000;
+
+        let win = tile.window_mut();
+        let min_size = win.min_size();
+        let max_size = win.max_size();
+
+        let mut width = original_window_size.w.round() as i32;
+        let mut height = original_window_size.h.round() as i32;
+
+        if edges.intersects(ResizeEdge::LEFT_RIGHT) {
+            let dx = if edges.contains(ResizeEdge::LEFT) {
+                -delta.x
+            } else {
+                delta.x
+            };
+            width = (original_window_size.w + dx).round().clamp(1., f64::from(MAX_PX)) as i32;
+        }
+
+        if edges.intersects(ResizeEdge::TOP_BOTTOM) {
+            let dy = if edges.contains(ResizeEdge::TOP) {
+                -delta.y
+            } else {
+                delta.y
+            };
+            height = (original_window_size.h + dy).round().clamp(1., f64::from(MAX_PX)) as i32;
+        }
+
+        let width = ensure_min_max_size(width, min_size.w, max_size.w);
+        let height = ensure_min_max_size(height, min_size.h, max_size.h);
+
+        win.request_size_once(Size::from((width, height)), false);
+
+        true
+    }
+
+    pub fn interactive_resize_end(&mut self, window: Option<&W::Id>) {
+        let Some(resize) = &self.interactive_resize else {
+            return;
+        };
+
+        if let Some(window) = window {
+            if window != &resize.window {
+                return;
+            }
+        }
+
+        self.interactive_resize = None;
     }
 
     fn idx_of(&self, id: &W::Id) -> Option<usize> {

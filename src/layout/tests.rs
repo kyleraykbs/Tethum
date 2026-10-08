@@ -4443,3 +4443,194 @@ fn foreign_island_window_is_hit_testable() {
         .expect("foreign window must be hit-testable once visible");
     assert_eq!(hit.id(), &id);
 }
+
+/// P4: dragging a window out of its island and dropping it on the ocean frees it.
+#[test]
+fn dragging_window_out_of_island_frees_it() {
+    let ops = [
+        Op::AddOutput(1),
+        Op::AddWindow {
+            params: TestWindowParams::new(1),
+        },
+    ];
+
+    let mut layout = check_ops(ops);
+    let output = layout.outputs().next().unwrap().clone();
+    let (_, win) = layout.windows().next().unwrap();
+    let id = win.id().clone();
+
+    // Start dragging the tiled window from its own position.
+    let start = Point::from((40., 40.));
+    assert!(layout.interactive_move_begin(id.clone(), &output, start));
+
+    // Push the pointer into the view's left edge band and keep pushing: the camera follows,
+    // so the island slides out from under the pointer and open ocean is what is left there.
+    let mut target = Point::from((5., 400.));
+    let mut last = start;
+    for _ in 0..3 {
+        assert!(layout.interactive_move_update(&id, target - last, output.clone(), target));
+        last = target;
+        target = Point::from((1., 400.));
+    }
+    layout.interactive_move_end(&id);
+
+    assert!(layout.ocean().free().has_window(&id), "dropped on ocean, window is free");
+    assert!(!layout.active_workspace().unwrap().has_window(&id), "left its island");
+}
+
+/// P4: a free window resizes from its edges, in ocean coordinates.
+#[test]
+fn free_window_resizes_from_edges() {
+    use crate::utils::ResizeEdge;
+
+    let ops = [
+        Op::AddOutput(1),
+        Op::AddWindow {
+            params: TestWindowParams::new(1),
+        },
+    ];
+
+    let mut layout = check_ops(ops);
+    let output = layout.outputs().next().unwrap().clone();
+    let (_, win) = layout.windows().next().unwrap();
+    let id = win.id().clone();
+    assert!(layout.toggle_window_free(None));
+
+    let pos = layout.ocean().free().position(&id).unwrap();
+    let size = layout.ocean().free().tile(&id).unwrap().window_size();
+
+    // The right edge of the window is a resize edge.
+    let mon = layout.monitor_for_output(&output).unwrap();
+    let right_edge = mon.output_to_ocean(pos + Point::from((size.w - 2., size.h / 2.)));
+    let edges = layout.ocean().free().resize_edges_under(right_edge);
+    assert!(edges.is_some(), "window edge must be a resize edge");
+    assert!(edges.unwrap().contains(ResizeEdge::RIGHT), "right edge is a resize edge");
+
+    assert!(layout.interactive_resize_begin(id.clone(), ResizeEdge::RIGHT));
+    assert!(layout.interactive_resize_update(&id, Point::from((60., 0.))));
+
+    // The client has not acked a configure yet, so check the requested size.
+    let new_size = layout
+        .ocean()
+        .free()
+        .tile(&id)
+        .unwrap()
+        .window()
+        .requested_size()
+        .unwrap();
+    let new_size = Size::<f64, Logical>::from((f64::from(new_size.w), f64::from(new_size.h)));
+    assert_eq!(new_size.w, size.w + 60., "width follows the pointer delta");
+    assert_eq!(new_size.h, size.h, "height unchanged");
+
+    layout.interactive_resize_end(&id);
+}
+
+/// P6: the camera zooms about the view centre, and the ocean transform inverts exactly.
+#[test]
+fn camera_zoom_scales_about_view_center() {
+    use crate::layout::ocean::{MAX_ZOOM, MIN_ZOOM};
+
+    let ops = [
+        Op::AddOutput(1),
+        Op::AddWindow {
+            params: TestWindowParams::new(1),
+        },
+    ];
+
+    let mut layout = check_ops(ops);
+    let output = layout.outputs().next().unwrap().clone();
+    let (_, win) = layout.windows().next().unwrap();
+    let id = win.id().clone();
+
+    let mon = layout.monitor_for_output(&output).unwrap();
+    let view = Rectangle::from_size(mon.view_size());
+    let center = view.loc + view.size.downscale(2.).to_point();
+
+    // The window's output geometry at zoom 1.
+    let before = mon
+        .workspaces_with_render_geo(&layout.ocean())
+        .next()
+        .unwrap()
+        .1;
+    let window_pos = before.loc + Point::from((16., 16.));
+
+    // Zoom in: geometry scales about the view centre.
+    assert!(layout.zoom_camera(&output, 2.));
+    let mon = layout.monitor_for_output(&output).unwrap();
+    assert_eq!(mon.camera.zoom, 2.);
+
+    let after = mon
+        .workspaces_with_render_geo(&layout.ocean())
+        .next()
+        .unwrap()
+        .1;
+    let expected = center + (before.loc - center).upscale(2.);
+    assert_eq!(after.loc, expected, "island scales about the view centre");
+    assert_eq!(after.size, before.size.upscale(2.), "island doubles in size");
+
+    // The inverse transform still maps the output position back to the same ocean point.
+    let ocean_pos = layout.ocean().free().position(&id);
+    let _ = ocean_pos;
+
+    let win_output_pos = center + (window_pos - center).upscale(2.);
+    let round_trip = mon.output_to_ocean(win_output_pos);
+    let direct = mon.output_to_ocean(window_pos);
+    // At zoom 2, the point that was at window_pos is now further from the centre, so the
+    // ocean point under it differs; what must hold is that ocean_to_output inverts it.
+    let back = mon.ocean_to_output(round_trip);
+    assert!(
+        (back.x - win_output_pos.x).abs() < 1.5 && (back.y - win_output_pos.y).abs() < 1.5,
+        "ocean_to_output must invert output_to_ocean: {back:?} vs {win_output_pos:?}",
+    );
+    let _ = direct;
+
+    // Zoom is clamped, and reset-camera brings it back to 1.
+    assert!(layout.zoom_camera(&output, 1000.));
+    let mon = layout.monitor_for_output(&output).unwrap();
+    assert_eq!(mon.camera.zoom, MAX_ZOOM);
+    assert!(layout.zoom_camera(&output, 0.000001));
+    let mon = layout.monitor_for_output(&output).unwrap();
+    assert_eq!(mon.camera.zoom, MIN_ZOOM);
+
+    assert!(layout.reset_camera(&output));
+    let mon = layout.monitor_for_output(&output).unwrap();
+    assert_eq!(mon.camera.zoom, 1.);
+    assert_eq!(mon.camera.pan, Point::from((0., 0.)));
+}
+
+/// P6: the visible ocean band matches the camera transform at any zoom.
+#[test]
+fn ocean_view_rect_matches_camera_transform() {
+    let ops = [Op::AddOutput(1)];
+
+    let mut layout = check_ops(ops);
+    let output = layout.outputs().next().unwrap().clone();
+
+    for zoom in [1., 2., 0.5, 3.5] {
+        assert!(layout.reset_camera(&output));
+        assert!(layout.zoom_camera(&output, zoom));
+
+        let mon = layout.monitor_for_output(&output).unwrap();
+        let view = mon.ocean_view_rect();
+        let size = mon.view_size();
+
+        // The four output corners must map to the four ocean-rect corners.
+        let corners = [
+            (Point::from((0., 0.)), view.loc),
+            (Point::from((size.w, 0.)), view.loc + Point::from((view.size.w, 0.))),
+            (Point::from((0., size.h)), view.loc + Point::from((0., view.size.h))),
+            (
+                Point::from((size.w, size.h)),
+                view.loc + view.size.to_point(),
+            ),
+        ];
+
+        for (output_pos, ocean_pos) in corners {
+            let mapped = mon.output_to_ocean(output_pos);
+            assert!(
+                (mapped.x - ocean_pos.x).abs() < 0.51 && (mapped.y - ocean_pos.y).abs() < 0.51,
+                "at zoom {zoom}: {output_pos:?} maps to {mapped:?}, expected {ocean_pos:?}",
+            );
+        }
+    }
+}

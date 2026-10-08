@@ -14,7 +14,7 @@ use smithay::input::keyboard::xkb::{keysym_from_name, KEYSYM_CASE_INSENSITIVE, K
 use smithay::input::keyboard::Keysym;
 
 use crate::recent_windows::{MruDirection, MruFilter, MruScope};
-use crate::utils::{expect_only_children, MergeWith};
+use crate::utils::{expect_only_children, MergeWith, ZoomFactor};
 
 #[derive(Debug, Default, PartialEq)]
 pub struct Binds(pub Vec<Bind>);
@@ -186,6 +186,8 @@ pub enum Action {
     PanCameraDown,
     /// Recenter the camera on the focused island.
     ResetCamera,
+    /// Zoom the camera of the active output by a factor (greater than 1 zooms in).
+    ZoomCamera(#[knuffel(argument)] ZoomFactor),
     /// Move the focused window between its island's strip and the ocean (free).
     ToggleWindowFree,
     #[knuffel(skip)]
@@ -479,6 +481,7 @@ impl From<europa_ipc::Action> for Action {
             europa_ipc::Action::PanCameraUp {} => Self::PanCameraUp,
             europa_ipc::Action::PanCameraDown {} => Self::PanCameraDown,
             europa_ipc::Action::ResetCamera {} => Self::ResetCamera,
+            europa_ipc::Action::ZoomCamera { factor } => Self::ZoomCamera(ZoomFactor(factor)),
             europa_ipc::Action::ToggleWindowFree { id: None } => Self::ToggleWindowFree,
             europa_ipc::Action::ToggleWindowFree { id: Some(id) } => {
                 Self::ToggleWindowFreeById(id)

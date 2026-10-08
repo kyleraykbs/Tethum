@@ -13,3 +13,6 @@
 - free drag → dragging a free window in place (Layout.free_drag); no insert machinery involved
 - spatial focus → directional focus computed from ocean geometry (gap along + 2×gap across), covering islands, free windows and monitors
 - camera reveal → minimal camera pan that brings a focused window inside the view
+- camera zoom → output pixels per ocean unit, composed with the overview zoom about the view centre (0.1..16)
+- snap guide → 1px line drawn at the ocean coordinate a dragged free window aligned to
+- drag edge-pan → camera panning while a drag pushes into the view's outer 32px band
