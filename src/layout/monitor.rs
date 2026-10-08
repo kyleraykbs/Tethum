@@ -11,6 +11,7 @@ use smithay::output::Output;
 use smithay::utils::{Logical, Point, Rectangle, Size};
 
 use super::insert_hint_element::{InsertHintElement, InsertHintRenderElement};
+use super::closing_window::ClosingWindowRenderElement;
 use super::free::FreeSpace;
 use crate::layout::FreeSnap;
 use super::ocean::{Camera, Island, IslandId, Ocean};
@@ -197,6 +198,7 @@ europa_render_elements! {
     MonitorInnerRenderElement<R> => {
         Workspace = CropRenderElement<WorkspaceRenderElement<R>>,
         FreeWindow = CropRenderElement<TileRenderElement<R>>,
+        ClosingFreeWindow = ClosingWindowRenderElement,
         InsertHint = CropRenderElement<InsertHintRenderElement>,
         UncroppedInsertHint = InsertHintRenderElement,
         Shadow = ShadowRenderElement,
@@ -1952,6 +1954,29 @@ impl<W: LayoutElement> Monitor<W> {
         focus_ring: bool,
         push: &mut dyn FnMut(MonitorRenderElement<R>),
     ) {
+        // Windows playing their close animation first: they are on top of the living ones.
+        for (closing, pos) in free.closing_windows() {
+            let geo = self.free_window_output_geo(ocean, *pos, Size::from((0., 0.)));
+            if geo.loc.x > self.view_size.w || geo.loc.y > self.view_size.h {
+                continue;
+            }
+
+            let elem = closing.render(
+                ctx.as_gles(),
+                Rectangle::from_size(self.view_size),
+                smithay::utils::Scale::from(self.scale.fractional_scale()),
+            );
+            let delta = geo.loc - *pos;
+            let elem = MonitorInnerRenderElement::ClosingFreeWindow(elem);
+            let elem = RescaleRenderElement::from_element(elem, Point::from((0, 0)), 1.);
+            let elem = RelocateRenderElement::from_element(
+                elem,
+                delta.to_physical_precise_round(self.scale.fractional_scale()),
+                Relocate::Relative,
+            );
+            push(elem);
+        }
+
         let _span = tracy_client::span!("Monitor::render_free_windows");
 
         let scale = self.scale.fractional_scale();

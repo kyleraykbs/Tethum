@@ -4093,6 +4093,7 @@ impl<W: LayoutElement> Layout<W> {
                 mon.view_size(),
                 mon.scale(),
                 mon.transform(),
+                mon.clock.clone(),
                 mon.options.clone(),
             )
         });
@@ -4100,10 +4101,10 @@ impl<W: LayoutElement> Layout<W> {
         let is_active = self.is_active
             && !matches!(self.interactive_move, Some(InteractiveMoveState::Moving(_)));
 
-        if let Some((view_size, scale, transform, options)) = free_config {
+        if let Some((view_size, scale, transform, clock, options)) = free_config {
             self.ocean
                 .free_mut()
-                .update_config(view_size, scale, transform, options);
+                .update_config(view_size, scale, transform, clock, options);
         }
 
         let MonitorSet::Normal { monitors, .. } = &self.monitor_set else {
@@ -6361,6 +6362,13 @@ impl<W: LayoutElement> Layout<W> {
         blocker: TransactionBlocker,
     ) {
         let _span = tracy_client::span!("Layout::start_close_animation_for_window");
+
+        // Free windows animate at their ocean position, so the animation follows the camera.
+        if self.ocean.free().has_window(window) {
+            let mut free = self.ocean.free_mut();
+            free.start_close_animation_for_window(renderer, window, blocker);
+            return;
+        }
 
         let zoom = self.overview_zoom();
 

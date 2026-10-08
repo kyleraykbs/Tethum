@@ -9,6 +9,8 @@
 use std::cmp::max;
 use std::rc::Rc;
 
+use crate::animation::{Animation, Clock};
+
 use europa_config::PresetSize;
 
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
@@ -20,7 +22,8 @@ use smithay::wayland::compositor::with_states;
 use smithay::wayland::shell::xdg::SurfaceCachedState;
 use smithay::reexports::wayland_protocols::xdg::shell::server::xdg_toplevel;
 
-use super::tile::Tile;
+use super::closing_window::{ClosingWindow, ClosingWindowRenderElement};
+use super::tile::{Tile, TileRenderSnapshot};
 use super::workspace::InteractiveResize;
 use crate::utils::{
     ensure_min_max_size, ensure_min_max_size_maybe_zero, send_scale_transform, ResizeEdge,
@@ -39,6 +42,8 @@ pub struct FreeSpace<W: LayoutElement> {
     active_window_id: Option<W::Id>,
     /// Ongoing interactive resize, if any.
     interactive_resize: Option<InteractiveResize<W>>,
+    /// Windows playing their close animation, in ocean coordinates.
+    closing_windows: Vec<(ClosingWindow, Point<f64, Logical>)>,
     /// Layout options.
     options: Rc<Options>,
     /// View size of the monitor this space was most recently configured from.
@@ -51,6 +56,8 @@ pub struct FreeSpace<W: LayoutElement> {
     scale: smithay::output::Scale,
     /// Transform of that monitor, for the initial configure.
     transform: Transform,
+    /// Clock driving animations.
+    clock: Clock,
 }
 
 impl<W: LayoutElement> Default for FreeSpace<W> {
@@ -65,10 +72,12 @@ impl<W: LayoutElement> FreeSpace<W> {
             tiles: Vec::new(),
             active_window_id: None,
             interactive_resize: None,
+            closing_windows: Vec::new(),
             options,
             view_size: Size::from((0., 0.)),
             scale: smithay::output::Scale::Integer(1),
             transform: Transform::Normal,
+            clock: Clock::default(),
         }
     }
 
@@ -77,6 +86,7 @@ impl<W: LayoutElement> FreeSpace<W> {
         view_size: Size<f64, Logical>,
         scale: smithay::output::Scale,
         transform: Transform,
+        clock: Clock,
         options: Rc<Options>,
     ) {
         for (tile, _) in &mut self.tiles {
@@ -86,6 +96,7 @@ impl<W: LayoutElement> FreeSpace<W> {
         self.view_size = view_size;
         self.scale = scale;
         self.transform = transform;
+        self.clock = clock;
         self.options = options;
     }
 
@@ -99,10 +110,17 @@ impl<W: LayoutElement> FreeSpace<W> {
         for (tile, _) in &mut self.tiles {
             tile.advance_animations();
         }
+
+        for (closing, _) in &mut self.closing_windows {
+            closing.advance_animations();
+        }
+        self.closing_windows
+            .retain(|(closing, _)| closing.are_animations_ongoing());
     }
 
     pub fn are_animations_ongoing(&self) -> bool {
         self.tiles.iter().any(|(tile, _)| tile.are_animations_ongoing())
+            || !self.closing_windows.is_empty()
     }
 
     pub fn are_transitions_ongoing(&self) -> bool {
@@ -805,4 +823,57 @@ fn compute_free_toplevel_bounds(
         f64::max(view_size.h - border, 1.),
     ))
     .to_i32_floor()
+}
+
+// {{{ Close animation
+impl<W: LayoutElement> FreeSpace<W> {
+    /// Starts the close animation for a free window that is going away.
+    ///
+    /// The window's snapshot is rendered at its ocean position, so the animation follows the
+    /// camera that shows it.
+    pub fn start_close_animation_for_window(
+        &mut self,
+        renderer: &mut smithay::backend::renderer::gles::GlesRenderer,
+        id: &W::Id,
+        blocker: crate::utils::transaction::TransactionBlocker,
+    ) {
+        let Some((tile, pos)) = self.tiles.iter_mut().find(|(tile, _)| tile.window().id() == id)
+        else {
+            return;
+        };
+
+        let Some(snapshot) = tile.take_unmap_snapshot() else {
+            return;
+        };
+
+        let tile_size = tile.tile_size();
+        let pos = *pos;
+        let anim = Animation::new(
+            self.clock.clone(),
+            0.,
+            1.,
+            0.,
+            self.options.animations.window_close.anim,
+        );
+
+        let blocker = if self.options.disable_transactions {
+            crate::utils::transaction::TransactionBlocker::completed()
+        } else {
+            blocker
+        };
+
+        let scale = smithay::utils::Scale::from(self.scale.fractional_scale());
+        match ClosingWindow::new(renderer, snapshot, scale, tile_size, pos, blocker, anim) {
+            Ok(closing) => self.closing_windows.push((closing, pos)),
+            Err(err) => warn!("error creating a closing window animation: {err:?}"),
+        }
+    }
+}
+// }}}
+
+impl<W: LayoutElement> FreeSpace<W> {
+    /// Windows playing their close animation, with their ocean positions.
+    pub fn closing_windows(&self) -> impl Iterator<Item = (&ClosingWindow, &Point<f64, Logical>)> {
+        self.closing_windows.iter().map(|(closing, pos)| (closing, pos))
+    }
 }

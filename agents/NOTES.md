@@ -59,9 +59,12 @@ Remaining causes, precisely:
    when another *output* takes focus. With shared islands both cameras look at the same space, so
    the window stays visible and activated; make the free space's `is_focused` mean "the focused
    monitor's view contains the window" and update the test's expectation.
-5. **Delete the floating layer** (still present, now unreachable): `layout/floating.rs` +
+5. **Free-window close animation: DONE** (closing windows live in `FreeSpace`, rendered at their ocean
+   position through every camera; verified live: closing a free window fades it out over its rect).
+
+6. **Delete the floating layer** (still present, now unreachable): `layout/floating.rs` +
    workspace.rs (195 refs) + monitor.rs (11) + mod.rs. Mechanical but wide; do it in one pass with
    the compiler driving, after the behavioural tests above are green.
-6. `tests::window_opening::target_output_and_workspaces` is the pre-existing model change
+7. `tests::window_opening::target_output_and_workspaces` is the pre-existing model change
    (workspace->output targeting); decide its replacement (named islands + `open-on-output` as a
    camera-home anchor).
