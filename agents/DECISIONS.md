@@ -39,3 +39,13 @@
 - Decision: directional focus = nearest window in that direction, computed globally over ocean coordinates (islands and free windows alike)
 - Why: extends niri's focus model to 2D without island-hopping state machine
 - Reversible: yes
+
+## [2026-10-07] P1: Ocean owns islands, monitors hold island id stacks
+- Decision: `Layout.ocean: Ocean<W>` is the single owner of islands (`Island { origin, workspace }`); `Monitor.island_ids: Vec<WorkspaceId>` is only a stack; `MonitorSet::NoOutputs { island_ids }` likewise. Island id == its workspace id (1:1). Camera struct exists on Monitor, identity in P1 (origin 0, zoom 1).
+- Why: user chose the full ownership move (kills output<->window binding). Islands never move between monitors/no-outputs anymore, only ids do.
+- Reversible: yes (large revert)
+
+## [2026-10-07] P1: mut helpers moved to MonitorSet; mut iterators yield ids
+- Decision: `monitors_mut`/`monitor_for_output_mut`/`active_monitor_mut` live on MonitorSet so callers borrow `monitor_set` and `ocean` disjointly. `workspaces_with_render_geo_mut` was replaced by `workspace_geos_with_ids` + per-call `ocean.workspace_mut(id)` (borrowck forbids returning refs derived from a captured &mut).
+- Why: borrow-checker constraints of split-field ownership; keeps call sites explicit.
+- Reversible: yes

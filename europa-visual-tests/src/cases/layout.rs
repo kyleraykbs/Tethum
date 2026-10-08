@@ -275,10 +275,10 @@ impl TestCase for Layout {
             target: RenderTarget::Output,
             xray: None,
         };
-        self.layout
-            .monitor_for_output(&self.output)
-            .unwrap()
-            .render_workspaces(ctx, true, &mut |elem| rv.push(Box::new(elem) as _));
+        let mon = self.layout.monitor_for_output(&self.output).unwrap();
+        mon.render_workspaces(self.layout.ocean(), ctx, true, &mut |elem| {
+            rv.push(Box::new(elem) as _)
+        });
         rv
     }
 }

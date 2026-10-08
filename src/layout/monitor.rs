@@ -11,6 +11,7 @@ use smithay::output::Output;
 use smithay::utils::{Logical, Point, Rectangle, Size};
 
 use super::insert_hint_element::{InsertHintElement, InsertHintRenderElement};
+use super::ocean::{Camera, Island, IslandId, Ocean};
 use super::scrolling::{Column, ColumnWidth};
 use super::tile::Tile;
 use super::workspace::{
@@ -48,6 +49,8 @@ const WORKSPACE_DND_EDGE_SCROLL_MOVEMENT: f64 = 1500.;
 
 #[derive(Debug)]
 pub struct Monitor<W: LayoutElement> {
+    /// Phantom data for the window type (windows live in the ocean, not the monitor).
+    _phantom: std::marker::PhantomData<W>,
     /// Output for this monitor.
     pub(super) output: Output,
     /// Cached name of the output.
@@ -63,8 +66,10 @@ pub struct Monitor<W: LayoutElement> {
     // should only consider overlay and top layer-shell surfaces. However, Smithay doesn't easily
     // let you do this at the moment.
     working_area: Rectangle<f64, Logical>,
+    /// Camera viewing the ocean through this output.
+    pub camera: Camera,
     // Must always contain at least one.
-    pub(super) workspaces: Vec<Workspace<W>>,
+    pub(super) island_ids: Vec<IslandId>,
     /// Index of the currently active workspace.
     pub(super) active_workspace_idx: usize,
     /// ID of the previously active workspace.
@@ -292,7 +297,8 @@ impl From<&super::OverviewProgress> for OverviewProgress {
 impl<W: LayoutElement> Monitor<W> {
     pub fn new(
         output: Output,
-        mut workspaces: Vec<Workspace<W>>,
+        ocean: &mut Ocean<W>,
+        mut island_ids: Vec<IslandId>,
         ws_id_to_activate: Option<WorkspaceId>,
         clock: Clock,
         base_options: Rc<Options>,
@@ -305,36 +311,41 @@ impl<W: LayoutElement> Monitor<W> {
         let view_size = output_size(&output);
         let working_area = compute_working_area(&output);
 
-        // Prepare the workspaces: set output, empty first, empty last.
+        // Prepare the islands: set output, empty first, empty last.
         let mut active_workspace_idx = 0;
 
-        for (idx, ws) in workspaces.iter_mut().enumerate() {
+        for (idx, &id) in island_ids.iter().enumerate() {
+            let ws = ocean
+                .workspace_mut(id)
+                .expect("island for monitor stack missing from ocean");
             assert!(ws.has_windows_or_name());
 
             ws.set_output(Some(output.clone()));
             ws.update_config(options.clone());
 
-            if ws_id_to_activate.is_some_and(|id| ws.id() == id) {
+            if ws_id_to_activate.is_some_and(|id2| id == id2) {
                 active_workspace_idx = idx;
             }
         }
 
-        if options.layout.empty_workspace_above_first && !workspaces.is_empty() {
+        if options.layout.empty_workspace_above_first && !island_ids.is_empty() {
             let ws = Workspace::new(output.clone(), clock.clone(), options.clone());
-            workspaces.insert(0, ws);
+            island_ids.insert(0, ocean.insert(Island::new(ws)));
             active_workspace_idx += 1;
         }
 
         let ws = Workspace::new(output.clone(), clock.clone(), options.clone());
-        workspaces.push(ws);
+        island_ids.push(ocean.insert(Island::new(ws)));
 
         Self {
+            _phantom: std::marker::PhantomData,
             output_name: output.name(),
             output,
             scale,
             view_size,
             working_area,
-            workspaces,
+            camera: Default::default(),
+            island_ids,
             active_workspace_idx,
             previous_workspace_id: None,
             insert_hint: None,
@@ -350,14 +361,24 @@ impl<W: LayoutElement> Monitor<W> {
         }
     }
 
-    pub fn into_workspaces(mut self) -> Vec<Workspace<W>> {
-        self.workspaces.retain(|ws| ws.has_windows_or_name());
+    pub fn into_island_ids(mut self, ocean: &mut Ocean<W>) -> Vec<IslandId> {
+        self.island_ids.retain(|&id| {
+            let keep = ocean
+                .workspace(id)
+                .is_some_and(|ws| ws.has_windows_or_name());
+            if !keep {
+                ocean.remove(id);
+            }
+            keep
+        });
 
-        for ws in &mut self.workspaces {
-            ws.set_output(None);
+        for &id in &self.island_ids {
+            if let Some(ws) = ocean.workspace_mut(id) {
+                ws.set_output(None);
+            }
         }
 
-        self.workspaces
+        self.island_ids
     }
 
     pub fn output(&self) -> &Output {
@@ -372,54 +393,73 @@ impl<W: LayoutElement> Monitor<W> {
         self.active_workspace_idx
     }
 
-    pub fn active_workspace_ref(&self) -> &Workspace<W> {
-        &self.workspaces[self.active_workspace_idx]
+    pub fn active_workspace_ref<'a>(&self, ocean: &'a Ocean<W>) -> &'a Workspace<W> {
+        ocean
+            .workspace(self.island_ids[self.active_workspace_idx])
+            .expect("active island missing from ocean")
     }
 
-    pub fn find_named_workspace(&self, workspace_name: &str) -> Option<&Workspace<W>> {
-        self.workspaces.iter().find(|ws| {
+    pub fn find_named_workspace<'a>(
+        &self,
+        ocean: &'a Ocean<W>,
+        workspace_name: &str,
+    ) -> Option<&'a Workspace<W>> {
+        self.island_ids.iter().find_map(|&id| {
+            let ws = ocean.workspace(id)?;
             ws.name
                 .as_ref()
+                .is_some_and(|name| name.eq_ignore_ascii_case(workspace_name))
+                .then_some(ws)
+        })
+    }
+
+    pub fn find_named_workspace_index(&self, ocean: &Ocean<W>, workspace_name: &str) -> Option<usize> {
+        self.island_ids.iter().position(|&id| {
+            ocean
+                .workspace(id)
+                .and_then(|ws| ws.name.as_ref())
                 .is_some_and(|name| name.eq_ignore_ascii_case(workspace_name))
         })
     }
 
-    pub fn find_named_workspace_index(&self, workspace_name: &str) -> Option<usize> {
-        self.workspaces.iter().position(|ws| {
-            ws.name
-                .as_ref()
-                .is_some_and(|name| name.eq_ignore_ascii_case(workspace_name))
-        })
-    }
-
-    pub fn active_workspace(&mut self) -> &mut Workspace<W> {
-        &mut self.workspaces[self.active_workspace_idx]
+    pub fn active_workspace<'a>(&self, ocean: &'a mut Ocean<W>) -> &'a mut Workspace<W> {
+        let id = self.island_ids[self.active_workspace_idx];
+        ocean
+            .workspace_mut(id)
+            .expect("active island missing from ocean")
     }
 
     pub fn idx_of_ws(&self, id: WorkspaceId) -> Option<usize> {
-        self.workspaces.iter().position(|ws| ws.id() == id)
+        self.island_ids.iter().position(|&id2| id2 == id)
     }
 
     pub fn has_ws(&self, id: WorkspaceId) -> bool {
         self.idx_of_ws(id).is_some()
     }
 
-    pub fn windows(&self) -> impl Iterator<Item = &W> {
-        self.workspaces.iter().flat_map(|ws| ws.windows())
+    pub fn windows<'a>(
+        &'a self,
+        ocean: &'a Ocean<W>,
+    ) -> impl Iterator<Item = &'a W> + use<'a, W> {
+        self.island_ids
+            .iter()
+            .filter_map(|&id| ocean.workspace(id))
+            .flat_map(|ws| ws.windows())
     }
 
-    pub fn has_window(&self, window: &W::Id) -> bool {
-        self.windows().any(|win| win.id() == window)
+    pub fn has_window(&self, ocean: &Ocean<W>, window: &W::Id) -> bool {
+        self.windows(ocean).any(|win| win.id() == window)
     }
 
-    pub fn add_workspace_at(&mut self, idx: usize) {
+    pub fn add_workspace_at(&mut self, ocean: &mut Ocean<W>, idx: usize) {
         let ws = Workspace::new(
             self.output.clone(),
             self.clock.clone(),
             self.options.clone(),
         );
+        let id = ocean.insert(Island::new(ws));
 
-        self.workspaces.insert(idx, ws);
+        self.island_ids.insert(idx, id);
         if idx <= self.active_workspace_idx {
             self.active_workspace_idx += 1;
         }
@@ -431,12 +471,12 @@ impl<W: LayoutElement> Monitor<W> {
         }
     }
 
-    pub fn add_workspace_top(&mut self) {
-        self.add_workspace_at(0);
+    pub fn add_workspace_top(&mut self, ocean: &mut Ocean<W>) {
+        self.add_workspace_at(ocean, 0);
     }
 
-    pub fn add_workspace_bottom(&mut self) {
-        self.add_workspace_at(self.workspaces.len());
+    pub fn add_workspace_bottom(&mut self, ocean: &mut Ocean<W>) {
+        self.add_workspace_at(ocean, self.island_ids.len());
     }
 
     pub fn activate_workspace(&mut self, idx: usize) {
@@ -452,7 +492,7 @@ impl<W: LayoutElement> Monitor<W> {
         let current_idx = self.workspace_render_idx();
 
         if self.active_workspace_idx != idx {
-            self.previous_workspace_id = Some(self.workspaces[self.active_workspace_idx].id());
+            self.previous_workspace_id = Some(self.island_ids[self.active_workspace_idx]);
         }
 
         let prev_active_idx = self.active_workspace_idx;
@@ -493,6 +533,7 @@ impl<W: LayoutElement> Monitor<W> {
 
     pub(super) fn resolve_add_window_target<'a>(
         &mut self,
+        ocean: &Ocean<W>,
         target: MonitorAddWindowTarget<'a, W>,
     ) -> (usize, WorkspaceAddWindowTarget<'a, W>) {
         match target {
@@ -510,9 +551,14 @@ impl<W: LayoutElement> Monitor<W> {
             }
             MonitorAddWindowTarget::NextTo(win_id) => {
                 let idx = self
-                    .workspaces
-                    .iter_mut()
-                    .position(|ws| ws.has_window(win_id))
+                    .island_ids
+                    .iter()
+                    .position(|&id| {
+                        ocean
+                            .workspace(id)
+                            .expect("island missing from ocean")
+                            .has_window(win_id)
+                    })
                     .unwrap();
                 (idx, WorkspaceAddWindowTarget::NextTo(win_id))
             }
@@ -521,6 +567,7 @@ impl<W: LayoutElement> Monitor<W> {
 
     pub fn add_window(
         &mut self,
+        ocean: &mut Ocean<W>,
         window: W,
         target: MonitorAddWindowTarget<W>,
         activate: ActivateWindow,
@@ -530,9 +577,13 @@ impl<W: LayoutElement> Monitor<W> {
     ) {
         // Currently, everything a workspace sets on a Tile is the same across all workspaces of a
         // monitor. So we can use any workspace, not necessarily the exact target workspace.
-        let tile = self.workspaces[0].make_tile(window);
+        let tile = ocean
+            .workspace(self.island_ids[0])
+            .expect("island missing from ocean")
+            .make_tile(window);
 
         self.add_tile(
+            ocean,
             tile,
             target,
             activate,
@@ -546,12 +597,15 @@ impl<W: LayoutElement> Monitor<W> {
 
     pub fn add_column(
         &mut self,
+        ocean: &mut Ocean<W>,
         mut workspace_idx: usize,
         column: Column<W>,
         activate: bool,
         anim: Option<europa_config::Animation>,
     ) {
-        let workspace = &mut self.workspaces[workspace_idx];
+        let workspace = ocean
+            .workspace_mut(self.island_ids[workspace_idx])
+            .expect("island missing from ocean");
 
         workspace.add_column(column, activate, anim);
 
@@ -560,11 +614,11 @@ impl<W: LayoutElement> Monitor<W> {
             workspace.original_outputs = vec![OutputId::new(&self.output)];
         }
 
-        if workspace_idx == self.workspaces.len() - 1 {
-            self.add_workspace_bottom();
+        if workspace_idx == self.island_ids.len() - 1 {
+            self.add_workspace_bottom(ocean);
         }
         if self.options.layout.empty_workspace_above_first && workspace_idx == 0 {
-            self.add_workspace_top();
+            self.add_workspace_top(ocean);
             workspace_idx += 1;
         }
 
@@ -576,6 +630,7 @@ impl<W: LayoutElement> Monitor<W> {
     #[allow(clippy::too_many_arguments)]
     pub fn add_tile(
         &mut self,
+        ocean: &mut Ocean<W>,
         tile: Tile<W>,
         target: MonitorAddWindowTarget<W>,
         activate: ActivateWindow,
@@ -586,9 +641,11 @@ impl<W: LayoutElement> Monitor<W> {
         is_floating: bool,
         anim: Option<europa_config::Animation>,
     ) {
-        let (mut workspace_idx, target) = self.resolve_add_window_target(target);
+        let (mut workspace_idx, target) = self.resolve_add_window_target(ocean, target);
 
-        let workspace = &mut self.workspaces[workspace_idx];
+        let workspace = ocean
+            .workspace_mut(self.island_ids[workspace_idx])
+            .expect("island missing from ocean");
 
         workspace.add_tile(
             tile,
@@ -605,13 +662,13 @@ impl<W: LayoutElement> Monitor<W> {
             workspace.original_outputs = vec![OutputId::new(&self.output)];
         }
 
-        if workspace_idx == self.workspaces.len() - 1 {
+        if workspace_idx == self.island_ids.len() - 1 {
             // Insert a new empty workspace.
-            self.add_workspace_bottom();
+            self.add_workspace_bottom(ocean);
         }
 
         if self.options.layout.empty_workspace_above_first && workspace_idx == 0 {
-            self.add_workspace_top();
+            self.add_workspace_top(ocean);
             workspace_idx += 1;
         }
 
@@ -622,6 +679,7 @@ impl<W: LayoutElement> Monitor<W> {
 
     pub fn add_tile_to_column(
         &mut self,
+        ocean: &mut Ocean<W>,
         workspace_idx: usize,
         column_idx: usize,
         tile_idx: Option<usize>,
@@ -630,7 +688,9 @@ impl<W: LayoutElement> Monitor<W> {
         // FIXME: Refactor ActivateWindow enum to make this better.
         allow_to_activate_workspace: bool,
     ) {
-        let workspace = &mut self.workspaces[workspace_idx];
+        let workspace = ocean
+            .workspace_mut(self.island_ids[workspace_idx])
+            .expect("island missing from ocean");
 
         workspace.add_tile_to_column(column_idx, tile_idx, tile, activate);
 
@@ -647,7 +707,7 @@ impl<W: LayoutElement> Monitor<W> {
         }
     }
 
-    pub fn clean_up_workspaces(&mut self) {
+    pub fn clean_up_workspaces(&mut self, ocean: &mut Ocean<W>) {
         assert!(self.workspace_switch.is_none());
 
         let range_start = if self.options.layout.empty_workspace_above_first {
@@ -655,13 +715,18 @@ impl<W: LayoutElement> Monitor<W> {
         } else {
             0
         };
-        for idx in (range_start..self.workspaces.len() - 1).rev() {
+        for idx in (range_start..self.island_ids.len() - 1).rev() {
             if self.active_workspace_idx == idx {
                 continue;
             }
 
-            if !self.workspaces[idx].has_windows_or_name() {
-                self.workspaces.remove(idx);
+            if !ocean
+                .workspace(self.island_ids[idx])
+                .expect("island missing from ocean")
+                .has_windows_or_name()
+            {
+                let id = self.island_ids.remove(idx);
+                ocean.remove(id);
                 if self.active_workspace_idx > idx {
                     self.active_workspace_idx -= 1;
                 }
@@ -670,39 +735,56 @@ impl<W: LayoutElement> Monitor<W> {
 
         // Special case handling when empty_workspace_above_first is set and all workspaces
         // are empty.
-        if self.options.layout.empty_workspace_above_first && self.workspaces.len() == 2 {
-            assert!(!self.workspaces[0].has_windows_or_name());
-            assert!(!self.workspaces[1].has_windows_or_name());
-            self.workspaces.remove(1);
+        if self.options.layout.empty_workspace_above_first && self.island_ids.len() == 2 {
+            assert!(!ocean
+                .workspace(self.island_ids[0])
+                .expect("island missing from ocean")
+                .has_windows_or_name());
+            assert!(!ocean
+                .workspace(self.island_ids[1])
+                .expect("island missing from ocean")
+                .has_windows_or_name());
+            let id = self.island_ids.remove(1);
+            ocean.remove(id);
             self.active_workspace_idx = 0;
         }
     }
 
-    pub fn unname_workspace(&mut self, id: WorkspaceId) -> bool {
+    pub fn unname_workspace(&mut self, ocean: &mut Ocean<W>, id: WorkspaceId) -> bool {
         let Some(idx) = self.idx_of_ws(id) else {
             return false;
         };
-        let ws = &mut self.workspaces[idx];
+        let ws = ocean
+            .workspace_mut(self.island_ids[idx])
+            .expect("island missing from ocean");
 
         ws.unname();
 
         if self.workspace_switch.is_none() {
-            self.clean_up_workspaces();
+            self.clean_up_workspaces(ocean);
         }
 
         true
     }
 
-    pub fn remove_workspace_by_idx(&mut self, mut idx: usize) -> Workspace<W> {
-        if idx == self.workspaces.len() - 1 {
-            self.add_workspace_bottom();
+    pub fn remove_workspace_by_idx(
+        &mut self,
+        ocean: &mut Ocean<W>,
+        mut idx: usize,
+    ) -> Workspace<W> {
+        if idx == self.island_ids.len() - 1 {
+            self.add_workspace_bottom(ocean);
         }
         if self.options.layout.empty_workspace_above_first && idx == 0 {
-            self.add_workspace_top();
+            self.add_workspace_top(ocean);
             idx += 1;
         }
 
-        let mut ws = self.workspaces.remove(idx);
+        let id = self.island_ids.remove(idx);
+        let mut ws = ocean
+            .remove(id)
+            .expect("island missing from ocean")
+            .workspace;
         ws.set_output(None);
 
         // For monitor current workspace removal, we focus previous rather than next (<= rather
@@ -713,26 +795,32 @@ impl<W: LayoutElement> Monitor<W> {
         }
 
         self.workspace_switch = None;
-        self.clean_up_workspaces();
+        self.clean_up_workspaces(ocean);
 
         ws
     }
 
-    pub fn insert_workspace(&mut self, mut ws: Workspace<W>, mut idx: usize, activate: bool) {
+    pub fn insert_workspace(
+        &mut self,
+        ocean: &mut Ocean<W>,
+        mut ws: Workspace<W>,
+        mut idx: usize,
+        activate: bool,
+    ) {
         ws.set_output(Some(self.output.clone()));
         ws.update_config(self.options.clone());
 
         // Don't insert past the last empty workspace.
-        if idx == self.workspaces.len() {
+        if idx == self.island_ids.len() {
             idx -= 1;
         }
         if idx == 0 && self.options.layout.empty_workspace_above_first {
             // Insert a new empty workspace on top to prepare for insertion of new workspace.
-            self.add_workspace_top();
+            self.add_workspace_top(ocean);
             idx += 1;
         }
 
-        self.workspaces.insert(idx, ws);
+        self.island_ids.insert(idx, ocean.insert(Island::new(ws)));
 
         if idx <= self.active_workspace_idx {
             self.active_workspace_idx += 1;
@@ -744,107 +832,120 @@ impl<W: LayoutElement> Monitor<W> {
         }
 
         self.workspace_switch = None;
-        self.clean_up_workspaces();
+        self.clean_up_workspaces(ocean);
     }
 
-    pub fn append_workspaces(&mut self, mut workspaces: Vec<Workspace<W>>) {
-        if workspaces.is_empty() {
+    pub fn append_island_ids(&mut self, ocean: &mut Ocean<W>, island_ids: Vec<IslandId>) {
+        if island_ids.is_empty() {
             return;
         }
 
-        for ws in &mut workspaces {
+        for &id in &island_ids {
+            let ws = ocean
+                .workspace_mut(id)
+                .expect("island missing from ocean");
             ws.set_output(Some(self.output.clone()));
             ws.update_config(self.options.clone());
         }
 
-        let empty_was_focused = self.active_workspace_idx == self.workspaces.len() - 1;
+        let empty_was_focused = self.active_workspace_idx == self.island_ids.len() - 1;
 
-        // Push the workspaces from the removed monitor in the end, right before the
-        // last, empty, workspace.
-        let empty = self.workspaces.remove(self.workspaces.len() - 1);
-        self.workspaces.extend(workspaces);
-        self.workspaces.push(empty);
+        // Push the islands from the removed monitor in the end, right before the
+        // last, empty, island.
+        let empty = self.island_ids.remove(self.island_ids.len() - 1);
+        self.island_ids.extend(island_ids);
+        self.island_ids.push(empty);
 
         // If empty_workspace_above_first is set and the first workspace is now no longer empty,
         // add a new empty workspace on top.
         if self.options.layout.empty_workspace_above_first
-            && self.workspaces[0].has_windows_or_name()
+            && ocean
+                .workspace(self.island_ids[0])
+                .expect("island missing from ocean")
+                .has_windows_or_name()
         {
-            self.add_workspace_top();
+            self.add_workspace_top(ocean);
         }
 
         // If the empty workspace was focused on the primary monitor, keep it focused.
         if empty_was_focused {
-            self.active_workspace_idx = self.workspaces.len() - 1;
+            self.active_workspace_idx = self.island_ids.len() - 1;
         }
 
         // FIXME: if we're adding workspaces to currently invisible positions
         // (outside the workspace switch), we don't need to cancel it.
         self.workspace_switch = None;
-        self.clean_up_workspaces();
+        self.clean_up_workspaces(ocean);
     }
 
-    pub fn move_down_or_to_workspace_down(&mut self) {
-        if !self.active_workspace().move_down() {
-            self.move_to_workspace_down(ActivateWindow::Smart);
+    pub fn move_down_or_to_workspace_down(&mut self, ocean: &mut Ocean<W>) {
+        if !self.active_workspace(ocean).move_down() {
+            self.move_to_workspace_down(ocean, ActivateWindow::Smart);
         }
     }
 
-    pub fn move_up_or_to_workspace_up(&mut self) {
-        if !self.active_workspace().move_up() {
-            self.move_to_workspace_up(ActivateWindow::Smart);
+    pub fn move_up_or_to_workspace_up(&mut self, ocean: &mut Ocean<W>) {
+        if !self.active_workspace(ocean).move_up() {
+            self.move_to_workspace_up(ocean, ActivateWindow::Smart);
         }
     }
 
-    pub fn focus_window_or_workspace_down(&mut self) {
-        if !self.active_workspace().focus_down() {
+    pub fn focus_window_or_workspace_down(&mut self, ocean: &mut Ocean<W>) {
+        if !self.active_workspace(ocean).focus_down() {
             self.switch_workspace_down();
         }
     }
 
-    pub fn focus_window_or_workspace_up(&mut self) {
-        if !self.active_workspace().focus_up() {
+    pub fn focus_window_or_workspace_up(&mut self, ocean: &mut Ocean<W>) {
+        if !self.active_workspace(ocean).focus_up() {
             self.switch_workspace_up();
         }
     }
 
-    pub fn move_to_workspace_up(&mut self, activate: ActivateWindow) {
+    pub fn move_to_workspace_up(&mut self, ocean: &mut Ocean<W>, activate: ActivateWindow) {
         let new_idx = self.active_workspace_idx.saturating_sub(1);
-        self.move_to_workspace(None, new_idx, activate);
+        self.move_to_workspace(ocean, None, new_idx, activate);
     }
 
-    pub fn move_to_workspace_down(&mut self, activate: ActivateWindow) {
-        let new_idx = min(self.active_workspace_idx + 1, self.workspaces.len() - 1);
-        self.move_to_workspace(None, new_idx, activate);
+    pub fn move_to_workspace_down(&mut self, ocean: &mut Ocean<W>, activate: ActivateWindow) {
+        let new_idx = min(self.active_workspace_idx + 1, self.island_ids.len() - 1);
+        self.move_to_workspace(ocean, None, new_idx, activate);
     }
 
     pub fn move_to_workspace(
         &mut self,
+        ocean: &mut Ocean<W>,
         window: Option<&W::Id>,
         idx: usize,
         activate: ActivateWindow,
     ) {
         let source_workspace_idx = if let Some(window) = window {
-            self.workspaces
+            self.island_ids
                 .iter()
-                .position(|ws| ws.has_window(window))
+                .position(|&id| {
+                    ocean
+                        .workspace(id)
+                        .is_some_and(|ws| ws.has_window(window))
+                })
                 .unwrap()
         } else {
             self.active_workspace_idx
         };
-        let source_id = self.workspaces[source_workspace_idx].id();
+        let source_id = self.island_ids[source_workspace_idx];
 
-        let new_idx = min(idx, self.workspaces.len() - 1);
+        let new_idx = min(idx, self.island_ids.len() - 1);
         if new_idx == source_workspace_idx {
             return;
         }
-        let new_id = self.workspaces[new_idx].id();
+        let new_id = self.island_ids[new_idx];
 
         let activate = activate.map_smart(|| {
-            window.is_none_or(|win| self.active_window().map(|win| win.id()) == Some(win))
+            window.is_none_or(|win| self.active_window(ocean).map(|win| win.id()) == Some(win))
         });
 
-        let workspace = &mut self.workspaces[source_workspace_idx];
+        let workspace = ocean
+            .workspace_mut(self.island_ids[source_workspace_idx])
+            .expect("island missing from ocean");
         let Some(window) = window.or_else(|| workspace.active_window().map(|win| win.id())) else {
             return;
         };
@@ -866,6 +967,7 @@ impl<W: LayoutElement> Monitor<W> {
         };
 
         self.add_tile(
+            ocean,
             removed.tile,
             MonitorAddWindowTarget::Workspace {
                 id: new_id,
@@ -884,7 +986,7 @@ impl<W: LayoutElement> Monitor<W> {
         );
 
         if self.workspace_switch.is_none() {
-            self.clean_up_workspaces();
+            self.clean_up_workspaces(ocean);
         }
 
         let new_idx = self.idx_of_ws(new_id).unwrap();
@@ -899,7 +1001,9 @@ impl<W: LayoutElement> Monitor<W> {
                 self.workspace_size_with_gap(1.).h * (source_workspace_idx as f64 - new_idx as f64);
         }
 
-        let (tile, new_render_pos) = self.workspaces[new_idx]
+        let (tile, new_render_pos) = ocean
+            .workspace_mut(self.island_ids[new_idx])
+            .expect("island missing from ocean")
             .tiles_with_render_positions_mut(false)
             .find(|(tile, _)| tile.window().id() == &window)
             .unwrap();
@@ -907,32 +1011,34 @@ impl<W: LayoutElement> Monitor<W> {
         tile.set_anim_y_between_workspaces();
     }
 
-    pub fn move_column_to_workspace_up(&mut self, activate: bool) {
+    pub fn move_column_to_workspace_up(&mut self, ocean: &mut Ocean<W>, activate: bool) {
         let new_idx = self.active_workspace_idx.saturating_sub(1);
-        self.move_column_to_workspace(new_idx, activate);
+        self.move_column_to_workspace(ocean, new_idx, activate);
     }
 
-    pub fn move_column_to_workspace_down(&mut self, activate: bool) {
-        let new_idx = min(self.active_workspace_idx + 1, self.workspaces.len() - 1);
-        self.move_column_to_workspace(new_idx, activate);
+    pub fn move_column_to_workspace_down(&mut self, ocean: &mut Ocean<W>, activate: bool) {
+        let new_idx = min(self.active_workspace_idx + 1, self.island_ids.len() - 1);
+        self.move_column_to_workspace(ocean, new_idx, activate);
     }
 
-    pub fn move_column_to_workspace(&mut self, idx: usize, activate: bool) {
+    pub fn move_column_to_workspace(&mut self, ocean: &mut Ocean<W>, idx: usize, activate: bool) {
         let source_workspace_idx = self.active_workspace_idx;
 
-        let new_idx = min(idx, self.workspaces.len() - 1);
+        let new_idx = min(idx, self.island_ids.len() - 1);
         if new_idx == source_workspace_idx {
             return;
         }
 
-        let workspace = &mut self.workspaces[source_workspace_idx];
+        let workspace = ocean
+            .workspace_mut(self.island_ids[source_workspace_idx])
+            .expect("island missing from ocean");
         if workspace.floating_is_active() {
             let activate = if activate {
                 ActivateWindow::Smart
             } else {
                 ActivateWindow::No
             };
-            self.move_to_workspace(None, idx, activate);
+            self.move_to_workspace(ocean, None, idx, activate);
             return;
         }
 
@@ -958,11 +1064,13 @@ impl<W: LayoutElement> Monitor<W> {
             self.options.animations.window_movement.0
         };
 
-        let new_id = self.workspaces[new_idx].id();
-        self.add_column(new_idx, column, activate, Some(config));
+        let new_id = self.island_ids[new_idx];
+        self.add_column(ocean, new_idx, column, activate, Some(config));
 
         let new_idx = self.idx_of_ws(new_id).unwrap();
-        let (column, new_render_pos) = self.workspaces[new_idx]
+        let (column, new_render_pos) = ocean
+            .workspace_mut(self.island_ids[new_idx])
+            .expect("island missing from ocean")
             .scrolling_mut()
             .columns_with_render_positions_mut()
             .find(|(col, _pos)| col.id() == id)
@@ -977,7 +1085,7 @@ impl<W: LayoutElement> Monitor<W> {
             Some(WorkspaceSwitch::Gesture(gesture)) if gesture.dnd_last_event_time.is_some() => {
                 let current = gesture.current_idx;
                 let new = current.ceil() - 1.;
-                new.clamp(0., (self.workspaces.len() - 1) as f64) as usize
+                new.clamp(0., (self.island_ids.len() - 1) as f64) as usize
             }
             _ => self.active_workspace_idx.saturating_sub(1),
         };
@@ -991,9 +1099,9 @@ impl<W: LayoutElement> Monitor<W> {
             Some(WorkspaceSwitch::Gesture(gesture)) if gesture.dnd_last_event_time.is_some() => {
                 let current = gesture.current_idx;
                 let new = current.floor() + 1.;
-                new.clamp(0., (self.workspaces.len() - 1) as f64) as usize
+                new.clamp(0., (self.island_ids.len() - 1) as f64) as usize
             }
-            _ => min(self.active_workspace_idx + 1, self.workspaces.len() - 1),
+            _ => min(self.active_workspace_idx + 1, self.island_ids.len() - 1),
         };
 
         self.activate_workspace(new_idx);
@@ -1005,11 +1113,11 @@ impl<W: LayoutElement> Monitor<W> {
     }
 
     pub fn switch_workspace(&mut self, idx: usize) {
-        self.activate_workspace(min(idx, self.workspaces.len() - 1));
+        self.activate_workspace(min(idx, self.island_ids.len() - 1));
     }
 
     pub fn switch_workspace_auto_back_and_forth(&mut self, idx: usize) {
-        let idx = min(idx, self.workspaces.len() - 1);
+        let idx = min(idx, self.island_ids.len() - 1);
 
         if idx == self.active_workspace_idx {
             if let Some(prev_idx) = self.previous_workspace_idx() {
@@ -1026,16 +1134,16 @@ impl<W: LayoutElement> Monitor<W> {
         }
     }
 
-    pub fn active_window(&self) -> Option<&W> {
-        self.active_workspace_ref().active_window()
+    pub fn active_window<'a>(&self, ocean: &'a Ocean<W>) -> Option<&'a W> {
+        self.active_workspace_ref(ocean).active_window()
     }
 
-    pub fn advance_animations(&mut self) {
+    pub fn advance_animations(&mut self, ocean: &mut Ocean<W>) {
         match &mut self.workspace_switch {
             Some(WorkspaceSwitch::Animation(anim)) => {
                 if anim.is_done() {
                     self.workspace_switch = None;
-                    self.clean_up_workspaces();
+                    self.clean_up_workspaces(ocean);
                 }
             }
             Some(WorkspaceSwitch::Gesture(gesture)) => {
@@ -1065,38 +1173,52 @@ impl<W: LayoutElement> Monitor<W> {
             None => (),
         }
 
-        for ws in &mut self.workspaces {
-            ws.advance_animations();
+        for &id in &self.island_ids {
+            if let Some(ws) = ocean.workspace_mut(id) {
+                ws.advance_animations();
+            }
         }
     }
 
-    pub(super) fn are_animations_ongoing(&self) -> bool {
+    pub(super) fn are_animations_ongoing(&self, ocean: &Ocean<W>) -> bool {
         self.workspace_switch
             .as_ref()
             .is_some_and(|s| s.is_animation_ongoing())
-            || self.workspaces.iter().any(|ws| ws.are_animations_ongoing())
+            || self.island_ids.iter().any(|&id| {
+                ocean
+                    .workspace(id)
+                    .expect("island missing from ocean")
+                    .are_animations_ongoing()
+            })
     }
 
-    pub fn are_transitions_ongoing(&self) -> bool {
+    pub fn are_transitions_ongoing(&self, ocean: &Ocean<W>) -> bool {
         self.workspace_switch.is_some()
-            || self
-                .workspaces
-                .iter()
-                .any(|ws| ws.are_transitions_ongoing())
+            || self.island_ids.iter().any(|&id| {
+                ocean
+                    .workspace(id)
+                    .expect("island missing from ocean")
+                    .are_transitions_ongoing()
+            })
     }
 
-    pub fn update_render_elements(&mut self, is_active: bool) {
+    pub fn update_render_elements(&mut self, ocean: &mut Ocean<W>, is_active: bool) {
         let mut insert_hint_ws_geo = None;
         let insert_hint_ws_id = self
             .insert_hint
             .as_ref()
             .and_then(|hint| hint.workspace.existing_id());
 
-        for ws in &mut self.workspaces {
-            ws.update_render_elements(is_active, RenderLayer::MovingBetweenWorkspaces);
+        for &id in &self.island_ids {
+            if let Some(ws) = ocean.workspace_mut(id) {
+                ws.update_render_elements(is_active, RenderLayer::MovingBetweenWorkspaces);
+            }
         }
 
-        for (ws, geo) in self.workspaces_with_render_geo_mut(true) {
+        for (id, geo) in self.workspace_geos_with_ids(true) {
+            let ws = ocean
+                .workspace_mut(id)
+                .expect("island missing from ocean");
             ws.update_render_elements(is_active, RenderLayer::Normal);
 
             if Some(ws.id()) == insert_hint_ws_id {
@@ -1109,7 +1231,9 @@ impl<W: LayoutElement> Monitor<W> {
             match hint.workspace {
                 InsertWorkspace::Existing(ws_id) => {
                     if let Some(idx) = self.idx_of_ws(ws_id) {
-                        let ws = &self.workspaces[idx];
+                        let ws = ocean
+                            .workspace(self.island_ids[idx])
+                            .expect("island missing from ocean");
                         if let Some(mut area) = ws.insert_hint_area(hint.position) {
                             let scale = ws.scale().fractional_scale();
                             let view_size = ws.view_size();
@@ -1184,24 +1308,27 @@ impl<W: LayoutElement> Monitor<W> {
         }
     }
 
-    pub fn update_config(&mut self, base_options: Rc<Options>) {
+    pub fn update_config(&mut self, ocean: &mut Ocean<W>, base_options: Rc<Options>) {
         let options =
             Rc::new(Options::clone(&base_options).with_merged_layout(self.layout_config.as_ref()));
 
         if self.options.layout.empty_workspace_above_first
             != options.layout.empty_workspace_above_first
-            && self.workspaces.len() > 1
+            && self.island_ids.len() > 1
         {
             if options.layout.empty_workspace_above_first {
-                self.add_workspace_top();
+                self.add_workspace_top(ocean);
             } else if self.workspace_switch.is_none() && self.active_workspace_idx != 0 {
-                self.workspaces.remove(0);
+                let id = self.island_ids.remove(0);
+                ocean.remove(id);
                 self.active_workspace_idx = self.active_workspace_idx.saturating_sub(1);
             }
         }
 
-        for ws in &mut self.workspaces {
-            ws.update_config(options.clone());
+        for &id in &self.island_ids {
+            if let Some(ws) = ocean.workspace_mut(id) {
+                ws.update_config(options.clone());
+            }
         }
 
         self.insert_hint_element
@@ -1211,50 +1338,54 @@ impl<W: LayoutElement> Monitor<W> {
         self.options = options;
     }
 
-    pub fn update_layout_config(&mut self, layout_config: Option<europa_config::LayoutPart>) -> bool {
+    pub fn update_layout_config(&mut self, ocean: &mut Ocean<W>, layout_config: Option<europa_config::LayoutPart>) -> bool {
         if self.layout_config == layout_config {
             return false;
         }
 
         self.layout_config = layout_config;
-        self.update_config(self.base_options.clone());
+        self.update_config(ocean, self.base_options.clone());
 
         true
     }
 
-    pub fn update_shaders(&mut self) {
-        for ws in &mut self.workspaces {
-            ws.update_shaders();
+    pub fn update_shaders(&mut self, ocean: &mut Ocean<W>) {
+        for &id in &self.island_ids {
+            if let Some(ws) = ocean.workspace_mut(id) {
+                ws.update_shaders();
+            }
         }
 
         self.insert_hint_element.update_shaders();
     }
 
-    pub fn update_output_size(&mut self) {
+    pub fn update_output_size(&mut self, ocean: &mut Ocean<W>) {
         self.scale = self.output.current_scale();
         self.view_size = output_size(&self.output);
         self.working_area = compute_working_area(&self.output);
 
-        for ws in &mut self.workspaces {
-            ws.update_output_size();
+        for &id in &self.island_ids {
+            if let Some(ws) = ocean.workspace_mut(id) {
+                ws.update_output_size();
+            }
         }
     }
 
-    pub fn move_workspace_down(&mut self) {
-        let mut new_idx = min(self.active_workspace_idx + 1, self.workspaces.len() - 1);
+    pub fn move_workspace_down(&mut self, ocean: &mut Ocean<W>) {
+        let mut new_idx = min(self.active_workspace_idx + 1, self.island_ids.len() - 1);
         if new_idx == self.active_workspace_idx {
             return;
         }
 
-        self.workspaces.swap(self.active_workspace_idx, new_idx);
+        self.island_ids.swap(self.active_workspace_idx, new_idx);
 
-        if new_idx == self.workspaces.len() - 1 {
+        if new_idx == self.island_ids.len() - 1 {
             // Insert a new empty workspace.
-            self.add_workspace_bottom();
+            self.add_workspace_bottom(ocean);
         }
 
         if self.options.layout.empty_workspace_above_first && self.active_workspace_idx == 0 {
-            self.add_workspace_top();
+            self.add_workspace_top(ocean);
             new_idx += 1;
         }
 
@@ -1263,24 +1394,24 @@ impl<W: LayoutElement> Monitor<W> {
         self.workspace_switch = None;
         self.previous_workspace_id = previous_workspace_id;
 
-        self.clean_up_workspaces();
+        self.clean_up_workspaces(ocean);
     }
 
-    pub fn move_workspace_up(&mut self) {
+    pub fn move_workspace_up(&mut self, ocean: &mut Ocean<W>) {
         let mut new_idx = self.active_workspace_idx.saturating_sub(1);
         if new_idx == self.active_workspace_idx {
             return;
         }
 
-        self.workspaces.swap(self.active_workspace_idx, new_idx);
+        self.island_ids.swap(self.active_workspace_idx, new_idx);
 
-        if self.active_workspace_idx == self.workspaces.len() - 1 {
+        if self.active_workspace_idx == self.island_ids.len() - 1 {
             // Insert a new empty workspace.
-            self.add_workspace_bottom();
+            self.add_workspace_bottom(ocean);
         }
 
         if self.options.layout.empty_workspace_above_first && new_idx == 0 {
-            self.add_workspace_top();
+            self.add_workspace_top(ocean);
             new_idx += 1;
         }
 
@@ -1289,40 +1420,40 @@ impl<W: LayoutElement> Monitor<W> {
         self.workspace_switch = None;
         self.previous_workspace_id = previous_workspace_id;
 
-        self.clean_up_workspaces();
+        self.clean_up_workspaces(ocean);
     }
 
-    pub fn move_workspace_to_idx(&mut self, old_idx: usize, new_idx: usize) {
-        if self.workspaces.len() <= old_idx {
+    pub fn move_workspace_to_idx(&mut self, ocean: &mut Ocean<W>, old_idx: usize, new_idx: usize) {
+        if self.island_ids.len() <= old_idx {
             return;
         }
 
-        let mut new_idx = new_idx.clamp(0, self.workspaces.len() - 1);
+        let mut new_idx = new_idx.clamp(0, self.island_ids.len() - 1);
         if old_idx == new_idx {
             return;
         }
 
-        let ws = self.workspaces.remove(old_idx);
-        self.workspaces.insert(new_idx, ws);
+        let id = self.island_ids.remove(old_idx);
+        self.island_ids.insert(new_idx, id);
 
         if new_idx > old_idx {
-            if new_idx == self.workspaces.len() - 1 {
+            if new_idx == self.island_ids.len() - 1 {
                 // Insert a new empty workspace.
-                self.add_workspace_bottom();
+                self.add_workspace_bottom(ocean);
             }
 
             if self.options.layout.empty_workspace_above_first && old_idx == 0 {
-                self.add_workspace_top();
+                self.add_workspace_top(ocean);
                 new_idx += 1;
             }
         } else {
-            if old_idx == self.workspaces.len() - 1 {
+            if old_idx == self.island_ids.len() - 1 {
                 // Insert a new empty workspace.
-                self.add_workspace_bottom();
+                self.add_workspace_bottom(ocean);
             }
 
             if self.options.layout.empty_workspace_above_first && new_idx == 0 {
-                self.add_workspace_top();
+                self.add_workspace_top(ocean);
                 new_idx += 1;
             }
         }
@@ -1340,18 +1471,21 @@ impl<W: LayoutElement> Monitor<W> {
 
         self.workspace_switch = None;
 
-        self.clean_up_workspaces();
+        self.clean_up_workspaces(ocean);
     }
 
     /// Returns the geometry of the active window relative to and clamped to the output.
     ///
     /// During animations, assumes the final view position.
-    pub fn active_window_visual_rectangle(&self) -> Option<Rectangle<f64, Logical>> {
+    pub fn active_window_visual_rectangle(
+        &self,
+        ocean: &Ocean<W>,
+    ) -> Option<Rectangle<f64, Logical>> {
         if self.overview_open {
             return None;
         }
 
-        self.active_workspace_ref().active_window_visual_rectangle()
+        self.active_workspace_ref(ocean).active_window_visual_rectangle()
     }
 
     fn workspace_size(&self, zoom: f64) -> Size<f64, Logical> {
@@ -1489,7 +1623,7 @@ impl<W: LayoutElement> Monitor<W> {
         let first_ws_y = round_logical_in_physical(scale, first_ws_y);
 
         // Return position for one-past-last workspace too.
-        (0..=self.workspaces.len()).map(move |idx| {
+        (0..=self.island_ids.len()).map(move |idx| {
             let y = first_ws_y + idx as f64 * ws_height_with_gap;
             let loc = Point::from((0., y)) + static_offset;
 
@@ -1503,52 +1637,77 @@ impl<W: LayoutElement> Monitor<W> {
         })
     }
 
-    pub fn workspaces_with_render_geo_cull(
+    pub fn workspaces_with_render_geo_cull<'a>(
+        &'a self,
+        ocean: &'a Ocean<W>,
+        cull: bool,
+    ) -> impl Iterator<Item = (&'a Workspace<W>, Rectangle<f64, Logical>)> {
+        let output_geo = Rectangle::from_size(self.view_size);
+
+        let geo = self.workspaces_render_geo();
+        zip(
+            self.island_ids
+                .iter()
+                .map(|&id| ocean.workspace(id).expect("island missing from ocean")),
+            geo,
+        )
+        // Cull out workspaces outside the output.
+        .filter(move |(_ws, geo)| !cull || geo.intersection(output_geo).is_some())
+    }
+
+    pub fn workspaces_with_render_geo<'a>(
+        &'a self,
+        ocean: &'a Ocean<W>,
+    ) -> impl Iterator<Item = (&'a Workspace<W>, Rectangle<f64, Logical>)> {
+        self.workspaces_with_render_geo_cull(ocean, true)
+    }
+
+    pub fn workspaces_with_render_geo_idx<'a>(
+        &'a self,
+        ocean: &'a Ocean<W>,
+    ) -> impl Iterator<Item = ((usize, &'a Workspace<W>), Rectangle<f64, Logical>)> {
+        let output_geo = Rectangle::from_size(self.view_size);
+
+        let geo = self.workspaces_render_geo();
+        zip(
+            self.island_ids
+                .iter()
+                .enumerate()
+                .map(|(idx, &id)| {
+                    (
+                        idx,
+                        ocean.workspace(id).expect("island missing from ocean"),
+                    )
+                }),
+            geo,
+        )
+        // Cull out workspaces outside the output.
+        .filter(move |(_ws, geo)| geo.intersection(output_geo).is_some())
+    }
+
+    /// Stack order with render geometry, as (island id, geometry) pairs.
+    ///
+    /// Yields ids rather than `&mut Workspace` because mutable lookups must go
+    /// through `Ocean` at the call site (borrowck forbids returning refs derived
+    /// from a captured `&mut`).
+    pub fn workspace_geos_with_ids(
         &self,
         cull: bool,
-    ) -> impl Iterator<Item = (&Workspace<W>, Rectangle<f64, Logical>)> {
+    ) -> impl Iterator<Item = (IslandId, Rectangle<f64, Logical>)> + '_ {
         let output_geo = Rectangle::from_size(self.view_size);
 
         let geo = self.workspaces_render_geo();
-        zip(self.workspaces.iter(), geo)
+        zip(self.island_ids.iter().copied(), geo)
             // Cull out workspaces outside the output.
-            .filter(move |(_ws, geo)| !cull || geo.intersection(output_geo).is_some())
+            .filter(move |(_id, geo)| !cull || geo.intersection(output_geo).is_some())
     }
 
-    pub fn workspaces_with_render_geo(
-        &self,
-    ) -> impl Iterator<Item = (&Workspace<W>, Rectangle<f64, Logical>)> {
-        self.workspaces_with_render_geo_cull(true)
-    }
-
-    pub fn workspaces_with_render_geo_idx(
-        &self,
-    ) -> impl Iterator<Item = ((usize, &Workspace<W>), Rectangle<f64, Logical>)> {
-        let output_geo = Rectangle::from_size(self.view_size);
-
-        let geo = self.workspaces_render_geo();
-        zip(self.workspaces.iter().enumerate(), geo)
-            // Cull out workspaces outside the output.
-            .filter(move |(_ws, geo)| geo.intersection(output_geo).is_some())
-    }
-
-    pub fn workspaces_with_render_geo_mut(
-        &mut self,
-        cull: bool,
-    ) -> impl Iterator<Item = (&mut Workspace<W>, Rectangle<f64, Logical>)> {
-        let output_geo = Rectangle::from_size(self.view_size);
-
-        let geo = self.workspaces_render_geo();
-        zip(self.workspaces.iter_mut(), geo)
-            // Cull out workspaces outside the output.
-            .filter(move |(_ws, geo)| !cull || geo.intersection(output_geo).is_some())
-    }
-
-    pub fn workspace_under(
-        &self,
+    pub fn workspace_under<'a>(
+        &'a self,
+        ocean: &'a Ocean<W>,
         pos_within_output: Point<f64, Logical>,
-    ) -> Option<(&Workspace<W>, Rectangle<f64, Logical>)> {
-        let (ws, geo) = self.workspaces_with_render_geo().find_map(|(ws, geo)| {
+    ) -> Option<(&'a Workspace<W>, Rectangle<f64, Logical>)> {
+        let (ws, geo) = self.workspaces_with_render_geo(ocean).find_map(|(ws, geo)| {
             // Extend width to entire output.
             let loc = Point::from((0., geo.loc.y));
             let size = Size::from((self.view_size.w, geo.size.h));
@@ -1559,16 +1718,21 @@ impl<W: LayoutElement> Monitor<W> {
         Some((ws, geo))
     }
 
-    pub fn workspace_under_narrow(
-        &self,
+    pub fn workspace_under_narrow<'a>(
+        &'a self,
+        ocean: &'a Ocean<W>,
         pos_within_output: Point<f64, Logical>,
-    ) -> Option<&Workspace<W>> {
-        self.workspaces_with_render_geo()
+    ) -> Option<&'a Workspace<W>> {
+        self.workspaces_with_render_geo(ocean)
             .find_map(|(ws, geo)| geo.contains(pos_within_output).then_some(ws))
     }
 
-    pub fn window_under(&self, pos_within_output: Point<f64, Logical>) -> Option<(&W, HitType)> {
-        let (ws, geo) = self.workspace_under(pos_within_output)?;
+    pub fn window_under<'a>(
+        &'a self,
+        ocean: &'a Ocean<W>,
+        pos_within_output: Point<f64, Logical>,
+    ) -> Option<(&'a W, HitType)> {
+        let (ws, geo) = self.workspace_under(ocean, pos_within_output)?;
 
         if self.overview_progress.is_some() {
             let zoom = self.overview_zoom();
@@ -1583,20 +1747,25 @@ impl<W: LayoutElement> Monitor<W> {
         }
     }
 
-    pub fn resize_edges_under(&self, pos_within_output: Point<f64, Logical>) -> Option<ResizeEdge> {
+    pub fn resize_edges_under(
+        &self,
+        ocean: &Ocean<W>,
+        pos_within_output: Point<f64, Logical>,
+    ) -> Option<ResizeEdge> {
         if self.overview_progress.is_some() {
             return None;
         }
 
-        let (ws, geo) = self.workspace_under(pos_within_output)?;
+        let (ws, geo) = self.workspace_under(ocean, pos_within_output)?;
         ws.resize_edges_under(pos_within_output - geo.loc)
     }
 
     pub(super) fn insert_position(
         &self,
+        ocean: &Ocean<W>,
         pos_within_output: Point<f64, Logical>,
     ) -> (InsertWorkspace, Rectangle<f64, Logical>) {
-        let mut iter = self.workspaces_with_render_geo_idx();
+        let mut iter = self.workspaces_with_render_geo_idx(ocean);
 
         let dummy = Rectangle::default();
 
@@ -1641,13 +1810,15 @@ impl<W: LayoutElement> Monitor<W> {
         (InsertWorkspace::NewAt(last_idx + 1), dummy)
     }
 
-    pub fn render_above_top_layer(&self) -> bool {
+    pub fn render_above_top_layer(&self, ocean: &Ocean<W>) -> bool {
         // Render above the top layer only if the view is stationary.
         if self.workspace_switch.is_some() || self.overview_progress.is_some() {
             return false;
         }
 
-        let ws = &self.workspaces[self.active_workspace_idx];
+        let ws = ocean
+            .workspace(self.island_ids[self.active_workspace_idx])
+            .expect("island missing from ocean");
         ws.render_above_top_layer()
     }
 
@@ -1678,6 +1849,7 @@ impl<W: LayoutElement> Monitor<W> {
 
     pub fn render_workspaces<R: EuropaRenderer>(
         &self,
+        ocean: &Ocean<W>,
         mut ctx: RenderCtx<R>,
         focus_ring: bool,
         push: &mut dyn FnMut(MonitorRenderElement<R>),
@@ -1745,7 +1917,7 @@ impl<W: LayoutElement> Monitor<W> {
                     )
                 };
 
-            for (ws, geo) in self.workspaces_with_render_geo_cull(cull) {
+            for (ws, geo) in self.workspaces_with_render_geo_cull(ocean, cull) {
                 // Macro instead of closure because ws and insert hint have different elem types.
                 macro_rules! push {
                     () => {{
@@ -1815,6 +1987,7 @@ impl<W: LayoutElement> Monitor<W> {
 
     pub fn render_workspace_shadows<R: EuropaRenderer>(
         &self,
+        ocean: &Ocean<W>,
         renderer: &mut R,
         push: &mut dyn FnMut(MonitorRenderElement<R>),
     ) {
@@ -1828,7 +2001,7 @@ impl<W: LayoutElement> Monitor<W> {
         let scale = self.scale.fractional_scale();
         let zoom = self.overview_zoom();
 
-        for (ws, geo) in self.workspaces_with_render_geo() {
+        for (ws, geo) in self.workspaces_with_render_geo(ocean) {
             ws.render_shadow(renderer, &mut |elem| {
                 let elem = elem.with_alpha(alpha);
                 let elem = MonitorInnerRenderElement::Shadow(elem);
@@ -1933,7 +2106,7 @@ impl<W: LayoutElement> Monitor<W> {
 
         let pos = gesture.tracker.pos() / total_height;
 
-        let (min, max) = gesture.min_max(self.workspaces.len());
+        let (min, max) = gesture.min_max(self.island_ids.len());
         let new_idx = gesture.start_idx + pos;
         let new_idx = rubber_band.clamp(min, max, new_idx);
 
@@ -2020,7 +2193,7 @@ impl<W: LayoutElement> Monitor<W> {
         let pos = gesture.tracker.pos() / total_height;
         let unclamped = gesture.start_idx + pos;
 
-        let (min, max) = gesture.min_max(self.workspaces.len());
+        let (min, max) = gesture.min_max(self.island_ids.len());
         let clamped = unclamped.clamp(min, max);
 
         // Make sure that DnD scrolling too much outside the min/max does not "build up".
@@ -2063,7 +2236,7 @@ impl<W: LayoutElement> Monitor<W> {
         let current_pos = gesture.tracker.pos() / total_height;
         let pos = gesture.tracker.projected_end_pos() / total_height;
 
-        let (min, max) = gesture.min_max(self.workspaces.len());
+        let (min, max) = gesture.min_max(self.island_ids.len());
         let new_idx = gesture.start_idx + pos;
 
         let new_idx = new_idx.clamp(min, max);
@@ -2072,7 +2245,7 @@ impl<W: LayoutElement> Monitor<W> {
         velocity *= rubber_band.clamp_derivative(min, max, gesture.start_idx + current_pos);
 
         if self.active_workspace_idx != new_idx {
-            self.previous_workspace_id = Some(self.workspaces[self.active_workspace_idx].id());
+            self.previous_workspace_id = Some(self.island_ids[self.active_workspace_idx]);
         }
 
         self.active_workspace_idx = new_idx;
@@ -2119,7 +2292,7 @@ impl<W: LayoutElement> Monitor<W> {
     }
 
     #[cfg(test)]
-    pub(super) fn verify_invariants(&self) {
+    pub(super) fn verify_invariants(&self, ocean: &Ocean<W>) {
         use approx::assert_abs_diff_eq;
 
         let options =
@@ -2127,44 +2300,58 @@ impl<W: LayoutElement> Monitor<W> {
         assert_eq!(&*self.options, &options);
 
         assert!(
-            !self.workspaces.is_empty(),
+            !self.island_ids.is_empty(),
             "monitor must have at least one workspace"
         );
-        assert!(self.active_workspace_idx < self.workspaces.len());
+        assert!(self.active_workspace_idx < self.island_ids.len());
 
         if let Some(WorkspaceSwitch::Animation(anim)) = &self.workspace_switch {
             let before_idx = anim.from() as usize;
             let after_idx = anim.to() as usize;
 
-            assert!(before_idx < self.workspaces.len());
-            assert!(after_idx < self.workspaces.len());
+            assert!(before_idx < self.island_ids.len());
+            assert!(after_idx < self.island_ids.len());
         }
 
         assert!(
-            !self.workspaces.last().unwrap().has_windows(),
+            !ocean
+                .workspace(self.island_ids.last().copied().unwrap())
+                .expect("island missing from ocean")
+                .has_windows(),
             "monitor must have an empty workspace in the end"
         );
         if self.options.layout.empty_workspace_above_first {
             assert!(
-                !self.workspaces.first().unwrap().has_windows(),
+                !ocean
+                    .workspace(self.island_ids.first().copied().unwrap())
+                    .expect("island missing from ocean")
+                    .has_windows(),
                 "first workspace must be empty when empty_workspace_above_first is set"
             )
         }
 
         assert!(
-            self.workspaces.last().unwrap().name.is_none(),
+            ocean
+                .workspace(self.island_ids.last().copied().unwrap())
+                .expect("island missing from ocean")
+                .name
+                .is_none(),
             "monitor must have an unnamed workspace in the end"
         );
         if self.options.layout.empty_workspace_above_first {
             assert!(
-                self.workspaces.first().unwrap().name.is_none(),
+                ocean
+                    .workspace(self.island_ids.first().copied().unwrap())
+                    .expect("island missing from ocean")
+                    .name
+                    .is_none(),
                 "first workspace must be unnamed when empty_workspace_above_first is set"
-            )
+            );
         }
 
         if self.options.layout.empty_workspace_above_first {
             assert!(
-                self.workspaces.len() != 2,
+                self.island_ids.len() != 2,
                 "if empty_workspace_above_first is set there must be just 1 or 3+ workspaces"
             )
         }
@@ -2178,8 +2365,8 @@ impl<W: LayoutElement> Monitor<W> {
             0
         };
         if self.workspace_switch.is_none() {
-            for (idx, ws) in self
-                .workspaces
+            for (idx, &id) in self
+                .island_ids
                 .iter()
                 .enumerate()
                 .skip(pre_skip)
@@ -2189,14 +2376,18 @@ impl<W: LayoutElement> Monitor<W> {
             {
                 if idx != self.active_workspace_idx {
                     assert!(
-                        ws.has_windows_or_name(),
+                        ocean
+                            .workspace(id)
+                            .expect("island missing from ocean")
+                            .has_windows_or_name(),
                         "non-active workspace can't be empty and unnamed except the last one"
                     );
                 }
             }
         }
 
-        for workspace in &self.workspaces {
+        for &id in &self.island_ids {
+            let workspace = ocean.workspace(id).expect("island missing from ocean");
             assert_eq!(self.clock, workspace.clock);
 
             assert_eq!(
@@ -2217,7 +2408,7 @@ impl<W: LayoutElement> Monitor<W> {
         }
 
         let scale = self.scale().fractional_scale();
-        let iter = self.workspaces_with_render_geo();
+        let iter = self.workspaces_with_render_geo(ocean);
         for (_ws, ws_geo) in iter {
             let pos = ws_geo.loc;
             let rounded_pos = pos.to_physical_precise_round(scale).to_logical(scale);

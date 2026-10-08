@@ -15,3 +15,13 @@
 
 ## Resources
 - resources/europa{.desktop,.service,-session,-shutdown.target,-portals.conf}: session/systemd/portal glue; XDG_CURRENT_DESKTOP=europa; config at ~/.config/europa/config.kdl
+
+## Ocean (P1, 2026-10-07)
+- `src/layout/ocean.rs`: `Island { origin, workspace }`, `Ocean<W>` (owns all islands,
+  lookup by island id = workspace id), `Camera { origin, zoom }` (identity in P1).
+- `Layout.ocean` is the single island owner. `Monitor.island_ids` and
+  `MonitorSet::NoOutputs { island_ids }` are stacks of ids.
+- Monitor methods that touch island content take `ocean: &Ocean` / `&mut Ocean`;
+  Layout exposes `ocean()`, `monitor_and_ocean_mut()`, `monitors_and_ocean_mut()`.
+- `workspace_geos_with_ids()` yields (IslandId, geometry) because `&mut`-returning
+  iterators derived from a captured `&mut Ocean` are rejected by borrowck.

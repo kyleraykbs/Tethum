@@ -327,7 +327,7 @@ impl State {
             let output = mapped_output.or_else(|| self.europa.layout.active_output());
             output.and_then(|output| {
                 let monitor = self.europa.layout.monitor_for_output(output)?;
-                let mut rect = monitor.active_window_visual_rectangle()?;
+                let mut rect = monitor.active_window_visual_rectangle(self.europa.layout.ocean())?;
                 let output_geo = self.europa.global_space.output_geometry(output)?;
                 rect.loc += output_geo.loc.to_f64();
                 Some((rect, output))
@@ -2892,7 +2892,7 @@ impl State {
                     // animations.
                     self.europa.output_under_cursor().and_then(|output| {
                         let mon = self.europa.layout.monitor_for_output(&output)?;
-                        Some((output, mon.active_workspace_ref()))
+                        Some((output, mon.active_workspace_ref(self.europa.layout.ocean())))
                     })
                 };
 
@@ -4041,7 +4041,7 @@ impl State {
                             // animations.
                             self.europa.output_under_cursor().and_then(|output| {
                                 let mon = self.europa.layout.monitor_for_output(&output)?;
-                                Some((output, mon.active_workspace_ref()))
+                                Some((output, mon.active_workspace_ref(self.europa.layout.ocean())))
                             })
                         };
 

@@ -1050,7 +1050,7 @@ impl State {
         let monitor = self.europa.layout.monitor_for_output(output).unwrap();
 
         let mut rv = false;
-        let rect = monitor.active_window_visual_rectangle();
+        let rect = monitor.active_window_visual_rectangle(self.europa.layout.ocean());
 
         if let Some(rect) = rect {
             let output_geo = self.europa.global_space.output_geometry(output).unwrap();
@@ -1160,7 +1160,7 @@ impl State {
             // Don't refresh cursor focus during transitions.
             if let Some((output, _)) = self.europa.output_under(location) {
                 let monitor = self.europa.layout.monitor_for_output(output).unwrap();
-                if monitor.are_transitions_ongoing() {
+                if monitor.are_transitions_ongoing(self.europa.layout.ocean()) {
                     return;
                 }
             }
@@ -1346,7 +1346,7 @@ impl State {
 
             surface = surface.or_else(|| focus_on_layer(Layer::Overlay));
 
-            if mon.render_above_top_layer() {
+            if mon.render_above_top_layer(self.europa.layout.ocean()) {
                 surface = surface.or_else(layout_focus);
                 surface = surface.or_else(|| focus_on_layer(Layer::Top));
                 surface = surface.or_else(|| focus_on_layer(Layer::Bottom));
@@ -1901,7 +1901,8 @@ impl State {
                 }
             }
 
-            for mon in self.europa.layout.monitors_mut() {
+            let (monitors, ocean) = self.europa.layout.monitors_and_ocean_mut();
+            for mon in monitors {
                 if mon.output() != output {
                     continue;
                 }
@@ -1914,7 +1915,7 @@ impl State {
                     }
                 }
 
-                if mon.update_layout_config(layout_config) {
+                if mon.update_layout_config(ocean, layout_config) {
                     // Also redraw these; if anything, the background color could've changed.
                     recolored_outputs.push(output.clone());
                 }
@@ -3297,7 +3298,7 @@ impl Europa {
         }
 
         let mon = self.layout.monitor_for_output(output).unwrap();
-        if mon.render_above_top_layer() {
+        if mon.render_above_top_layer(self.layout.ocean()) {
             return false;
         }
 
@@ -3339,7 +3340,7 @@ impl Europa {
 
                     // Background and bottom layers move together with the workspaces.
                     let mon = self.layout.monitor_for_output(output)?;
-                    let (_, geo) = mon.workspace_under(pos_within_output)?;
+                    let (_, geo) = mon.workspace_under(self.layout.ocean(), pos_within_output)?;
                     layer_pos_within_output += geo.loc;
 
                     let surface_type = WindowSurfaceType::POPUP | WindowSurfaceType::SUBSURFACE;
@@ -3502,7 +3503,7 @@ impl Europa {
                     // Background and bottom layers move together with the workspaces.
                     if matches!(layer, Layer::Background | Layer::Bottom) {
                         let mon = self.layout.monitor_for_output(output)?;
-                        let (_, geo) = mon.workspace_under(pos_within_output)?;
+                        let (_, geo) = mon.workspace_under(self.layout.ocean(), pos_within_output)?;
                         layer_pos_within_output += geo.loc;
                         // Don't need to deal with zoom here because in the overview background and
                         // bottom layers don't receive input.
@@ -3567,7 +3568,7 @@ impl Europa {
 
         // When rendering above the top layer, we put the regular monitor elements first.
         // Otherwise, we will render all layer-shell pop-ups and the top layer on top.
-        if mon.render_above_top_layer() {
+        if mon.render_above_top_layer(self.layout.ocean()) {
             under = under
                 .or_else(interactive_moved_window_under)
                 .or_else(window_under)
@@ -4267,7 +4268,7 @@ impl Europa {
 
                 state.xray.workspaces.clear();
                 let mon = self.layout.monitor_for_output(out).unwrap();
-                for (ws, geo) in mon.workspaces_with_render_geo() {
+                for (ws, geo) in mon.workspaces_with_render_geo(self.layout.ocean()) {
                     let bg_color = ws.render_background().color();
                     state.xray.workspaces.push((geo, bg_color));
                 }
@@ -4519,13 +4520,13 @@ impl Europa {
 
         // When rendering above the top layer, we put the regular monitor elements first.
         // Otherwise, we will render all layer-shell pop-ups and the top layer on top.
-        if mon.render_above_top_layer() {
+        if mon.render_above_top_layer(self.layout.ocean()) {
             self.layout
                 .render_interactive_move_for_output(ctx.r(), output, &mut |elem| push(elem.into()));
 
             mon.render_insert_hint_between_workspaces(ctx.renderer, &mut |elem| push(elem.into()));
 
-            mon.render_workspaces(ctx.r(), focus_ring, &mut |elem| push(elem.into()));
+            mon.render_workspaces(self.layout.ocean(), ctx.r(), focus_ring, &mut |elem| push(elem.into()));
 
             push_popups_from_layer!(Layer::Top);
             push_normal_from_layer!(Layer::Top);
@@ -4536,7 +4537,7 @@ impl Europa {
             push_normal_from_layer!(Layer::Background);
 
             // We don't expect more than one workspace when render_above_top_layer().
-            if let Some((ws, _geo)) = mon.workspaces_with_render_geo().next() {
+            if let Some((ws, _geo)) = mon.workspaces_with_render_geo(self.layout.ocean()).next() {
                 push(ws.render_background().into());
             }
         } else {
@@ -4559,16 +4560,16 @@ impl Europa {
                 }};
             }
 
-            for (ws, geo) in mon.workspaces_with_render_geo() {
+            for (ws, geo) in mon.workspaces_with_render_geo(self.layout.ocean()) {
                 let ns = Some(ws.id().get() as usize);
                 let xray_pos = XrayPos::new(geo.loc, zoom);
                 push_popups_from_layer!(Layer::Bottom, ns, xray_pos, process!(geo));
                 push_popups_from_layer!(Layer::Background, ns, xray_pos, process!(geo));
             }
 
-            mon.render_workspaces(ctx.r(), focus_ring, &mut |elem| push(elem.into()));
+            mon.render_workspaces(self.layout.ocean(), ctx.r(), focus_ring, &mut |elem| push(elem.into()));
 
-            for (ws, geo) in mon.workspaces_with_render_geo() {
+            for (ws, geo) in mon.workspaces_with_render_geo(self.layout.ocean()) {
                 // The render element namespace. This will be set to the workspace index for
                 // elements duplicated across workspaces (i.e. background and bottom layers) in
                 // order to have their non-xray framebuffer effects separated from each other.
@@ -4586,7 +4587,7 @@ impl Europa {
             }
         }
 
-        mon.render_workspace_shadows(ctx.renderer, &mut |elem| push(elem.into()));
+        mon.render_workspace_shadows(self.layout.ocean(), ctx.renderer, &mut |elem| push(elem.into()));
 
         // Then the backdrop.
         push_popups_from_layer!(Layer::Background, true);

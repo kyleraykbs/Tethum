@@ -379,7 +379,7 @@ impl XdgShellHandler for State {
                 }
 
                 let mon = self.europa.layout.monitor_for_output(output).unwrap();
-                if !mon.render_above_top_layer()
+                if !mon.render_above_top_layer(self.europa.layout.ocean())
                     && layers.layers_on(Layer::Top).any(|l| {
                         (l.cached_state().keyboard_interactivity
                             == wlr_layer::KeyboardInteractivity::Exclusive
@@ -519,7 +519,7 @@ impl XdgShellHandler for State {
                     let mon = mon.map(|(mon, _)| mon);
 
                     let ws = mon
-                        .map(|mon| mon.active_workspace_ref())
+                        .map(|mon| mon.active_workspace_ref(self.europa.layout.ocean()))
                         .or_else(|| self.europa.layout.active_workspace());
 
                     if let Some(ws) = ws {
@@ -616,9 +616,13 @@ impl XdgShellHandler for State {
 
                     let ws = workspace_name
                         .as_deref()
-                        .and_then(|name| mon.map(|mon| mon.find_named_workspace(name)))
+                        .and_then(|name| {
+                            mon.map(|mon| {
+                                mon.find_named_workspace(self.europa.layout.ocean(), name)
+                            })
+                        })
                         .unwrap_or_else(|| {
-                            mon.map(|mon| mon.active_workspace_ref())
+                            mon.map(|mon| mon.active_workspace_ref(self.europa.layout.ocean()))
                                 .or_else(|| self.europa.layout.active_workspace())
                         });
 
@@ -735,7 +739,7 @@ impl XdgShellHandler for State {
                     let mon = mon.map(|(mon, _)| mon);
 
                     let ws = mon
-                        .map(|mon| mon.active_workspace_ref())
+                        .map(|mon| mon.active_workspace_ref(self.europa.layout.ocean()))
                         .or_else(|| self.europa.layout.active_workspace());
 
                     if let Some(ws) = ws {
@@ -827,9 +831,13 @@ impl XdgShellHandler for State {
 
                     let ws = workspace_name
                         .as_deref()
-                        .and_then(|name| mon.map(|mon| mon.find_named_workspace(name)))
+                        .and_then(|name| {
+                            mon.map(|mon| {
+                                mon.find_named_workspace(self.europa.layout.ocean(), name)
+                            })
+                        })
                         .unwrap_or_else(|| {
-                            mon.map(|mon| mon.active_workspace_ref())
+                            mon.map(|mon| mon.active_workspace_ref(self.europa.layout.ocean()))
                                 .or_else(|| self.europa.layout.active_workspace())
                         });
 
@@ -1167,9 +1175,13 @@ impl State {
         let ws = rules
             .open_on_workspace
             .as_deref()
-            .and_then(|name| mon.map(|mon| mon.find_named_workspace(name)))
+            .and_then(|name| {
+                            mon.map(|mon| {
+                                mon.find_named_workspace(self.europa.layout.ocean(), name)
+                            })
+                        })
             .unwrap_or_else(|| {
-                mon.map(|mon| mon.active_workspace_ref())
+                mon.map(|mon| mon.active_workspace_ref(self.europa.layout.ocean()))
                     .or_else(|| self.europa.layout.active_workspace())
             });
 
