@@ -9,3 +9,5 @@
 - island column → the x band a monitor's island stack occupies on the ocean; stacks sit side by side in monitor order
 - placement (IslandPlacement) → an island as seen by a camera: home-relative position + size, for islands the viewing output does not own
 - foreign island → an island owned by another monitor, drawn through this camera (cross-camera visibility)
+- free window → a window placed at ocean coordinates, outside any island (Ocean.free / FreeSpace)
+- free drag → dragging a free window in place (Layout.free_drag); no insert machinery involved

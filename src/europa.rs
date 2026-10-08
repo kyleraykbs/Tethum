@@ -4449,8 +4449,11 @@ impl Europa {
             .render_output(self, output, ctx.r(), &mut |elem| push(elem.into()));
 
         // Don't draw the focus ring on the workspaces while interactively moving above those
-        // workspaces, since the interactively-moved window already has a focus ring.
-        let focus_ring = !self.layout.interactive_move_is_moving_above_output(output);
+        // workspaces, since the interactively-moved window already has a focus ring. When a
+        // free window holds focus, island windows draw none: focus follows the free window.
+        let focus_ring = !self.layout.interactive_move_is_moving_above_output(output)
+            && !self.layout.focus_is_free_window();
+        let focus_ring_free = !self.layout.interactive_move_is_moving_above_output(output);
 
         // Get monitor elements.
         let mon = self.layout.monitor_for_output(output).unwrap();
@@ -4531,6 +4534,14 @@ impl Europa {
 
             mon.render_workspaces(self.layout.ocean(), &placements, ctx.r(), focus_ring, &mut |elem| push(elem.into()));
 
+            // Free windows are ocean-level, so this camera draws the ones it can see.
+            mon.render_free_windows(
+                self.layout.ocean().free(),
+                ctx.r(),
+                focus_ring_free,
+                &mut |elem| push(elem.into()),
+            );
+
             push_popups_from_layer!(Layer::Top);
             push_normal_from_layer!(Layer::Top);
 
@@ -4571,6 +4582,14 @@ impl Europa {
             }
 
             mon.render_workspaces(self.layout.ocean(), &placements, ctx.r(), focus_ring, &mut |elem| push(elem.into()));
+
+            // Free windows are ocean-level, so this camera draws the ones it can see.
+            mon.render_free_windows(
+                self.layout.ocean().free(),
+                ctx.r(),
+                focus_ring_free,
+                &mut |elem| push(elem.into()),
+            );
 
             for (ws, geo) in mon.workspaces_with_render_geo(self.layout.ocean()) {
                 // The render element namespace. This will be set to the workspace index for

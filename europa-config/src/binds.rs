@@ -186,6 +186,10 @@ pub enum Action {
     PanCameraDown,
     /// Recenter the camera on the focused island.
     ResetCamera,
+    /// Move the focused window between its island's strip and the ocean (free).
+    ToggleWindowFree,
+    #[knuffel(skip)]
+    ToggleWindowFreeById(u64),
     FocusWindowDown,
     FocusWindowUp,
     FocusWindowDownOrColumnLeft,
@@ -475,6 +479,10 @@ impl From<europa_ipc::Action> for Action {
             europa_ipc::Action::PanCameraUp {} => Self::PanCameraUp,
             europa_ipc::Action::PanCameraDown {} => Self::PanCameraDown,
             europa_ipc::Action::ResetCamera {} => Self::ResetCamera,
+            europa_ipc::Action::ToggleWindowFree { id: None } => Self::ToggleWindowFree,
+            europa_ipc::Action::ToggleWindowFree { id: Some(id) } => {
+                Self::ToggleWindowFreeById(id)
+            }
             europa_ipc::Action::FocusWindowDown {} => Self::FocusWindowDown,
             europa_ipc::Action::FocusWindowUp {} => Self::FocusWindowUp,
             europa_ipc::Action::FocusWindowDownOrColumnLeft {} => Self::FocusWindowDownOrColumnLeft,

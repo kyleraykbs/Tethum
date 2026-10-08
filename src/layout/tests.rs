@@ -4150,3 +4150,202 @@ fn cameras_see_other_monitors_islands() {
     assert_eq!(visible[0].0.id(), own1[0]);
     assert_eq!(visible[0].1.loc, Point::from((0., 0.)));
 }
+
+/// P3: a window can leave its island for the ocean, keeping its on-screen position.
+#[test]
+fn toggle_window_free_keeps_window_in_place() {
+    let ops = [
+        Op::AddOutput(1),
+        Op::AddWindow {
+            params: TestWindowParams::new(1),
+        },
+    ];
+
+    let mut layout = check_ops(ops);
+    let (_, win) = layout.windows().next().unwrap();
+    let id = win.id().clone();
+
+    // Spawn default: new windows go into the focused island, not the ocean.
+    assert!(layout.ocean().free().is_empty());
+    assert!(layout.active_workspace().unwrap().has_window(&id));
+
+    // Where the window sits on screen before freeing it.
+    let ws = layout.active_workspace().unwrap();
+    let (_, tile_pos, _) = ws
+        .tiles_with_render_positions()
+        .find(|(tile, _, _)| tile.window().id() == &id)
+        .unwrap();
+
+    assert!(layout.toggle_window_free(None), "focused window must free");
+
+    let free = layout.ocean().free();
+    assert_eq!(free.len(), 1);
+    assert!(free.has_window(&id));
+    assert!(!layout.active_workspace().unwrap().has_window(&id));
+
+    // The window did not move on screen: island origin + island-local position.
+    let island = layout.active_workspace().unwrap().id();
+    let island_rect = layout.island_ocean_rect(island).unwrap();
+    assert_eq!(free.position(&id).unwrap(), island_rect.loc + tile_pos);
+
+    // And it is still the focused window.
+    assert_eq!(layout.focus().unwrap().id(), &id);
+    assert!(layout.focus_is_free_window());
+
+    // Attaching puts it back into the island's strip.
+    assert!(layout.toggle_window_free(None));
+    assert!(layout.ocean().free().is_empty());
+    assert!(layout.active_workspace().unwrap().has_window(&id));
+    assert!(!layout.focus_is_free_window());
+}
+
+/// P3: dragging a free window snaps into alignment with nearby edges.
+#[test]
+fn free_window_snaps_to_island_and_neighbour_edges() {
+    use crate::layout::SNAP_DISTANCE;
+
+    let ops = [
+        Op::AddOutput(1),
+        Op::AddWindow {
+            params: TestWindowParams::new(1),
+        },
+    ];
+
+    let mut layout = check_ops(ops);
+    let (_, win) = layout.windows().next().unwrap();
+    let id = win.id().clone();
+    assert!(layout.toggle_window_free(None));
+
+    let size = layout.ocean().free().tile(&id).unwrap().tile_size().to_f64();
+    let origin = layout.ocean().free().position(&id).unwrap();
+    assert_eq!(origin, Point::from((16., 16.)), "freed in place, gaps included");
+
+    // Far from every island edge in both axes: the position is used as-is.
+    let far = Point::from((500., 500.));
+    assert_eq!(layout.snap_free_position(&id, far), far);
+
+    // Within range of the island's left edge (x = 0): the window's left edge aligns to it.
+    // Y stays far from the island's top/bottom edges so only X snaps.
+    let pos = Point::from((SNAP_DISTANCE / 2., far.y));
+    assert_eq!(
+        layout.snap_free_position(&id, pos),
+        Point::from((0., far.y)),
+        "left edge must align to the island's left edge",
+    );
+
+    // Within range of the island's right edge: the window's right edge aligns to it.
+    let island_rect = layout.island_ocean_rect(layout.active_workspace().unwrap().id()).unwrap();
+    let right = island_rect.loc.x + island_rect.size.w;
+    let pos = Point::from((right - size.w + SNAP_DISTANCE / 2., far.y));
+    assert_eq!(
+        layout.snap_free_position(&id, pos),
+        Point::from((right - size.w, far.y)),
+        "right edge must align to the island's right edge",
+    );
+
+    // Snapping is a nudge, not a wall: past the threshold the position stays put.
+    let pos = Point::from((SNAP_DISTANCE + 1., far.y));
+    assert_eq!(layout.snap_free_position(&id, pos), pos);
+}
+
+/// P3: dragging a free window moves it in ocean coordinates and snaps on nearby edges.
+#[test]
+fn dragging_free_window_moves_and_snaps() {
+    use crate::layout::SNAP_DISTANCE;
+
+    let ops = [
+        Op::AddOutput(1),
+        Op::AddWindow {
+            params: TestWindowParams::new(1),
+        },
+    ];
+
+    let mut layout = check_ops(ops);
+    let output = layout.outputs().next().unwrap().clone();
+    let (_, win) = layout.windows().next().unwrap();
+    let id = win.id().clone();
+    assert!(layout.toggle_window_free(None));
+
+    let origin = layout.ocean().free().position(&id).unwrap();
+
+    // The free window is hit-testable through the camera at its own on-screen position.
+    let mon = layout.monitor_for_output(&output).unwrap();
+    let hit = mon.window_under(layout.ocean(), origin + Point::from((5., 5.)));
+    assert!(matches!(hit, Some((_, _))), "free window must be hit-testable");
+    assert_eq!(hit.unwrap().0.id(), &id);
+
+    // Grab it 40px inside its top-left corner, then drag it to (300, 300) on screen.
+    let start = origin + Point::from((40., 40.));
+    assert!(layout.interactive_move_begin(id.clone(), &output, start));
+
+    let target = Point::from((300., 300.));
+    assert!(layout.interactive_move_update(&id, target - start, output.clone(), target));
+    assert_eq!(
+        layout.ocean().free().position(&id).unwrap(),
+        Point::from((300., 300.)) - Point::from((40., 40.)),
+        "the window follows the pointer, keeping the grab offset",
+    );
+
+    // Dragging near the island's left edge (x = 0) snaps the window's left edge onto it.
+    let target = Point::from((40. + SNAP_DISTANCE / 2., 400.));
+    assert!(layout.interactive_move_update(&id, target - start, output.clone(), target));
+    assert_eq!(
+        layout.ocean().free().position(&id).unwrap(),
+        Point::from((0., 400. - 40.)),
+        "left edge snaps to the island's left edge",
+    );
+
+    // Releasing over the ocean leaves the window free and in place; releasing over an island
+    // attaches it (covered by dropped_free_window_attaches_only_over_an_island).
+    let target = Point::from((3000., 2000.));
+    assert!(layout.interactive_move_update(&id, target - start, output.clone(), target));
+    let pos = layout.ocean().free().position(&id).unwrap();
+    layout.interactive_move_end(&id);
+    assert!(layout.ocean().free().has_window(&id));
+    assert_eq!(layout.ocean().free().position(&id).unwrap(), pos);
+}
+
+/// P3: dropping a free window over an island attaches it; dropping on the ocean does not.
+#[test]
+fn dropped_free_window_attaches_only_over_an_island() {
+    let ops = [
+        Op::AddOutput(1),
+        Op::AddWindow {
+            params: TestWindowParams::new(1),
+        },
+    ];
+
+    let mut layout = check_ops(ops);
+    let output = layout.outputs().next().unwrap().clone();
+    let (_, win) = layout.windows().next().unwrap();
+    let id = win.id().clone();
+    assert!(layout.toggle_window_free(None));
+
+    // Drop it (well) outside the island: it stays free.
+    let start = layout.ocean().free().position(&id).unwrap();
+    assert!(layout.interactive_move_begin(id.clone(), &output, start + Point::from((5., 5.))));
+    let target = Point::from((3000., 2000.));
+    assert!(layout.interactive_move_update(
+        &id,
+        target - (start + Point::from((5., 5.))),
+        output.clone(),
+        target,
+    ));
+    layout.interactive_move_end(&id);
+    assert!(layout.ocean().free().has_window(&id), "dropped on the ocean, stays free");
+
+    // Drop it over the island: it joins the strip.
+    let pos = layout.ocean().free().position(&id).unwrap();
+    assert!(layout.interactive_move_begin(id.clone(), &output, pos + Point::from((5., 5.))));
+    let target = Point::from((400., 300.));
+    assert!(layout.interactive_move_update(
+        &id,
+        target - (pos + Point::from((5., 5.))),
+        output.clone(),
+        target,
+    ));
+    layout.interactive_move_end(&id);
+
+    assert!(layout.ocean().free().is_empty(), "dropped over an island, attaches");
+    assert!(layout.workspaces().any(|(_, _, ws)| ws.has_window(&id)));
+}

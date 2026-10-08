@@ -6,6 +6,7 @@
 
 use smithay::utils::{Logical, Point, Size};
 
+use super::free::FreeSpace;
 use super::workspace::{Workspace, WorkspaceId};
 use super::LayoutElement;
 
@@ -114,12 +115,15 @@ pub struct IslandPlacement<'a, W: LayoutElement> {
 #[derive(Debug)]
 pub struct Ocean<W: LayoutElement> {
     islands: Vec<Island<W>>,
+    /// Windows placed at ocean coordinates, outside any island.
+    free: FreeSpace<W>,
 }
 
 impl<W: LayoutElement> Default for Ocean<W> {
     fn default() -> Self {
         Self {
             islands: Vec::new(),
+            free: FreeSpace::default(),
         }
     }
 }
@@ -127,6 +131,15 @@ impl<W: LayoutElement> Default for Ocean<W> {
 impl<W: LayoutElement> Ocean<W> {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// Windows placed at ocean coordinates, outside any island.
+    pub fn free(&self) -> &FreeSpace<W> {
+        &self.free
+    }
+
+    pub fn free_mut(&mut self) -> &mut FreeSpace<W> {
+        &mut self.free
     }
 
     /// Stores an island, returning its id.

@@ -189,16 +189,17 @@ impl MoveGrab {
             // Check if the gesture moved far enough to decide.
             let c = self.new_location - self.start_data.location();
             if c.x * c.x + c.y * c.y >= 8. * 8. {
-                let is_floating = data
-                    .europa
-                    .layout
-                    .workspaces()
-                    .find_map(|(_, _, ws)| {
-                        ws.windows()
-                            .any(|w| w.window == self.window)
-                            .then(|| ws.is_floating(&self.window))
-                    })
-                    .unwrap_or(false);
+                let is_floating = data.europa.layout.is_window_free(&self.window)
+                    || data
+                        .europa
+                        .layout
+                        .workspaces()
+                        .find_map(|(_, _, ws)| {
+                            ws.windows()
+                                .any(|w| w.window == self.window)
+                                .then(|| ws.is_floating(&self.window))
+                        })
+                        .unwrap_or(false);
 
                 let is_view_offset =
                     self.enable_view_offset && !is_floating && c.x.abs() > c.y.abs();

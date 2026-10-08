@@ -11,9 +11,10 @@ use smithay::output::Output;
 use smithay::utils::{Logical, Point, Rectangle, Size};
 
 use super::insert_hint_element::{InsertHintElement, InsertHintRenderElement};
+use super::free::FreeSpace;
 use super::ocean::{Camera, Island, IslandId, IslandPlacement, Ocean};
 use super::scrolling::{Column, ColumnWidth};
-use super::tile::Tile;
+use super::tile::{Tile, TileRenderElement};
 use super::workspace::{
     compute_working_area, OutputId, Workspace, WorkspaceAddWindowTarget, WorkspaceId,
     WorkspaceRenderElement,
@@ -68,6 +69,14 @@ pub struct Monitor<W: LayoutElement> {
     working_area: Rectangle<f64, Logical>,
     /// Camera viewing the ocean through this output.
     pub camera: Camera,
+    /// Ocean-absolute x of this monitor's island column.
+    ///
+    /// Island stacks sit side by side in monitor order; [`Layout::refresh_monitor_columns`]
+    /// keeps this up to date. Own-stack geometry cancels it out, foreign islands and free
+    /// windows do not, so it is the anchor that makes ocean coordinates real per camera.
+    ///
+    /// [`Layout::refresh_monitor_columns`]: super::Layout::refresh_monitor_columns
+    pub(super) column_x: f64,
     // Must always contain at least one.
     pub(super) island_ids: Vec<IslandId>,
     /// Index of the currently active workspace.
@@ -192,6 +201,7 @@ impl<'a, W: LayoutElement> Clone for MonitorAddWindowTarget<'a, W> {
 europa_render_elements! {
     MonitorInnerRenderElement<R> => {
         Workspace = CropRenderElement<WorkspaceRenderElement<R>>,
+        FreeWindow = CropRenderElement<TileRenderElement<R>>,
         InsertHint = CropRenderElement<InsertHintRenderElement>,
         UncroppedInsertHint = InsertHintRenderElement,
         Shadow = ShadowRenderElement,
@@ -345,6 +355,7 @@ impl<W: LayoutElement> Monitor<W> {
             view_size,
             working_area,
             camera: Default::default(),
+            column_x: 0.,
             island_ids,
             active_workspace_idx,
             previous_workspace_id: None,
@@ -1533,6 +1544,37 @@ impl<W: LayoutElement> Monitor<W> {
         self.workspace_size_with_gap(1.).h
     }
 
+    /// Size of an island in this monitor's stack, at rest (zoom 1).
+    ///
+    /// An island occupies exactly the monitor's view at rest.
+    pub fn island_size(&self) -> Size<f64, Logical> {
+        self.view_size
+    }
+
+    /// Ocean-absolute position of this camera's home view top-left.
+    ///
+    /// The home view shows the active island (the one at `workspace_render_idx()`), and island
+    /// stacks start at the monitor's column and step downward.
+    pub fn camera_home_ocean(&self) -> Point<f64, Logical> {
+        Point::from((
+            self.column_x,
+            self.workspace_render_idx() * self.island_step(),
+        ))
+    }
+
+    /// The ocean rectangle this camera currently sees.
+    pub fn ocean_view_rect(&self) -> Rectangle<f64, Logical> {
+        let zoom = self.overview_zoom();
+        let home = self.camera_home_ocean() + self.camera.pan;
+        Rectangle::new(home, self.view_size.downscale(zoom))
+    }
+
+    /// Maps an output-local point to ocean-absolute coordinates.
+    pub fn output_to_ocean(&self, pos: Point<f64, Logical>) -> Point<f64, Logical> {
+        let zoom = self.overview_zoom();
+        self.camera_home_ocean() + self.camera.pan + (pos - self.static_offset(zoom)).downscale(zoom)
+    }
+
     /// Horizontal distance between this monitor's island column and the next, at rest.
     pub fn column_width(&self) -> f64 {
         self.view_size.w + self.workspace_gap(1.)
@@ -1724,6 +1766,85 @@ impl<W: LayoutElement> Monitor<W> {
             .filter(move |(_ws, geo)| geo.intersection(output_geo).is_some())
     }
 
+    /// Output-local geometry a free window would have, given its ocean-absolute position.
+    ///
+    /// Mirrors what an island does: zoom scales everything about the view's top-left, then
+    /// the static offset centers the zoomed-out content.
+    pub fn free_window_output_geo(
+        &self,
+        ocean_pos: Point<f64, Logical>,
+        size: Size<f64, Logical>,
+    ) -> Rectangle<f64, Logical> {
+        let scale = self.scale.fractional_scale();
+        let zoom = self.overview_zoom();
+
+        let size = size.upscale(zoom);
+        let size = size.to_physical_precise_ceil(scale).to_logical(scale);
+
+        let rel = self.ocean_to_view_unzoomed(ocean_pos);
+        let loc = rel.upscale(zoom) + self.static_offset(zoom);
+        let loc = loc.to_physical_precise_round(scale).to_logical(scale);
+
+        Rectangle::new(loc, size)
+    }
+
+    /// Output-local position of an ocean-absolute point at zoom 1, with the camera pan applied.
+    ///
+    /// This is the coordinate space `Tile::render()` expects for a free window: elements come
+    /// out in output coordinates, so zoom is applied by rescaling them about the origin.
+    fn ocean_to_view_unzoomed(&self, ocean_pos: Point<f64, Logical>) -> Point<f64, Logical> {
+        ocean_pos - self.camera_home_ocean() - self.camera.pan
+    }
+
+    /// Renders the ocean's free windows through this camera.
+    ///
+    /// Free windows belong to no monitor: every camera that sees one draws it, each with its
+    /// own zoom and scale.
+    pub fn render_free_windows<R: EuropaRenderer>(
+        &self,
+        free: &FreeSpace<W>,
+        mut ctx: RenderCtx<R>,
+        focus_ring: bool,
+        push: &mut dyn FnMut(MonitorRenderElement<R>),
+    ) {
+        let _span = tracy_client::span!("Monitor::render_free_windows");
+
+        let scale = self.scale.fractional_scale();
+        let zoom = self.overview_zoom();
+        let output_geo = Rectangle::from_size(self.view_size);
+        let static_offset = self.static_offset(zoom).to_physical_precise_round(scale);
+
+        let active = free.active_window_id();
+
+        for (tile, pos) in free.tiles_with_render_positions() {
+            let geo = self.free_window_output_geo(pos, tile.tile_size());
+            if geo.intersection(output_geo).is_none() {
+                continue;
+            }
+
+            let loc = self.ocean_to_view_unzoomed(pos);
+            let focus_ring = focus_ring && Some(tile.window().id()) == active;
+            let xray_pos = XrayPos::new(geo.loc, zoom);
+
+            tile.render(ctx.r(), loc, xray_pos, focus_ring, &mut |elem| {
+                // Free windows are culled per window, so crop to unbounded: the view's own
+                // bounds do the clipping.
+                let bounds = Rectangle::new(
+                    Point::from((-i32::MAX / 2, -i32::MAX / 2)),
+                    Size::from((i32::MAX, i32::MAX)),
+                );
+                let Some(elem) = CropRenderElement::from_element(elem, scale, bounds) else {
+                    return;
+                };
+
+                let elem = MonitorInnerRenderElement::FreeWindow(elem);
+                let elem = RescaleRenderElement::from_element(elem, Point::from((0, 0)), zoom);
+                let elem = RelocateRenderElement::from_element(elem, static_offset, Relocate::Relative);
+                push(elem);
+            });
+        }
+    }
+
     pub fn workspaces_with_render_geo_idx<'a>(
         &'a self,
         ocean: &'a Ocean<W>,
@@ -1794,6 +1915,16 @@ impl<W: LayoutElement> Monitor<W> {
         ocean: &'a Ocean<W>,
         pos_within_output: Point<f64, Logical>,
     ) -> Option<(&'a W, HitType)> {
+
+        // Free windows sit on the ocean: match them in ocean coordinates. (Not during the
+        // overview: hits cannot be represented at a zoom, like for islands.)
+        if self.overview_progress.is_none() {
+            let camera_offset = self.camera_home_ocean() + self.camera.pan;
+            let pos_in_ocean = pos_within_output + camera_offset;
+            if let Some((win, hit)) = ocean.free().window_under(pos_in_ocean) {
+                return Some((win, hit.offset_win_pos(camera_offset.upscale(-1.))));
+            }
+        }
         let (ws, geo) = self.workspace_under(ocean, pos_within_output)?;
 
         if self.overview_progress.is_some() {

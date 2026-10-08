@@ -1234,6 +1234,26 @@ impl State {
                     }
                 }
             }
+            Action::ToggleWindowFree => {
+                if self.europa.layout.toggle_window_free(None) {
+                    // FIXME: granular
+                    self.europa.queue_redraw_all();
+                }
+            }
+            Action::ToggleWindowFreeById(id) => {
+                let window = self
+                    .europa
+                    .layout
+                    .windows()
+                    .find(|(_, win)| win.id().get() == id)
+                    .map(|(_, win)| win.window.clone());
+                if let Some(window) = window {
+                    if self.europa.layout.toggle_window_free(Some(&window)) {
+                        // FIXME: granular
+                        self.europa.queue_redraw_all();
+                    }
+                }
+            }
             Action::FocusColumnOrMonitorLeft => {
                 if let Some(output) = self.europa.output_left() {
                     if self.europa.layout.focus_column_left_or_output(&output)

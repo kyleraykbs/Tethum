@@ -79,6 +79,7 @@ use crate::window::ResolvedWindowRules;
 pub mod closing_window;
 pub mod floating;
 pub mod focus_ring;
+pub mod free;
 pub mod insert_hint_element;
 pub mod monitor;
 pub mod ocean;
@@ -94,6 +95,9 @@ mod tests;
 
 /// Size changes up to this many pixels don't animate.
 pub const RESIZE_ANIMATION_THRESHOLD: f64 = 10.;
+
+/// Distance within which a dragged free window snaps into alignment with a nearby edge.
+pub const SNAP_DISTANCE: f64 = 16.;
 
 /// Pointer needs to move this far to pull a window from the layout.
 const INTERACTIVE_MOVE_START_THRESHOLD: f64 = 256. * 256.;
@@ -366,6 +370,8 @@ pub struct Layout<W: LayoutElement> {
     interactive_move: Option<InteractiveMoveState<W>>,
     /// Ongoing drag-and-drop operation.
     dnd: Option<DndData<W>>,
+    /// Ongoing drag of a free window.
+    free_drag: Option<FreeWindowDrag<W>>,
     /// Clock for driving animations.
     clock: Clock,
     /// Time that we last updated render elements for.
@@ -505,8 +511,24 @@ struct InteractiveMoveData<W: LayoutElement> {
     pub(self) workspace_config: Option<(WorkspaceId, europa_config::LayoutPart)>,
 }
 
+/// Ongoing drag of a free window.
+///
+/// Free windows are not removed from the ocean while dragged (they have nowhere to be
+/// inserted), so this only tracks the pointer's grab offset within the window.
 #[derive(Debug)]
-pub struct DndData<W: LayoutElement> {
+struct FreeWindowDrag<W: LayoutElement> {
+    /// The window being dragged.
+    window: W::Id,
+    /// Output the pointer is on.
+    output: Output,
+    /// Offset from the window's ocean top-left to the pointer, in ocean coordinates.
+    grab_offset: Point<f64, Logical>,
+    /// _Phantom data for the window type.
+    _phantom: std::marker::PhantomData<W>,
+}
+
+#[derive(Debug)]
+struct DndData<W: LayoutElement> {
     /// Output where the pointer is currently located.
     output: Output,
     /// Current pointer position within output.
@@ -778,6 +800,7 @@ impl<W: LayoutElement> Layout<W> {
             is_active: true,
             last_active_workspace_id: HashMap::new(),
             interactive_move: None,
+            free_drag: None,
             dnd: None,
             clock,
             update_render_elements_time: Duration::ZERO,
@@ -810,6 +833,7 @@ impl<W: LayoutElement> Layout<W> {
             is_active: true,
             last_active_workspace_id: HashMap::new(),
             interactive_move: None,
+            free_drag: None,
             dnd: None,
             clock,
             update_render_elements_time: Duration::ZERO,
@@ -948,8 +972,11 @@ impl<W: LayoutElement> Layout<W> {
                     active_monitor_idx: 0,
                 }
             }
-        }
+        };
+
+        self.refresh_monitor_columns();
     }
+
 
     pub fn remove_output(&mut self, output: &Output) {
         self.monitor_set = match mem::take(&mut self.monitor_set) {
@@ -1024,7 +1051,9 @@ impl<W: LayoutElement> Layout<W> {
             MonitorSet::NoOutputs { .. } => {
                 panic!("tried to remove output when there were already none")
             }
-        }
+        };
+
+        self.refresh_monitor_columns();
     }
 
     pub fn add_column_by_idx(
@@ -1305,6 +1334,23 @@ impl<W: LayoutElement> Layout<W> {
             }
         }
 
+        // Free windows live on the ocean, not in any island.
+        if self.ocean.free().has_window(window) {
+            let tile = self
+                .ocean
+                .free_mut()
+                .remove_tile(window)
+                .expect("window vanished between passes");
+
+            return Some(RemovedTile {
+                tile,
+                // Not in a column; these only matter when re-adding to an island.
+                width: ColumnWidth::Proportion(1.),
+                is_full_width: false,
+                is_floating: true,
+            });
+        }
+
         match &mut self.monitor_set {
             MonitorSet::Normal { monitors, .. } => {
                 for mon in monitors {
@@ -1380,6 +1426,10 @@ impl<W: LayoutElement> Layout<W> {
     }
 
     pub fn descendants_added(&mut self, id: &W::Id) -> bool {
+        if self.ocean.free_mut().descendants_added(id) {
+            return true;
+        }
+
         for ws in self.workspaces_mut() {
             if ws.descendants_added(id) {
                 return true;
@@ -1400,6 +1450,16 @@ impl<W: LayoutElement> Layout<W> {
                 move_.tile.update_window();
                 return;
             }
+        }
+
+        if let Some(tile) = self.ocean.free_mut().tile_mut(window) {
+            // Do this before calling update_window() so it can get up-to-date info.
+            if let Some(serial) = serial {
+                tile.window_mut().on_commit(serial);
+            }
+
+            tile.update_window();
+            return;
         }
 
         match &mut self.monitor_set {
@@ -1569,6 +1629,10 @@ impl<W: LayoutElement> Layout<W> {
             }
         }
 
+        if let Some(window) = self.ocean.free().find_wl_surface(wl_surface) {
+            return Some((window, None));
+        }
+
         match &self.monitor_set {
             MonitorSet::Normal { monitors, .. } => {
                 for mon in monitors {
@@ -1607,6 +1671,15 @@ impl<W: LayoutElement> Layout<W> {
             if move_.tile.window().is_wl_surface(wl_surface) {
                 return Some((move_.tile.window_mut(), Some(&move_.output)));
             }
+        }
+
+        if self.ocean.free().find_wl_surface(wl_surface).is_some() {
+            let window = self
+                .ocean
+                .free_mut()
+                .find_wl_surface_mut(wl_surface)
+                .expect("window vanished between passes");
+            return Some((window, None));
         }
 
         // Find the island (and monitor) containing the surface with a shared pass,
@@ -1683,6 +1756,8 @@ impl<W: LayoutElement> Layout<W> {
         };
 
         mon.update_output_size(&mut self.ocean);
+
+        self.refresh_monitor_columns();
     }
 
     pub fn scroll_amount_to_activate(&self, window: &W::Id) -> f64 {
@@ -1754,6 +1829,12 @@ impl<W: LayoutElement> Layout<W> {
             }
         }
 
+        // Free windows focus independently of any island; the island keeps its own active
+        // window, so focus falls back to it when the free window goes away.
+        if self.ocean.free_mut().activate_window(window) {
+            return;
+        }
+
         let MonitorSet::Normal {
             monitors,
             active_monitor_idx,
@@ -1780,6 +1861,9 @@ impl<W: LayoutElement> Layout<W> {
                                 || gesture.current_idx.ceil() == workspace_idx as f64 => {}
                         _ => mon.switch_workspace(workspace_idx),
                     }
+
+                    // Focusing an island window drops focus from any free window.
+                    self.ocean.free_mut().clear_active_window();
 
                     return;
                 }
@@ -1820,6 +1904,9 @@ impl<W: LayoutElement> Layout<W> {
                                 || gesture.current_idx.ceil() == workspace_idx as f64 => {}
                         _ => mon.switch_workspace(workspace_idx),
                     }
+
+                    // Focusing an island window drops focus from any free window.
+                    self.ocean.free_mut().clear_active_window();
 
                     return;
                 }
@@ -1932,6 +2019,11 @@ impl<W: LayoutElement> Layout<W> {
             f(move_.tile.window(), Some(&move_.output), None, layout);
         }
 
+        // Free windows: no output, no island; position is their ocean-absolute top-left.
+        for (tile, layout) in self.ocean.free().tiles_with_ipc_layouts() {
+            f(tile.window(), None, None, layout);
+        }
+
         match &self.monitor_set {
             MonitorSet::Normal { monitors, .. } => {
                 for mon in monitors {
@@ -1963,6 +2055,11 @@ impl<W: LayoutElement> Layout<W> {
     pub fn with_windows_mut(&mut self, mut f: impl FnMut(&mut W, Option<&Output>)) {
         if let Some(InteractiveMoveState::Moving(move_)) = &mut self.interactive_move {
             f(move_.tile.window_mut(), Some(&move_.output));
+        }
+
+        // Free windows belong to no output.
+        for tile in self.ocean.free_mut().tiles_mut() {
+            f(tile.window_mut(), None);
         }
 
         match &mut self.monitor_set {
@@ -2028,38 +2125,311 @@ impl<W: LayoutElement> Layout<W> {
         };
         let viewer = &monitors[viewer_idx];
 
-        // Column x of the viewer: the accumulated widths of the monitors before it.
-        let viewer_col_x: f64 = monitors[..viewer_idx].iter().map(|mon| mon.column_width()).sum();
-
+        let viewer_col_x = viewer.column_x;
         let viewer_home_y = viewer.workspace_render_idx() * viewer.island_step();
 
         let mut placements = Vec::new();
-        let mut col_x = 0.;
         for (idx, mon) in monitors.iter().enumerate() {
-            let mon_col_x = col_x;
-            col_x += mon.column_width();
             if idx == viewer_idx {
                 continue;
             }
 
             let step = mon.island_step();
             let size = mon.view_size();
-            let rel_x = mon_col_x - viewer_col_x;
+            let rel_x = mon.column_x - viewer_col_x;
 
             for (island_idx, &id) in mon.island_ids.iter().enumerate() {
                 placements.push(IslandPlacement {
                     id,
                     workspace: self.ocean.workspace(id).expect("island missing from ocean"),
-                    home_rel: Point::from((
-                        rel_x,
-                        island_idx as f64 * step - viewer_home_y,
-                    )),
+                    home_rel: Point::from((rel_x, island_idx as f64 * step - viewer_home_y)),
                     size,
                 });
             }
         }
 
         placements
+    }
+
+    /// Recomputes every monitor's ocean column x.
+    ///
+    /// Columns follow monitor order, spaced by each monitor's view width plus the island gap.
+    /// Must be called whenever the monitor set or their sizes change.
+    pub fn refresh_monitor_columns(&mut self) {
+        let MonitorSet::Normal { monitors, .. } = &mut self.monitor_set else {
+            return;
+        };
+
+        let mut col_x = 0.;
+        for mon in monitors {
+            mon.column_x = col_x;
+            col_x += mon.column_width();
+        }
+    }
+
+    /// Snaps a free window's ocean position into alignment with nearby edges.
+    ///
+    /// Candidates are the edges of every island and of the other free windows: if an edge of
+    /// the dragged window lands within [`SNAP_DISTANCE`] of a candidate edge, it is aligned to
+    /// it. Snapping only ever nudges: overlapping stays allowed (snap, don't block).
+    pub fn snap_free_position(&self, window: &W::Id, pos: Point<f64, Logical>) -> Point<f64, Logical> {
+        let Some(size) = self
+            .ocean
+            .free()
+            .tile(window)
+            .map(|tile| tile.tile_size().to_f64())
+        else {
+            return pos;
+        };
+
+        // Edges to snap against: islands, plus the other free windows.
+        let mut xs = Vec::new();
+        let mut ys = Vec::new();
+
+        for island in self.ocean.iter() {
+            if let Some(geo) = self.island_ocean_rect(island.id()) {
+                xs.push(geo.loc.x);
+                xs.push(geo.loc.x + geo.size.w);
+                ys.push(geo.loc.y);
+                ys.push(geo.loc.y + geo.size.h);
+            }
+        }
+
+        for (tile, other_pos) in self.ocean.free().tiles_with_positions() {
+            if tile.window().id() == window {
+                continue;
+            }
+
+            let other = Rectangle::new(other_pos, tile.tile_size().to_f64());
+            xs.push(other.loc.x);
+            xs.push(other.loc.x + other.size.w);
+            ys.push(other.loc.y);
+            ys.push(other.loc.y + other.size.h);
+        }
+
+        // For each axis, prefer the smallest nudge among the plausible alignments.
+        let snap_axis = |edges: &[f64], start: f64, len: f64| -> f64 {
+            let mut best: Option<(f64, f64)> = None;
+
+            for &edge in edges {
+                // Align the dragged window's start or end edge to this edge.
+                for delta in [edge - start, edge - (start + len)] {
+                    if delta.abs() > SNAP_DISTANCE {
+                        continue;
+                    }
+                    if best.is_none_or(|(best_delta, _)| delta.abs() < best_delta.abs()) {
+                        best = Some((delta, edge));
+                    }
+                }
+            }
+
+            best.map_or(start, |(delta, _)| start + delta)
+        };
+
+        let x = snap_axis(&xs, pos.x, size.w);
+        let y = snap_axis(&ys, pos.y, size.h);
+
+        Point::from((x, y))
+    }
+
+    /// Whether the window is a free window (on the ocean, not in any island).
+    pub fn is_window_free(&self, window: &W::Id) -> bool {
+        self.ocean.free().has_window(window)
+    }
+
+    /// Moves a window between its island's strip and the ocean (free), or back.
+    ///
+    /// Detaching keeps the window where it sits on screen (its island-local render position
+    /// becomes its ocean position); attaching returns it to the focused island's strip.
+    ///
+    /// Returns whether anything moved.
+    pub fn toggle_window_free(&mut self, window: Option<&W::Id>) -> bool {
+        let Some(id) = window.cloned().or_else(|| self.focus().map(|win| win.id().clone()))
+        else {
+            return false;
+        };
+
+        // Attach: a free window goes back into the focused island's strip.
+        if self.ocean.free().has_window(&id) {
+            let tile = self
+                .ocean
+                .free_mut()
+                .remove_tile(&id)
+                .expect("window vanished between passes");
+
+            let Some(ws) = self.active_workspace_mut() else {
+                // No monitor to attach to: put it back and give up.
+                self.ocean.free_mut().add_tile(tile, Point::from((0., 0.)), true);
+                return false;
+            };
+
+            let window_ref = tile.window();
+            let width = ws.resolve_scrolling_width(window_ref, None);
+            ws.add_tile(
+                tile,
+                WorkspaceAddWindowTarget::Auto,
+                ActivateWindow::Yes,
+                width,
+                false,
+                false,
+                None,
+            );
+
+            return true;
+        }
+
+        // Detach: find the window in an island and free it in place.
+        let mut found = None;
+        if let MonitorSet::Normal { monitors, .. } = &self.monitor_set {
+            for mon in monitors {
+                for &island_id in mon.island_ids.iter() {
+                    let ws = self
+                        .ocean
+                        .workspace(island_id)
+                        .expect("island missing from ocean");
+                    if !ws.has_window(&id) {
+                        continue;
+                    }
+
+                    let tile_pos = ws
+                        .tiles_with_render_positions()
+                        .find_map(|(tile, pos, visible)| {
+                            (tile.window().id() == &id).then_some((pos, visible))
+                        });
+
+                    found = Some((island_id, tile_pos));
+                    break;
+                }
+
+                if found.is_some() {
+                    break;
+                }
+            }
+        }
+        let Some((island_id, tile_pos)) = found else {
+            return false;
+        };
+
+        // Unset fullscreen/maximize first so the tile comes back to a normal size.
+        {
+            let ws = self
+                .ocean
+                .workspace_mut(island_id)
+                .expect("island missing from ocean");
+            ws.set_fullscreen(&id, false);
+            ws.set_maximized(&id, false);
+        }
+
+        let island_origin = match self.island_ocean_rect(island_id) {
+            Some(rect) => rect.loc,
+            None => return false,
+        };
+
+        // The tile's island-local render position becomes its ocean position, so the window
+        // does not move on screen when it is freed.
+        let tile_offset = tile_pos.map(|(pos, _)| pos).unwrap_or_default();
+
+        let removed = self
+            .ocean
+            .workspace_mut(island_id)
+            .expect("island missing from ocean")
+            .remove_tile(&id, Transaction::new());
+
+        let RemovedTile { mut tile, .. } = removed;
+        tile.stop_move_animations();
+        tile.interactive_move_offset = Point::from((0., 0.));
+
+        // Free windows take their sizing config from the active monitor.
+        if let Some(mon) = self.active_monitor_ref() {
+            tile.update_config(
+                mon.view_size(),
+                mon.scale().fractional_scale(),
+                mon.options.clone(),
+            );
+        }
+
+        let pos = island_origin + tile_offset;
+        self.ocean.free_mut().add_tile(tile, pos, true);
+        true
+    }
+
+    /// Ocean-absolute rectangle of an island, from the owning monitor's column and stack index.
+    ///
+    /// Used for snapping free windows against islands.
+    pub fn island_ocean_rect(&self, id: IslandId) -> Option<Rectangle<f64, Logical>> {
+        let MonitorSet::Normal { monitors, .. } = &self.monitor_set else {
+            return None;
+        };
+
+        for mon in monitors {
+            let Some(idx) = mon.island_ids.iter().position(|&id2| id2 == id) else {
+                continue;
+            };
+
+            let origin = Point::from((mon.column_x, idx as f64 * mon.island_step()));
+            return Some(Rectangle::new(origin, mon.island_size()));
+        }
+
+        None
+    }
+
+    /// The island containing an ocean point, with the island's origin.
+    fn island_containing(
+        &self,
+        ocean_pos: Point<f64, Logical>,
+    ) -> Option<(IslandId, Point<f64, Logical>)> {
+        for island in self.ocean.iter() {
+            let Some(rect) = self.island_ocean_rect(island.id()) else {
+                continue;
+            };
+
+            if rect.contains(ocean_pos) {
+                return Some((island.id(), rect.loc));
+            }
+        }
+
+        None
+    }
+
+    /// Attaches a dropped free window to the island it was dropped on, if any.
+    ///
+    /// The window's center decides: over an island it joins that island's strip, at the
+    /// column under the drop point; away from every island it stays free (the ocean is a
+    /// valid place to be).
+    fn attach_dropped_free_window(&mut self, window: &W::Id) -> bool {
+        let Some(rect) = self.ocean.free().render_rectangle(window) else {
+            return false;
+        };
+
+        let center = Point::from((
+            rect.loc.x + rect.size.w / 2.,
+            rect.loc.y + rect.size.h / 2.,
+        ));
+
+        let Some((island_id, origin)) = self.island_containing(center) else {
+            return false;
+        };
+
+        let tile = self
+            .ocean
+            .free_mut()
+            .remove_tile(window)
+            .expect("window vanished between passes");
+
+        let ws = self
+            .ocean
+            .workspace_mut(island_id)
+            .expect("island missing from ocean");
+
+        let target = match ws.scrolling_insert_position(center - origin) {
+            InsertPosition::NewColumn(idx) => WorkspaceAddWindowTarget::NewColumnAt(idx),
+            _ => WorkspaceAddWindowTarget::Auto,
+        };
+
+        let width = ws.resolve_scrolling_width(tile.window(), None);
+        ws.add_tile(tile, target, ActivateWindow::Yes, width, false, false, None);
+
+        true
     }
 
     /// Pans the camera of the monitor showing `output` by `delta`.
@@ -2146,6 +2516,10 @@ impl<W: LayoutElement> Layout<W> {
     }
 
     pub fn move_left(&mut self) {
+        if self.move_free_window(Point::from((-1., 0.))) {
+            return;
+        }
+
         let Some(workspace) = self.active_workspace_mut() else {
             return;
         };
@@ -2153,10 +2527,33 @@ impl<W: LayoutElement> Layout<W> {
     }
 
     pub fn move_right(&mut self) {
+        if self.move_free_window(Point::from((1., 0.))) {
+            return;
+        }
+
         let Some(workspace) = self.active_workspace_mut() else {
             return;
         };
         workspace.move_right();
+    }
+
+    /// Moves the focused free window by a tenth of the view in the given direction.
+    ///
+    /// Free windows are in no column, so the move-window actions mean "move the window" for
+    /// them (keyboard parity with dragging). Returns whether a free window was moved.
+    fn move_free_window(&mut self, dir: Point<f64, Logical>) -> bool {
+        let Some(id) = self.ocean.free().active_window_id().cloned() else {
+            return false;
+        };
+
+        let Some(mon) = self.active_monitor_ref() else {
+            return false;
+        };
+        let view = mon.view_size();
+        let delta = Point::from((dir.x * view.w * 0.1, dir.y * view.h * 0.1));
+
+        self.ocean.free_mut().move_by(&id, delta, true);
+        true
     }
 
     pub fn move_column_to_first(&mut self) {
@@ -2203,6 +2600,10 @@ impl<W: LayoutElement> Layout<W> {
     }
 
     pub fn move_down(&mut self) {
+        if self.move_free_window(Point::from((0., 1.))) {
+            return;
+        }
+
         let Some(workspace) = self.active_workspace_mut() else {
             return;
         };
@@ -2210,6 +2611,10 @@ impl<W: LayoutElement> Layout<W> {
     }
 
     pub fn move_up(&mut self) {
+        if self.move_free_window(Point::from((0., -1.))) {
+            return;
+        }
+
         let Some(workspace) = self.active_workspace_mut() else {
             return;
         };
@@ -2658,7 +3063,19 @@ impl<W: LayoutElement> Layout<W> {
         };
 
         let mon = &monitors[*active_monitor_idx];
+
+        // A focused free window takes keyboard focus over the monitor's island: free windows
+        // have no output of their own, so they report the active monitor's.
+        if let Some(win) = self.ocean.free().active_window() {
+            return Some((win, &mon.output));
+        }
+
         mon.active_window(&self.ocean).map(|win| (win, &mon.output))
+    }
+
+    /// Whether the focused window is a free window (no island window draws a focus ring then).
+    pub fn focus_is_free_window(&self) -> bool {
+        self.ocean.free().active_window_id().is_some()
     }
 
     pub fn interactive_moved_window_under(
@@ -3096,6 +3513,8 @@ impl<W: LayoutElement> Layout<W> {
                 }
             }
         }
+
+        self.ocean.free_mut().advance_animations();
     }
 
     pub fn are_animations_ongoing(&self, output: Option<&Output>) -> bool {
@@ -3133,6 +3552,12 @@ impl<W: LayoutElement> Layout<W> {
             }
 
             if mon.are_animations_ongoing(&self.ocean) {
+                return true;
+            }
+
+            // Free windows are ocean-level, so a free window animating anywhere keeps frames
+            // coming: its camera might be any output (and it can be dragged into view mid-move).
+            if self.ocean.free().are_animations_ongoing() {
                 return true;
             }
         }
@@ -3188,6 +3613,31 @@ impl<W: LayoutElement> Layout<W> {
                 mon.update_render_elements(&mut self.ocean, is_active);
             }
         }
+
+        // Free windows are ocean-level: they take their view config from the active monitor,
+        // and are visible through every camera whose view they intersect.
+        let free_config = self
+            .active_monitor_ref()
+            .map(|mon| (mon.view_size(), mon.scale().fractional_scale(), mon.options.clone()));
+
+        let is_active = self.is_active
+            && !matches!(self.interactive_move, Some(InteractiveMoveState::Moving(_)));
+
+        let free = self.ocean.free_mut();
+        if let Some((view_size, scale, options)) = free_config {
+            free.update_config(view_size, scale, options);
+        }
+
+        let MonitorSet::Normal { monitors, .. } = &self.monitor_set else {
+            return;
+        };
+        for mon in monitors {
+            if output.is_some_and(|output| mon.output != *output) {
+                continue;
+            }
+
+            free.update_render_elements(is_active, mon.ocean_view_rect());
+        }
     }
 
     pub fn update_shaders(&mut self) {
@@ -3209,6 +3659,8 @@ impl<W: LayoutElement> Layout<W> {
                 }
             }
         }
+
+        self.ocean.free_mut().update_shaders();
     }
 
     fn update_insert_hint(&mut self, output: Option<&Output>) {
@@ -3633,6 +4085,36 @@ impl<W: LayoutElement> Layout<W> {
             }
         }
 
+        // Free windows are the ocean's floating windows: move them in ocean coordinates.
+        // Fixed amounts are ocean logical pixels; proportions are relative to the view, like
+        // niri's floating positions are relative to the working area.
+        if let Some(id) = self.free_move_target(id) {
+            let Some(mon) = self.active_monitor_ref() else {
+                return;
+            };
+            let view = mon.view_size();
+            let view_origin = mon.camera_home_ocean() + mon.camera.pan;
+
+            let Some(current) = self.ocean.free().position(&id) else {
+                return;
+            };
+
+            let resolve = |change: PositionChange, len: f64, origin: f64, current: f64| match change {
+                PositionChange::SetFixed(v) => v,
+                PositionChange::SetProportion(fraction) => origin + fraction * len,
+                PositionChange::AdjustFixed(v) => current + v,
+                PositionChange::AdjustProportion(fraction) => current + fraction * len,
+            };
+
+            let pos = Point::from((
+                resolve(x, view.w, view_origin.x, current.x),
+                resolve(y, view.h, view_origin.y, current.y),
+            ));
+
+            self.ocean.free_mut().move_to(&id, pos, animate);
+            return;
+        }
+
         let workspace = if let Some(id) = id {
             Some(self.workspaces_mut().find(|ws| ws.has_window(id)).unwrap())
         } else {
@@ -3643,6 +4125,14 @@ impl<W: LayoutElement> Layout<W> {
             return;
         };
         workspace.move_floating_window(id, x, y, animate);
+    }
+
+    /// Resolves the free window that a move applies to, if any.
+    fn free_move_target(&self, id: Option<&W::Id>) -> Option<W::Id> {
+        match id {
+            Some(id) => self.ocean.free().has_window(id).then(|| id.clone()),
+            None => self.ocean.free().active_window_id().cloned(),
+        }
     }
 
     pub fn focus_output(&mut self, output: &Output) {
@@ -4216,6 +4706,26 @@ impl<W: LayoutElement> Layout<W> {
             return false;
         }
 
+        // Free windows are dragged in ocean coordinates instead of being inserted anywhere.
+        if self.ocean.free().has_window(&window_id) {
+            let Some(mon) = self.monitor_for_output(output) else {
+                return false;
+            };
+
+            let pointer_ocean = mon.output_to_ocean(start_pos_within_output);
+            let Some(pos) = self.ocean.free().position(&window_id) else {
+                return false;
+            };
+
+            self.free_drag = Some(FreeWindowDrag {
+                window: window_id,
+                output: output.clone(),
+                grab_offset: pointer_ocean - pos,
+                _phantom: std::marker::PhantomData,
+            });
+            return true;
+        }
+
         let Some((mon, (ws, ws_geo))) = self.monitors().find_map(|mon| {
             mon.workspaces_with_render_geo(&self.ocean)
                 .find(|(ws, _)| ws.has_window(&window_id))
@@ -4274,6 +4784,30 @@ impl<W: LayoutElement> Layout<W> {
         output: Output,
         pointer_pos_within_output: Point<f64, Logical>,
     ) -> bool {
+        if let Some(drag) = &self.free_drag {
+            if &drag.window != window {
+                return false;
+            }
+            let grab_offset = drag.grab_offset;
+
+            if let Some(drag) = &mut self.free_drag {
+                drag.output = output.clone();
+            }
+
+            // Free drags use the absolute pointer position: the window stays pinned to the
+            // cursor, and snapping pulls it into alignment with nearby edges.
+            let pointer_ocean = match self.monitor_for_output(&output) {
+                Some(mon) => mon.output_to_ocean(pointer_pos_within_output),
+                None => return false,
+            };
+            let pos = pointer_ocean - grab_offset;
+
+            let snapped = self.snap_free_position(window, pos);
+            self.ocean.free_mut().move_to(window, snapped, false);
+
+            return true;
+        }
+
         let Some(state) = self.interactive_move.take() else {
             return false;
         };
@@ -4495,6 +5029,17 @@ impl<W: LayoutElement> Layout<W> {
     }
 
     pub fn interactive_move_end(&mut self, window: &W::Id) {
+        if let Some(drag) = &self.free_drag {
+            if &drag.window == window {
+                self.free_drag = None;
+
+                // Dropped over an island, the window joins that island's strip; anywhere
+                // else it stays free where it was dropped (snapping already aligned it).
+                self.attach_dropped_free_window(window);
+                return;
+            }
+        }
+
         let Some(move_) = &self.interactive_move else {
             return;
         };
@@ -5423,6 +5968,13 @@ impl<W: LayoutElement> Layout<W> {
                 }
             }
         }
+
+        // Free windows are refreshed like floating windows of the active monitor; they are
+        // focused when they hold the layout's focus.
+        let free_is_active = self.is_active
+            && !matches!(self.interactive_move, Some(InteractiveMoveState::Moving(_)));
+        let free_is_focused = self.ocean.free().active_window_id().is_some();
+        self.ocean.free_mut().refresh(free_is_active, free_is_focused);
     }
 
     pub fn workspaces(
@@ -5484,7 +6036,10 @@ impl<W: LayoutElement> Layout<W> {
             .workspaces()
             .flat_map(|(mon, _, ws)| ws.windows().map(move |win| (mon, win)));
 
-        moving_window.chain(rest)
+        // Free windows belong to no monitor and no island; they live on the ocean.
+        let free = self.ocean.free().tiles().map(|tile| (None, tile.window()));
+
+        moving_window.chain(rest).chain(free)
     }
 
     pub fn has_window(&self, window: &W::Id) -> bool {

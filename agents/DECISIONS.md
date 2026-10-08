@@ -70,3 +70,23 @@
   rendering mixes output scales as-is; scale-aware rendering is a later refinement. Columns follow monitor
   order, not the physical arrangement in the global space.
 - Reversible: yes
+
+## [2026-10-08] P3: free windows are an ocean-level space; snap, don't block
+- Decision: free windows live in `Ocean.free: FreeSpace<W>` (new module `layout/free.rs`), a container of
+  `Tile<W>` at **ocean-absolute** positions. It is a peer of an island, not a per-workspace floating layer
+  (niri's `FloatingSpace` stays as-is for floating windows inside an island). No clamping: the ocean is infinite.
+- Detach/attach: `toggle-window-free` moves the focused window between its island's strip and the ocean,
+  keeping its on-screen position (island-local render position becomes the ocean position). Dragging a free
+  window and releasing it over an island attaches it (column under the drop point); releasing elsewhere leaves
+  it free. Dragging itself is a separate `free_drag` state in `Layout` rather than niri's interactive-move
+  machinery: a free window has nowhere to be inserted, so it is moved in place instead of being removed.
+- Rendering: every camera renders free windows whose rect it sees (`Monitor::render_free_windows`, output-local
+  transform + cull), exactly like foreign islands. Focus: free windows have their own active window; a focused
+  free window takes keyboard focus and island windows then draw no focus ring.
+- Snap: while dragging, the window's edges snap to island edges and to other free windows' edges within
+  `SNAP_DISTANCE` (16px). Snapping only nudges — overlap is never blocked. Keyboard moves
+  (`move-floating-window`, `move-window-*`) move a free window by a tenth of the view, without snapping.
+- Known limits (deferred): free windows cannot be resized yet (edge drags move them), no close animation for
+  free windows, no window-rule driven free placement, hit-testing/drag only through the active monitor's camera
+  (P5 owns cross-camera input), columns follow monitor order rather than the global-space arrangement.
+- Reversible: yes

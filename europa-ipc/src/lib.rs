@@ -372,6 +372,14 @@ pub enum Action {
     PanCameraDown {},
     /// Recenter the camera on the focused island.
     ResetCamera {},
+    /// Move the focused window between its island's strip and the ocean (free).
+    ToggleWindowFree {
+        /// Id of the window to move.
+        ///
+        /// If `None`, uses the focused window.
+        #[cfg_attr(feature = "clap", arg(long, action = clap::ArgAction::Set))]
+        id: Option<u64>,
+    },
     /// Focus the window below.
     FocusWindowDown {},
     /// Focus the window above.
