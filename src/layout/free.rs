@@ -765,7 +765,8 @@ impl<W: LayoutElement> FreeSpace<W> {
         let max_size = win.max_size();
         let win_width = ensure_min_max_size(win_width, min_size.w, max_size.w);
 
-        let win_height = win.expected_size().unwrap_or_default().h;
+        // Keep the other axis at the window's current size.
+        let win_height = win.expected_size().unwrap_or_else(|| win.size()).h;
         let win_height = ensure_min_max_size(win_height, min_size.h, max_size.h);
 
         win.request_size_once(Size::from((win_width, win_height)), animate);
@@ -803,7 +804,7 @@ impl<W: LayoutElement> FreeSpace<W> {
         let max_size = win.max_size();
         let win_height = ensure_min_max_size(win_height, min_size.h, max_size.h);
 
-        let win_width = win.expected_size().unwrap_or_default().w;
+        let win_width = win.expected_size().unwrap_or_else(|| win.size()).w;
         let win_width = ensure_min_max_size(win_width, min_size.w, max_size.w);
 
         win.request_size_once(Size::from((win_width, win_height)), animate);

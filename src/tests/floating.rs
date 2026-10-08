@@ -47,8 +47,11 @@ fn unfocus_preserves_current_size() {
 
     let _ = f.client(id).window(&surface).recent_configures();
 
-    // Focus a different output which should drop the Activated state.
-    f.europa_focus_output(2);
+    // Move the camera off the free window's island, which should drop the Activated state.
+    // (Focusing another output would not: with shared islands both cameras see the same space.)
+    f.europa().layout.switch_workspace_down();
+    // The switch animates; finish it so the camera is at rest on the other island.
+    f.europa_complete_animations();
 
     f.double_roundtrip(id);
 

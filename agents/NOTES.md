@@ -86,3 +86,20 @@ Remaining diffs observed for this group (start here next pass):
 - `floating_doesnt_store_fullscreen_size` / `floating_doesnt_store_maximized_size`: assert that going
   fullscreen does not overwrite the remembered floating size - check whether our
   `fullscreen_restore` bookkeeping matches that intent or the tests need updating.
+
+### P9 fourth pass (2026-10-08, latest)
+- Free windows' activation now follows the camera that shows them: `Layout::refresh` passes
+  `is_focused` = "the active monitor's ocean view intersects the window" and uses it as the
+  activation flag too, since `deactivate-unfocused-windows` has nothing to refine for windows that
+  belong to no monitor. `unfocus_preserves_current_size` was updated to move the camera off the
+  island (switching islands, with animations completed) instead of focusing another output - with
+  shared islands, another output sees the same space.
+- `FreeSpace::set_window_width/height` keep the other axis at the window's *current* size
+  (`expected_size().unwrap_or_else(|| size())`) instead of defaulting to 0.
+- **Bounds convention decision**: for a fullscreen free window the *size* is the view (1920x1080,
+  matching niri) but the *bounds* we send are also the view, whereas niri's snapshots expect
+  1888x1048 = view - 2*16. That 1888 is an artifact of niri fullscreening *floating* windows by
+  first converting them to the scrolling layout (whose bounds subtract the gaps); bounds < size is
+  also inconsistent. So our convention (bounds = view - border, i.e. >= size) is the sane one and
+  those snapshots should be updated rather than the code changed. Same reasoning applies to the
+  `*_same_size_same_bounds_*` / `*_windowed_fullscreen_*` variants.

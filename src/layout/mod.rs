@@ -6627,8 +6627,26 @@ impl<W: LayoutElement> Layout<W> {
         // focused when they hold the layout's focus.
         let free_is_active = self.is_active
             && !matches!(self.interactive_move, Some(InteractiveMoveState::Moving(_)));
-        let free_is_focused = self.ocean.free().active_window_id().is_some();
-        self.ocean.free_mut().refresh(free_is_active, free_is_focused);
+
+        // A free window is 'focused' when the active monitor's camera actually shows it: free
+        // windows belong to no monitor, so their focus follows the camera looking at them.
+        let free_view = self
+            .active_monitor_ref()
+            .map(|mon| mon.ocean_view_rect(&self.ocean));
+        let free_is_focused = free_view.is_some_and(|view| {
+            self.ocean
+                .free()
+                .tiles_with_positions()
+                .any(|(tile, pos)| {
+                    Rectangle::new(pos, tile.tile_size()).intersection(view).is_some()
+                })
+        });
+
+        // Free windows are active exactly while the focused camera shows them: they belong to no
+        // monitor, so 'deactivate-unfocused-windows' has nothing to refine here.
+        self.ocean
+            .free_mut()
+            .refresh(free_is_active && free_is_focused, free_is_focused);
     }
 
     pub fn workspaces(
