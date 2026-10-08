@@ -420,6 +420,13 @@ binds {
     Mod+Ctrl+K     { move-window-up; }
     Mod+Ctrl+L     { move-column-right; }
 
+    // Europa: pan the camera (your view) around the ocean.
+    Mod+Alt+H { pan-camera-left; }
+    Mod+Alt+J { pan-camera-down; }
+    Mod+Alt+K { pan-camera-up; }
+    Mod+Alt+L { pan-camera-right; }
+    Mod+Alt+R { reset-camera; }
+
     // Alternative commands that move across workspaces when reaching
     // the first or last window in a column.
     // Mod+J     { focus-window-or-workspace-down; }
@@ -491,6 +498,13 @@ binds {
     Mod+WheelScrollLeft       { focus-column-left; }
     Mod+Ctrl+WheelScrollRight { move-column-right; }
     Mod+Ctrl+WheelScrollLeft  { move-column-left; }
+
+    // Europa: pan the camera (your view) around the ocean.
+    // These binds move the viewport without moving any window.
+    Mod+Alt+WheelScrollLeft  { pan-camera-left; }
+    Mod+Alt+WheelScrollRight { pan-camera-right; }
+    Mod+Alt+WheelScrollUp    { pan-camera-up; }
+    Mod+Alt+WheelScrollDown  { pan-camera-down; }
 
     // Usually scrolling up and down with Shift in applications results in
     // horizontal scrolling; these binds replicate that.

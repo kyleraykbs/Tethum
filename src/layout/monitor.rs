@@ -493,6 +493,10 @@ impl<W: LayoutElement> Monitor<W> {
 
         if self.active_workspace_idx != idx {
             self.previous_workspace_id = Some(self.island_ids[self.active_workspace_idx]);
+
+            // Switching islands brings the camera back home, like niri's per-workspace
+            // view offset. (Free camera movement across islands is P2b+.)
+            self.camera.pan = Point::from((0., 0.));
         }
 
         let prev_active_idx = self.active_workspace_idx;
@@ -1622,10 +1626,14 @@ impl<W: LayoutElement> Monitor<W> {
         let first_ws_y = -self.workspace_render_idx() * ws_height_with_gap;
         let first_ws_y = round_logical_in_physical(scale, first_ws_y);
 
+        // The camera pans the view over the ocean: subtract its offset from every
+        // island's home position. (Zoom lands here in P6; zoom == 1 for now.)
+        let pan = self.camera.pan;
+
         // Return position for one-past-last workspace too.
         (0..=self.island_ids.len()).map(move |idx| {
             let y = first_ws_y + idx as f64 * ws_height_with_gap;
-            let loc = Point::from((0., y)) + static_offset;
+            let loc = Point::from((0., y)) + static_offset - pan;
 
             // Even though all components that go into loc are rounded to physical pixels, the
             // floating point addition may lose precision. This can result for example in the

@@ -176,6 +176,16 @@ pub enum Action {
     FocusWindowOrMonitorDown,
     FocusColumnOrMonitorLeft,
     FocusColumnOrMonitorRight,
+    /// Pan the camera (view) to the left over the ocean.
+    PanCameraLeft,
+    /// Pan the camera (view) to the right over the ocean.
+    PanCameraRight,
+    /// Pan the camera (view) up over the ocean.
+    PanCameraUp,
+    /// Pan the camera (view) down over the ocean.
+    PanCameraDown,
+    /// Recenter the camera on the focused island.
+    ResetCamera,
     FocusWindowDown,
     FocusWindowUp,
     FocusWindowDownOrColumnLeft,
@@ -460,6 +470,11 @@ impl From<europa_ipc::Action> for Action {
             europa_ipc::Action::FocusWindowOrMonitorDown {} => Self::FocusWindowOrMonitorDown,
             europa_ipc::Action::FocusColumnOrMonitorLeft {} => Self::FocusColumnOrMonitorLeft,
             europa_ipc::Action::FocusColumnOrMonitorRight {} => Self::FocusColumnOrMonitorRight,
+            europa_ipc::Action::PanCameraLeft {} => Self::PanCameraLeft,
+            europa_ipc::Action::PanCameraRight {} => Self::PanCameraRight,
+            europa_ipc::Action::PanCameraUp {} => Self::PanCameraUp,
+            europa_ipc::Action::PanCameraDown {} => Self::PanCameraDown,
+            europa_ipc::Action::ResetCamera {} => Self::ResetCamera,
             europa_ipc::Action::FocusWindowDown {} => Self::FocusWindowDown,
             europa_ipc::Action::FocusWindowUp {} => Self::FocusWindowUp,
             europa_ipc::Action::FocusWindowDownOrColumnLeft {} => Self::FocusWindowDownOrColumnLeft,

@@ -432,6 +432,16 @@ impl<W: LayoutElement> MonitorSet<W> {
     pub fn monitor_for_output_mut(&mut self, output: &Output) -> Option<&mut Monitor<W>> {
         self.monitors_mut().find(|mon| &mon.output == output)
     }
+
+    pub fn monitor_for_output(&self, output: &Output) -> Option<&Monitor<W>> {
+        let monitors = if let MonitorSet::Normal { monitors, .. } = self {
+            &monitors[..]
+        } else {
+            &[][..]
+        };
+
+        monitors.iter().find(|mon| &mon.output == output)
+    }
 }
 
 #[derive(Debug, Default, Clone, PartialEq)]
@@ -1999,6 +2009,26 @@ impl<W: LayoutElement> Layout<W> {
     /// The global island storage.
     pub fn ocean(&self) -> &Ocean<W> {
         &self.ocean
+    }
+
+    /// Pans the camera of the monitor showing `output` by `delta`.
+    ///
+    /// Returns `false` if there's no such monitor.
+    pub fn pan_camera(&mut self, output: &Output, delta: Point<f64, Logical>) -> bool {
+        let Some(mon) = self.monitor_set.monitor_for_output_mut(output) else {
+            return false;
+        };
+        mon.camera.pan_by(delta);
+        true
+    }
+
+    /// Resets the camera of the monitor showing `output` back home.
+    pub fn reset_camera(&mut self, output: &Output) -> bool {
+        let Some(mon) = self.monitor_set.monitor_for_output_mut(output) else {
+            return false;
+        };
+        mon.camera = Default::default();
+        true
     }
 
     /// Monitor for an output together with the ocean, for callers that need
@@ -5234,7 +5264,14 @@ impl<W: LayoutElement> Layout<W> {
 
         let scale = Scale::from(move_.output.current_scale().fractional_scale());
         let zoom = self.overview_zoom();
-        let pos_in_backdrop = move_.tile_render_location(zoom);
+        // The dragged tile is tracked in view coordinates; subtract the camera
+        // pan so it stays aligned with the panned layout.
+        let pan = self
+            .monitor_set
+            .monitor_for_output(output)
+            .map(|mon| mon.camera.pan)
+            .unwrap_or_default();
+        let pos_in_backdrop = move_.tile_render_location(zoom) - pan;
         let xray_pos = XrayPos::new(pos_in_backdrop, zoom);
 
         move_

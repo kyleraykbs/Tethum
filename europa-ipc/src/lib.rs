@@ -362,6 +362,16 @@ pub enum Action {
     FocusColumnOrMonitorLeft {},
     /// Focus the column or the monitor to the right.
     FocusColumnOrMonitorRight {},
+    /// Pan the camera (view) to the left over the ocean.
+    PanCameraLeft {},
+    /// Pan the camera (view) to the right over the ocean.
+    PanCameraRight {},
+    /// Pan the camera (view) up over the ocean.
+    PanCameraUp {},
+    /// Pan the camera (view) down over the ocean.
+    PanCameraDown {},
+    /// Recenter the camera on the focused island.
+    ResetCamera {},
     /// Focus the window below.
     FocusWindowDown {},
     /// Focus the window above.

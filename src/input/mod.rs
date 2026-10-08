@@ -131,6 +131,9 @@ impl<D: SeatHandler + TabletSeatHandler> AnyStartData<D> {
     }
 }
 
+/// Fraction of the view size moved per `pan-camera-*` action invocation.
+const PAN_CAMERA_STEP: f64 = 0.1;
+
 impl State {
     pub fn process_input_event<I: InputBackend + 'static>(&mut self, event: InputEvent<I>)
     where
@@ -693,6 +696,32 @@ impl State {
         }
     }
 
+    /// Pans the active output's camera by a fraction of its view size.
+    ///
+    /// `dx`/`dy` are in view-fraction units, e.g. `(-1., 0.)` pans one step left.
+    fn pan_camera(&mut self, dx: f64, dy: f64) {
+        let Some(output) = self.europa.layout.active_output().cloned() else {
+            return;
+        };
+        let Some(view_size) = self
+            .europa
+            .layout
+            .monitor_for_output(&output)
+            .map(|mon| mon.view_size())
+        else {
+            return;
+        };
+
+        let delta = Point::from((
+            dx * view_size.w * PAN_CAMERA_STEP,
+            dy * view_size.h * PAN_CAMERA_STEP,
+        ));
+
+        if self.europa.layout.pan_camera(&output, delta) {
+            self.europa.queue_redraw(&output);
+        }
+    }
+
     pub fn do_action(&mut self, action: Action, allow_when_locked: bool) {
         if self.europa.is_locked() && !(allow_when_locked || allowed_when_locked(&action)) {
             return;
@@ -1193,6 +1222,17 @@ impl State {
 
                 // FIXME: granular
                 self.europa.queue_redraw_all();
+            }
+            Action::PanCameraLeft => self.pan_camera(-1., 0.),
+            Action::PanCameraRight => self.pan_camera(1., 0.),
+            Action::PanCameraUp => self.pan_camera(0., -1.),
+            Action::PanCameraDown => self.pan_camera(0., 1.),
+            Action::ResetCamera => {
+                if let Some(output) = self.europa.layout.active_output().cloned() {
+                    if self.europa.layout.reset_camera(&output) {
+                        self.europa.queue_redraw(&output);
+                    }
+                }
             }
             Action::FocusColumnOrMonitorLeft => {
                 if let Some(output) = self.europa.output_left() {

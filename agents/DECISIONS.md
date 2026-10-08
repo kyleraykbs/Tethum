@@ -49,3 +49,9 @@
 - Decision: `monitors_mut`/`monitor_for_output_mut`/`active_monitor_mut` live on MonitorSet so callers borrow `monitor_set` and `ocean` disjointly. `workspaces_with_render_geo_mut` was replaced by `workspace_geos_with_ids` + per-call `ocean.workspace_mut(id)` (borrowck forbids returning refs derived from a captured &mut).
 - Why: borrow-checker constraints of split-field ownership; keeps call sites explicit.
 - Reversible: yes
+
+## [2026-10-08] P2: camera pan is a viewport offset over niri's stack geometry
+- Decision: `Camera { pan, zoom }` where pan is the offset from the home view (active island's stack slot). Applied in `Monitor::workspaces_render_geo()` (the one geometry function), so render, hit-testing, insert hints, xray and interactive-move all inherit it. Actions: `pan-camera-{left,right,up,down}` (10% of view per invocation), `reset-camera`.
+- Why: niri's stack geometry already means "island position - view position", so the pan composes with existing scroll/switch machinery instead of replacing it; not re-plumbing scrolling.rs's view_offset/animations (that unification is a separate, larger change).
+- Side decision: panning resets when the active island changes (niri-like per-workspace view semantics); the dragged tile's render position is pan-corrected.
+- Reversible: yes

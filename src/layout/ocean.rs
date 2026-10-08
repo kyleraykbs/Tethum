@@ -42,37 +42,47 @@ impl<W: LayoutElement> Island<W> {
 
 /// A camera viewing the ocean through an output.
 ///
-/// `origin` is the ocean-absolute point shown at the output's top-left
-/// corner; `zoom` is output pixels per ocean logical unit. P1 keeps every
-/// camera at `(0, 0)` / `1.0`, which makes the transform the identity.
+/// This is the *viewport* over the ocean. `pan` is the offset of the view
+/// from its home position (the active island's stack slot), in logical ocean
+/// units; `zoom` is output pixels per ocean logical unit.
+///
+/// At `pan == 0, zoom == 1` the view is identical to niri's un-panned view —
+/// i.e. the camera transform is the identity.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Camera {
-    pub origin: Point<f64, Logical>,
+    /// Offset of the view from the home (active island) position.
+    pub pan: Point<f64, Logical>,
+    /// Zoom level: output pixels per ocean logical unit.
     pub zoom: f64,
 }
 
 impl Default for Camera {
     fn default() -> Self {
         Self {
-            origin: Point::from((0.0, 0.0)),
+            pan: Point::from((0.0, 0.0)),
             zoom: 1.0,
         }
     }
 }
 
 impl Camera {
-    /// Ocean-absolute position -> output-local position.
-    pub fn ocean_to_output(&self, pos: Point<f64, Logical>) -> Point<f64, Logical> {
-        let rel = pos - self.origin;
+    /// Maps a home-relative (view) position to an output-local position.
+    pub fn view_to_output(&self, pos: Point<f64, Logical>) -> Point<f64, Logical> {
+        let rel = pos - self.pan;
         Point::from((rel.x * self.zoom, rel.y * self.zoom))
     }
 
-    /// Output-local position -> ocean-absolute position.
-    pub fn output_to_ocean(&self, pos: Point<f64, Logical>) -> Point<f64, Logical> {
+    /// Maps an output-local position back to a home-relative (view) position.
+    pub fn output_to_view(&self, pos: Point<f64, Logical>) -> Point<f64, Logical> {
         Point::from((
-            pos.x / self.zoom + self.origin.x,
-            pos.y / self.zoom + self.origin.y,
+            pos.x / self.zoom + self.pan.x,
+            pos.y / self.zoom + self.pan.y,
         ))
+    }
+
+    /// Pans the view by the given delta.
+    pub fn pan_by(&mut self, delta: Point<f64, Logical>) {
+        self.pan += delta;
     }
 }
 

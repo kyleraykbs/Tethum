@@ -4018,3 +4018,52 @@ proptest! {
         check_ops_with_options(options, ops);
     }
 }
+
+/// P2: the camera pans the view over the ocean without moving islands.
+#[test]
+fn camera_pan_shifts_render_geometry() {
+    let ops = [
+        Op::AddOutput(1),
+        Op::AddWindow {
+            params: TestWindowParams::new(1),
+        },
+    ];
+
+    let mut layout = check_ops(ops);
+    let output = layout.outputs().next().unwrap().clone();
+
+    let before: Vec<Rectangle<f64, Logical>> = layout
+        .monitor_for_output(&output)
+        .unwrap()
+        .workspaces_render_geo()
+        .collect();
+
+    let pan = Point::from((100., 50.));
+    assert!(layout.pan_camera(&output, pan), "pan must reach the monitor");
+
+    let after: Vec<Rectangle<f64, Logical>> = layout
+        .monitor_for_output(&output)
+        .unwrap()
+        .workspaces_render_geo()
+        .collect();
+
+    assert_eq!(before.len(), after.len());
+    for (before, after) in before.iter().zip(after.iter()) {
+        // Geometry moves by the negative pan; physical pixel rounding adds at most 1px.
+        let delta = before.loc - after.loc;
+        assert!(
+            (delta.x - pan.x).abs() <= 1.001 && (delta.y - pan.y).abs() <= 1.001,
+            "expected view to shift by {pan:?}, got {delta:?} (before {before:?}, after {after:?})",
+        );
+        assert_eq!(before.size, after.size, "pan must not resize islands");
+    }
+
+    // Resetting the camera restores the exact original geometry.
+    assert!(layout.reset_camera(&output));
+    let after_reset: Vec<Rectangle<f64, Logical>> = layout
+        .monitor_for_output(&output)
+        .unwrap()
+        .workspaces_render_geo()
+        .collect();
+    assert_eq!(before, after_reset);
+}
