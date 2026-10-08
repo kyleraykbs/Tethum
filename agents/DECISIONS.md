@@ -90,3 +90,22 @@
   free windows, no window-rule driven free placement, hit-testing/drag only through the active monitor's camera
   (P5 owns cross-camera input), columns follow monitor order rather than the global-space arrangement.
 - Reversible: yes
+
+## [2026-10-08] P5: focus is spatial over the ocean; anything drawn is clickable
+- Decision: directional focus is computed from ocean geometry, not from the island strip. Candidates are
+  every window of every island plus every free window (`Layout::window_ocean_rects`); a candidate must lie
+  beyond the focused window's edge in that direction, and the winner minimises `gap_along + 2 * gap_across`
+  (`pick_spatial`). One rule covers columns, islands, free windows and monitors, since all of them are just
+  rectangles on the ocean.
+- Routed actions: focus-column-{left,right}, focus-window-{up,down} and their "or" variants go through
+  `focus_spatial`; "or first/last" wraps to the global extreme (`focus_extreme`); the "or monitor/output"
+  variants keep niri's output switch as the fallback when the ocean has nothing in that direction.
+- Camera follows focus: after activating, if the window is outside the active camera's view and no island
+  switch is animating, the camera pans by the minimal amount to bring it inside (32px margin). Free windows
+  are revealed even mid-switch (they have no switch animation of their own).
+- Cross-camera input: `Layout::window_under` hits in paint order — free windows, then other monitors' islands
+  drawn by this camera (`foreign_window_under`, offsets converted back to output coordinates), then this
+  monitor's own islands. Anything a camera draws is clickable; it focuses the window on its own monitor.
+- Known limits (deferred): resize edges are still own-island only (free windows cannot be resized yet),
+  no spatial focus *between outputs* by direction (the "or monitor" actions still use niri's output order).
+- Reversible: yes

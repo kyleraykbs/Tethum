@@ -7,20 +7,19 @@ focused island; spatial-nearest focus; nearest-neighbor sampling for zoom.
 ### P1 — Ocean container + cameras. DONE (6d6e1c1)
 ### P2 — Pan. DONE (575edc8)
 ### P2b — Island columns + cross-camera visibility. DONE (4ed884d)
-### P3 — Free windows + spawn + snap. DONE
-- [x] `Ocean.free` (FreeSpace): ocean-absolute windows, a peer of islands
-- [x] Detach/attach: `toggle-window-free` keeps the window in place; drop over an island attaches it
-- [x] Drag in ocean coordinates with edge snapping (16px); overlap never blocked
-- [x] Rendering through every camera that sees them; focus, close, IPC, refresh paths wired
-- [x] Spawn default unchanged: new windows go into the focused island
-- [ ] Deferred: resizing free windows, free-window close animation, rule-driven free placement
+### P3 — Free windows + spawn + snap. DONE (0a6cae4)
+### P5 — Spatial focus + cross-camera input. DONE
+- [x] Directional focus from ocean geometry over islands, free windows and monitors alike
+- [x] "or first/last" wraps to the global extreme; "or monitor" keeps the output switch as fallback
+- [x] Camera follows focus: minimal pan to reveal a window outside the view
+- [x] Hit-testing in paint order (free, foreign islands, own islands); foreign windows clickable
+- [ ] Deferred: spatial focus between outputs by direction, resize edges for free/foreign windows
 
 ### P4 — Drag attach/detach, refined. NEXT
 - [ ] Detach by dragging a window out of an island's strip (currently only toggle-window-free)
 - [ ] Drop-attach: insert at the column under the pointer (currently nearest column of the drop point)
 - [ ] Resize free windows (edge drags) + snap guides while dragging
 
-### P5 — Spatial focus (nearest island/window; owns cross-camera input)
 ### P6 — Zoom (GL_NEAREST sampling; clients never see zoom)
 
 ## 2. Flake/nix

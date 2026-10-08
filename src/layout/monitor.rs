@@ -1910,21 +1910,76 @@ impl<W: LayoutElement> Monitor<W> {
             .find_map(|(ws, geo)| geo.contains(pos_within_output).then_some(ws))
     }
 
+    /// Free window under a point, if any.
+    ///
+    /// Free windows sit on the ocean, so the point is converted to ocean coordinates. (Not
+    /// during the overview: hits cannot be represented at a zoom, like for islands.)
+    pub fn free_window_under<'a>(
+        &'a self,
+        ocean: &'a Ocean<W>,
+        pos_within_output: Point<f64, Logical>,
+    ) -> Option<(&'a W, HitType)> {
+        if self.overview_progress.is_some() {
+            return None;
+        }
+
+        let camera_offset = self.camera_home_ocean() + self.camera.pan;
+        let pos_in_ocean = pos_within_output + camera_offset;
+        ocean
+            .free()
+            .window_under(pos_in_ocean)
+            .map(|(win, hit)| (win, hit.offset_win_pos(camera_offset.upscale(-1.))))
+    }
+
+    /// Island windows of *other* monitors that this camera draws, under a point.
+    ///
+    /// Anything the camera renders is clickable; the hit offset is converted back to output
+    /// coordinates, like for this monitor's own islands.
+    pub fn foreign_window_under<'a, 'p>(
+        &self,
+        placements: &'p [IslandPlacement<'a, W>],
+        pos_within_output: Point<f64, Logical>,
+    ) -> Option<(&'a W, HitType)> {
+        if self.overview_progress.is_some() {
+            return None;
+        }
+
+        let zoom = self.overview_zoom();
+
+        for place in placements {
+            let geo = self.island_output_geo(place);
+            if !geo.contains(pos_within_output) {
+                continue;
+            }
+
+            let pos_within_workspace = (pos_within_output - geo.loc).downscale(zoom);
+            if let Some((win, hit)) = place.workspace.window_under(pos_within_workspace) {
+                return Some((win, hit.offset_win_pos(geo.loc)));
+            }
+        }
+
+        None
+    }
+
     pub fn window_under<'a>(
         &'a self,
         ocean: &'a Ocean<W>,
         pos_within_output: Point<f64, Logical>,
     ) -> Option<(&'a W, HitType)> {
-
-        // Free windows sit on the ocean: match them in ocean coordinates. (Not during the
-        // overview: hits cannot be represented at a zoom, like for islands.)
-        if self.overview_progress.is_none() {
-            let camera_offset = self.camera_home_ocean() + self.camera.pan;
-            let pos_in_ocean = pos_within_output + camera_offset;
-            if let Some((win, hit)) = ocean.free().window_under(pos_in_ocean) {
-                return Some((win, hit.offset_win_pos(camera_offset.upscale(-1.))));
-            }
+        // Free windows are drawn on top of islands, so they are hit first.
+        if let Some(hit) = self.free_window_under(ocean, pos_within_output) {
+            return Some(hit);
         }
+
+        self.own_window_under(ocean, pos_within_output)
+    }
+
+    /// Window of this monitor's own islands under a point.
+    pub fn own_window_under<'a>(
+        &'a self,
+        ocean: &'a Ocean<W>,
+        pos_within_output: Point<f64, Logical>,
+    ) -> Option<(&'a W, HitType)> {
         let (ws, geo) = self.workspace_under(ocean, pos_within_output)?;
 
         if self.overview_progress.is_some() {

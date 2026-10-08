@@ -4349,3 +4349,97 @@ fn dropped_free_window_attaches_only_over_an_island() {
     assert!(layout.ocean().free().is_empty(), "dropped over an island, attaches");
     assert!(layout.workspaces().any(|(_, _, ws)| ws.has_window(&id)));
 }
+
+/// P5: directional focus follows ocean geometry across islands and free windows.
+#[test]
+fn spatial_focus_crosses_islands_and_free_windows() {
+    use crate::layout::Direction;
+
+    let ops = [
+        Op::AddOutput(1),
+        Op::AddWindow {
+            params: TestWindowParams::new(1),
+        },
+        Op::AddNamedWorkspace {
+            ws_name: 2,
+            output_names: vec![1],
+            layout_config: None,
+        },
+        Op::AddWindowToNamedWorkspace {
+            params: TestWindowParams::new(2),
+            ws_name: 2,
+        },
+    ];
+
+    let mut layout = check_ops(ops);
+    let (_, first) = layout.windows().next().unwrap();
+    let first = first.id().clone();
+
+    // Island 2 sits below island 1 in the same column, so "down" crosses islands.
+    let (_, second) = layout.windows().nth(1).unwrap();
+    let second = second.id().clone();
+
+    assert_eq!(layout.focus().unwrap().id(), &second, "second window is focused");
+
+    assert!(layout.focus_spatial(Direction::Up), "focus up must move");
+    assert_eq!(layout.focus().unwrap().id(), &first, "up focuses the island above");
+
+    assert!(layout.focus_spatial(Direction::Down), "focus down must move");
+    assert_eq!(layout.focus().unwrap().id(), &second, "down focuses the island below");
+
+    // Free a window and put it to the right: focus right reaches the ocean. (Finish the
+    // island switch animations first, so the camera is at rest and can be moved.)
+    layout.clock.set_complete_instantly(true);
+    layout.advance_animations();
+    layout.clock.set_complete_instantly(false);
+    assert!(layout.toggle_window_free(None));
+    let free = layout.focus().unwrap().id().clone();
+    let pos = layout.ocean().free().position(&free).unwrap();
+    layout
+        .ocean
+        .free_mut()
+        .move_to(&free, pos + Point::from((5000., 0.)), false);
+
+    assert!(layout.focus_spatial(Direction::Left), "left must reach the island");
+    assert_ne!(layout.focus().unwrap().id(), &free);
+
+    assert!(layout.focus_spatial(Direction::Right), "right must reach the free window");
+    assert_eq!(layout.focus().unwrap().id(), &free);
+
+    // The camera was panned to reveal the off-screen free window.
+    let output1 = layout.outputs().next().unwrap().clone();
+    let mon = layout.monitor_for_output(&output1).unwrap();
+    assert!(mon.camera.pan.x > 0., "camera must pan towards the revealed window");
+}
+
+/// P5: a window drawn through another monitor's camera is clickable.
+#[test]
+fn foreign_island_window_is_hit_testable() {
+    let ops = [
+        Op::AddOutput(1),
+        Op::AddOutput(2),
+        Op::FocusOutput(2),
+        Op::AddWindow {
+            params: TestWindowParams::new(1),
+        },
+    ];
+
+    let mut layout = check_ops(ops);
+    let output1 = layout.outputs().find(|o| o.name() == "output1").unwrap().clone();
+    let (_, win) = layout.windows().next().unwrap();
+    let id = win.id().clone();
+
+    // The window lives on output 2's island, one column away from output 1's camera.
+    let column_width = 1352.;
+    assert!(
+        layout.window_under(&output1, Point::from((1200., 40.))).is_none(),
+        "output 1's own island is empty and output 2's is off-screen",
+    );
+
+    // Pan output 1's camera onto that column and the same point hits the window.
+    assert!(layout.pan_camera(&output1, Point::from((column_width, 0.))));
+    let (hit, _) = layout
+        .window_under(&output1, Point::from((40., 40.)))
+        .expect("foreign window must be hit-testable once visible");
+    assert_eq!(hit.id(), &id);
+}

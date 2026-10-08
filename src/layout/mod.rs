@@ -99,6 +99,106 @@ pub const RESIZE_ANIMATION_THRESHOLD: f64 = 10.;
 /// Distance within which a dragged free window snaps into alignment with a nearby edge.
 pub const SNAP_DISTANCE: f64 = 16.;
 
+/// Direction for spatial focus and extremes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Direction {
+    Left,
+    Right,
+    Up,
+    Down,
+}
+
+/// Picks the nearest window in `dir` from `current`, over ocean geometry.
+///
+/// A candidate must lie beyond `current`'s edge in that direction (touching counts); among
+/// those, the score prefers a small gap along the direction and, weighted twice as much,
+/// alignment on the perpendicular axis. `exclude` skips the currently focused window.
+fn pick_spatial<W: LayoutElement>(
+    candidates: &[(W::Id, Rectangle<f64, Logical>)],
+    current: Rectangle<f64, Logical>,
+    dir: Direction,
+    exclude: Option<&W::Id>,
+) -> Option<W::Id> {
+    let mut best: Option<(f64, &W::Id)> = None;
+
+    for (id, rect) in candidates {
+        if exclude == Some(id) {
+            continue;
+        }
+
+        // Gap along the direction (negative when overlapping the current rect) and along the
+        // perpendicular axis (zero when the rects overlap there).
+        let (along, perp) = match dir {
+            Direction::Left => (
+                current.loc.x - (rect.loc.x + rect.size.w),
+                axis_gap(
+                    rect.loc.y,
+                    rect.size.h,
+                    current.loc.y,
+                    current.size.h,
+                ),
+            ),
+            Direction::Right => (
+                rect.loc.x - (current.loc.x + current.size.w),
+                axis_gap(
+                    rect.loc.y,
+                    rect.size.h,
+                    current.loc.y,
+                    current.size.h,
+                ),
+            ),
+            Direction::Up => (
+                current.loc.y - (rect.loc.y + rect.size.h),
+                axis_gap(
+                    rect.loc.x,
+                    rect.size.w,
+                    current.loc.x,
+                    current.size.w,
+                ),
+            ),
+            Direction::Down => (
+                rect.loc.y - (current.loc.y + current.size.h),
+                axis_gap(
+                    rect.loc.x,
+                    rect.size.w,
+                    current.loc.x,
+                    current.size.w,
+                ),
+            ),
+        };
+
+        if along < 0. {
+            continue;
+        }
+
+        let score = along + 2. * perp;
+
+        if best.is_none_or(|(best_score, _)| score < best_score) {
+            best = Some((score, id));
+        }
+    }
+
+    best.map(|(_, id)| id.clone())
+}
+
+/// Gap between two 1D spans, zero when they overlap.
+fn axis_gap(a_start: f64, a_len: f64, b_start: f64, b_len: f64) -> f64 {
+    (b_start - (a_start + a_len)).max(a_start - (b_start + b_len)).max(0.)
+}
+
+/// How far a view must shift along one axis to bring a span inside it, with a margin.
+fn reveal_shift(start: f64, len: f64, view_start: f64, view_len: f64, margin: f64) -> f64 {
+    let view_end = view_start + view_len;
+
+    if start < view_start + margin {
+        start - (view_start + margin)
+    } else if start + len > view_end - margin {
+        start + len - (view_end - margin)
+    } else {
+        0.
+    }
+}
+
 /// Pointer needs to move this far to pull a window from the layout.
 const INTERACTIVE_MOVE_START_THRESHOLD: f64 = 256. * 256.;
 
@@ -2682,17 +2782,11 @@ impl<W: LayoutElement> Layout<W> {
     }
 
     pub fn focus_left(&mut self) {
-        let Some(workspace) = self.active_workspace_mut() else {
-            return;
-        };
-        workspace.focus_left();
+        self.focus_spatial(Direction::Left);
     }
 
     pub fn focus_right(&mut self) {
-        let Some(workspace) = self.active_workspace_mut() else {
-            return;
-        };
-        workspace.focus_right();
+        self.focus_spatial(Direction::Right);
     }
 
     pub fn focus_column_first(&mut self) {
@@ -2710,17 +2804,16 @@ impl<W: LayoutElement> Layout<W> {
     }
 
     pub fn focus_column_right_or_first(&mut self) {
-        let Some(workspace) = self.active_workspace_mut() else {
-            return;
-        };
-        workspace.focus_column_right_or_first();
+        // "or first/last" wraps around the ocean: the rightmost/leftmost window overall.
+        if !self.focus_spatial(Direction::Right) {
+            self.focus_extreme(Direction::Left);
+        }
     }
 
     pub fn focus_column_left_or_last(&mut self) {
-        let Some(workspace) = self.active_workspace_mut() else {
-            return;
-        };
-        workspace.focus_column_left_or_last();
+        if !self.focus_spatial(Direction::Left) {
+            self.focus_extreme(Direction::Right);
+        }
     }
 
     pub fn focus_column(&mut self, index: usize) {
@@ -2742,10 +2835,8 @@ impl<W: LayoutElement> Layout<W> {
     }
 
     pub fn focus_window_down_or_output(&mut self, output: &Output) -> bool {
-        if let Some(workspace) = self.active_workspace_mut() {
-            if workspace.focus_down() {
-                return false;
-            }
+        if self.focus_spatial(Direction::Down) {
+            return false;
         }
 
         self.focus_output(output);
@@ -2753,10 +2844,8 @@ impl<W: LayoutElement> Layout<W> {
     }
 
     pub fn focus_column_left_or_output(&mut self, output: &Output) -> bool {
-        if let Some(workspace) = self.active_workspace_mut() {
-            if workspace.focus_left() {
-                return false;
-            }
+        if self.focus_spatial(Direction::Left) {
+            return false;
         }
 
         self.focus_output(output);
@@ -2764,14 +2853,146 @@ impl<W: LayoutElement> Layout<W> {
     }
 
     pub fn focus_column_right_or_output(&mut self, output: &Output) -> bool {
-        if let Some(workspace) = self.active_workspace_mut() {
-            if workspace.focus_right() {
-                return false;
-            }
+        if self.focus_spatial(Direction::Right) {
+            return false;
         }
 
         self.focus_output(output);
         true
+    }
+
+    /// Focuses the nearest window in the given direction, over the whole ocean.
+    ///
+    /// Candidates are the windows of every island plus every free window: islands and free
+    /// windows are both just rectangles on the ocean, so one nearest-neighbour rule covers
+    /// both. The window is activated (which switches island/monitor as needed) and the camera
+    /// is panned if it would otherwise stay off-screen.
+    ///
+    /// Returns whether the focus moved.
+    pub fn focus_spatial(&mut self, dir: Direction) -> bool {
+        let candidates = self.window_ocean_rects();
+
+        let current = self
+            .focus()
+            .and_then(|win| {
+                let id = win.id();
+                candidates
+                    .iter()
+                    .find(|(wid, _)| wid == id)
+                    .map(|(_, rect)| *rect)
+            })
+            .or_else(|| {
+                // Nothing focused: move relative to what the active camera shows.
+                let mon = self.active_monitor_ref()?;
+                Some(mon.ocean_view_rect())
+            });
+
+        let Some(current) = current else {
+            return false;
+        };
+
+        let focused = self.focus().map(|win| win.id().clone());
+        let Some(target) = pick_spatial::<W>(&candidates, current, dir, focused.as_ref()) else {
+            return false;
+        };
+
+        self.activate_window(&target);
+        self.reveal_window(&target);
+        true
+    }
+
+    /// Ocean-absolute rectangles of every window in the layout, islands and free alike.
+    fn window_ocean_rects(&self) -> Vec<(W::Id, Rectangle<f64, Logical>)> {
+        let mut out = Vec::new();
+
+        for (_, _, ws) in self.workspaces() {
+            let Some(island) = self.island_ocean_rect(ws.id()) else {
+                continue;
+            };
+
+            for (tile, pos, _) in ws.tiles_with_render_positions() {
+                let rect = Rectangle::new(island.loc + pos, tile.tile_size());
+                out.push((tile.window().id().clone(), rect));
+            }
+        }
+
+        for (tile, pos) in self.ocean.free().tiles_with_positions() {
+            out.push((
+                tile.window().id().clone(),
+                Rectangle::new(pos, tile.tile_size()),
+            ));
+        }
+
+        out
+    }
+
+    /// Focuses the window with the smallest/largest ocean coordinate in the given axis.
+    pub fn focus_extreme(&mut self, dir: Direction) -> bool {
+        let candidates = self.window_ocean_rects();
+
+        let key = |rect: &Rectangle<f64, Logical>| match dir {
+            Direction::Left => rect.loc.x,
+            Direction::Right => -(rect.loc.x + rect.size.w),
+            Direction::Up => rect.loc.y,
+            Direction::Down => -(rect.loc.y + rect.size.h),
+        };
+
+        let Some((id, _)) = candidates
+            .into_iter()
+            .min_by(|(_, a), (_, b)| key(a).total_cmp(&key(b)))
+        else {
+            return false;
+        };
+
+        self.activate_window(&id);
+        self.reveal_window(&id);
+        true
+    }
+
+    /// Pans the active monitor's camera minimally so a window is inside its view.
+    ///
+    /// Island switches animate the view themselves, so this only acts once the view is at
+    /// rest: it covers free windows (which no island brings into view) and cameras that were
+    /// panned away from their islands.
+    fn reveal_window(&mut self, window: &W::Id) {
+        let Some(rect) = self
+            .ocean
+            .free()
+            .render_rectangle(window)
+            .or_else(|| {
+                let id = self.focus()?.id().clone();
+                let (_, _, ws) = self.workspaces().find(|(_, _, ws)| ws.has_window(&id))?;
+                let island = self.island_ocean_rect(ws.id())?;
+                ws.tiles_with_render_positions()
+                    .find(|(tile, _, _)| tile.window().id() == &id)
+                    .map(|(tile, pos, _)| Rectangle::new(island.loc + pos, tile.tile_size()))
+            })
+        else {
+            return;
+        };
+
+        let is_free = self.ocean.free().has_window(window);
+
+        let Some(mon) = self.monitor_set.active_monitor_mut() else {
+            return;
+        };
+
+        // Island switches animate the view towards their island themselves; don't fight that.
+        // Free windows have no such animation, so they are revealed even mid-switch.
+        if !is_free && mon.workspace_switch.is_some() {
+            return;
+        }
+
+        // Keep a margin so the window doesn't land exactly at the edge.
+        const MARGIN: f64 = 32.;
+
+        let view = mon.ocean_view_rect();
+        let shift = Point::from((
+            reveal_shift(rect.loc.x, rect.size.w, view.loc.x, view.size.w, MARGIN),
+            reveal_shift(rect.loc.y, rect.size.h, view.loc.y, view.size.h, MARGIN),
+        ));
+
+        mon.camera.pan_by(shift);
     }
 
     pub fn focus_window_in_column(&mut self, index: u8) {
@@ -2782,45 +3003,35 @@ impl<W: LayoutElement> Layout<W> {
     }
 
     pub fn focus_down(&mut self) {
-        let Some(workspace) = self.active_workspace_mut() else {
-            return;
-        };
-        workspace.focus_down();
+        self.focus_spatial(Direction::Down);
     }
 
     pub fn focus_up(&mut self) {
-        let Some(workspace) = self.active_workspace_mut() else {
-            return;
-        };
-        workspace.focus_up();
+        self.focus_spatial(Direction::Up);
     }
 
     pub fn focus_down_or_left(&mut self) {
-        let Some(workspace) = self.active_workspace_mut() else {
-            return;
-        };
-        workspace.focus_down_or_left();
+        if !self.focus_spatial(Direction::Down) {
+            self.focus_spatial(Direction::Left);
+        }
     }
 
     pub fn focus_down_or_right(&mut self) {
-        let Some(workspace) = self.active_workspace_mut() else {
-            return;
-        };
-        workspace.focus_down_or_right();
+        if !self.focus_spatial(Direction::Down) {
+            self.focus_spatial(Direction::Right);
+        }
     }
 
     pub fn focus_up_or_left(&mut self) {
-        let Some(workspace) = self.active_workspace_mut() else {
-            return;
-        };
-        workspace.focus_up_or_left();
+        if !self.focus_spatial(Direction::Up) {
+            self.focus_spatial(Direction::Left);
+        }
     }
 
     pub fn focus_up_or_right(&mut self) {
-        let Some(workspace) = self.active_workspace_mut() else {
-            return;
-        };
-        workspace.focus_up_or_right();
+        if !self.focus_spatial(Direction::Up) {
+            self.focus_spatial(Direction::Right);
+        }
     }
 
     pub fn focus_window_or_workspace_down(&mut self) {
@@ -3113,7 +3324,19 @@ impl<W: LayoutElement> Layout<W> {
         pos_within_output: Point<f64, Logical>,
     ) -> Option<(&W, HitType)> {
         let mon = self.monitor_for_output(output)?;
-        mon.window_under(&self.ocean, pos_within_output)
+
+        // Hit in paint order: free windows paint on top, then other monitors' islands (drawn
+        // after this monitor's own stack), then this monitor's own islands.
+        if let Some(hit) = mon.free_window_under(&self.ocean, pos_within_output) {
+            return Some(hit);
+        }
+
+        let placements = self.foreign_island_placements(output);
+        if let Some(hit) = mon.foreign_window_under(&placements, pos_within_output) {
+            return Some(hit);
+        }
+
+        mon.own_window_under(&self.ocean, pos_within_output)
     }
 
     pub fn resize_edges_under(

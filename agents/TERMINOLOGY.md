@@ -11,3 +11,5 @@
 - foreign island → an island owned by another monitor, drawn through this camera (cross-camera visibility)
 - free window → a window placed at ocean coordinates, outside any island (Ocean.free / FreeSpace)
 - free drag → dragging a free window in place (Layout.free_drag); no insert machinery involved
+- spatial focus → directional focus computed from ocean geometry (gap along + 2×gap across), covering islands, free windows and monitors
+- camera reveal → minimal camera pan that brings a focused window inside the view
