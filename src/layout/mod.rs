@@ -4896,6 +4896,16 @@ impl<W: LayoutElement> Layout<W> {
             }
         }
 
+        // Free windows fullscreen by covering the view, remembering where they were.
+        if self.ocean.free().has_window(id) {
+            if let Some(origin) = self.free_view_origin() {
+                self.ocean
+                    .free_mut()
+                    .set_window_fullscreen(id, is_fullscreen, origin, true, None);
+            }
+            return;
+        }
+
         for ws in self.workspaces_mut() {
             if ws.has_window(id) {
                 ws.set_fullscreen(id, is_fullscreen);
@@ -4904,11 +4914,27 @@ impl<W: LayoutElement> Layout<W> {
         }
     }
 
+    /// Ocean position of the active camera's view top-left, for placing fullscreen free windows.
+    fn free_view_origin(&self) -> Option<Point<f64, Logical>> {
+        let mon = self.active_monitor_ref()?;
+        Some(mon.camera_home_ocean(&self.ocean) + mon.camera.pan)
+    }
+
     pub fn toggle_fullscreen(&mut self, id: &W::Id) {
         if let Some(InteractiveMoveState::Moving(move_)) = &self.interactive_move {
             if move_.tile.window().id() == id {
                 return;
             }
+        }
+
+        if self.ocean.free().has_window(id) {
+            let is_fullscreen = self
+                .ocean
+                .free()
+                .tile(id)
+                .is_some_and(|tile| tile.window().pending_sizing_mode().is_fullscreen());
+            self.set_fullscreen(id, !is_fullscreen);
+            return;
         }
 
         for ws in self.workspaces_mut() {
@@ -4944,6 +4970,16 @@ impl<W: LayoutElement> Layout<W> {
             if move_.tile.window().id() == id {
                 return;
             }
+        }
+
+        // Free windows maximize by filling the view, remembering where they were.
+        if self.ocean.free().has_window(id) {
+            if let Some(origin) = self.free_view_origin() {
+                self.ocean
+                    .free_mut()
+                    .set_window_maximized(id, maximize, origin, true, None);
+            }
+            return;
         }
 
         for ws in self.workspaces_mut() {

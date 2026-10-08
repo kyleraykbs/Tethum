@@ -44,6 +44,8 @@ pub struct FreeSpace<W: LayoutElement> {
     interactive_resize: Option<InteractiveResize<W>>,
     /// Windows playing their close animation, in ocean coordinates.
     closing_windows: Vec<(ClosingWindow, Point<f64, Logical>)>,
+    /// Position and size to restore when a fullscreen/maximized free window comes back.
+    fullscreen_restore: Vec<(W::Id, (Size<i32, Logical>, Point<f64, Logical>))>,
     /// Layout options.
     options: Rc<Options>,
     /// View size of the monitor this space was most recently configured from.
@@ -73,6 +75,7 @@ impl<W: LayoutElement> FreeSpace<W> {
             active_window_id: None,
             interactive_resize: None,
             closing_windows: Vec::new(),
+            fullscreen_restore: Vec::new(),
             options,
             view_size: Size::from((0., 0.)),
             scale: smithay::output::Scale::Integer(1),
@@ -877,3 +880,93 @@ impl<W: LayoutElement> FreeSpace<W> {
         self.closing_windows.iter().map(|(closing, pos)| (closing, pos))
     }
 }
+
+// {{{ Fullscreen and maximize
+impl<W: LayoutElement> FreeSpace<W> {
+    /// Fullscreens or unfullscreens a free window.
+    ///
+    /// Fullscreen covers the view (the camera's home), like niri's fullscreen covers the
+    /// monitor; the window's position and size are remembered so unfullscreening puts it back.
+    pub fn set_window_fullscreen(
+        &mut self,
+        id: &W::Id,
+        value: bool,
+        view_origin: Point<f64, Logical>,
+        animate: bool,
+        transaction: Option<crate::utils::transaction::Transaction>,
+    ) {
+        let view_size = self.view_size;
+        let Some((tile, pos)) = self.tiles.iter_mut().find(|(tile, _)| tile.window().id() == id)
+        else {
+            return;
+        };
+
+        if value == tile.window().pending_sizing_mode().is_fullscreen() {
+            return;
+        }
+
+        if value {
+            // Remember the tile's own geometry, not the client's last acked size.
+            let restore = (tile.tile_size().to_i32_round(), *pos);
+            self.fullscreen_restore.push((id.clone(), restore));
+
+            *pos = view_origin;
+            tile.request_fullscreen(animate, transaction);
+        } else {
+            let restore = self
+                .fullscreen_restore
+                .iter()
+                .position(|(id2, _)| id2 == id)
+                .map(|idx| self.fullscreen_restore.remove(idx).1);
+
+            if let Some((size, pos2)) = restore {
+                *pos = pos2;
+                tile.request_tile_size(size.to_f64(), animate, transaction);
+            } else {
+                tile.request_tile_size(view_size, animate, transaction);
+            }
+        }
+    }
+
+    /// Maximizes or unmaximizes a free window: it fills the view, and returns where it was.
+    pub fn set_window_maximized(
+        &mut self,
+        id: &W::Id,
+        value: bool,
+        view_origin: Point<f64, Logical>,
+        animate: bool,
+        transaction: Option<crate::utils::transaction::Transaction>,
+    ) {
+        let view_size = self.view_size;
+        let Some((tile, pos)) = self.tiles.iter_mut().find(|(tile, _)| tile.window().id() == id)
+        else {
+            return;
+        };
+
+        if value == tile.window().pending_sizing_mode().is_maximized() {
+            return;
+        }
+
+        if value {
+            let restore = (tile.tile_size().to_i32_round(), *pos);
+            self.fullscreen_restore.push((id.clone(), restore));
+
+            *pos = view_origin;
+            tile.request_maximized(view_size, animate, transaction);
+        } else {
+            let restore = self
+                .fullscreen_restore
+                .iter()
+                .position(|(id2, _)| id2 == id)
+                .map(|idx| self.fullscreen_restore.remove(idx).1);
+
+            if let Some((size, pos2)) = restore {
+                *pos = pos2;
+                tile.request_tile_size(size.to_f64(), animate, transaction);
+            } else {
+                tile.request_tile_size(view_size, animate, transaction);
+            }
+        }
+    }
+}
+// }}}

@@ -68,3 +68,21 @@ Remaining causes, precisely:
 7. `tests::window_opening::target_output_and_workspaces` is the pre-existing model change
    (workspace->output targeting); decide its replacement (named islands + `open-on-output` as a
    camera-home anchor).
+
+### P9 third pass (2026-10-08, later still)
+Free windows now have fullscreen and maximize: `Layout::set_fullscreen`/`set_window_maximized`
+(and `toggle_fullscreen`) route free windows to `FreeSpace::set_window_fullscreen` /
+`set_window_maximized`, which remember the tile's size and ocean position, cover the active
+camera's view (its home), and restore on exit. Suite: 183 passed / 28 failed.
+
+Remaining diffs observed for this group (start here next pass):
+- `unfullscreen_to_same_size_floating`: the *bounds* we send for a fullscreen free window are the
+  full view (1920x1080) but niri's floating fullscreen expects the working area minus the border
+  (1888x1048). The size is already right; find where the toplevel bounds are set on the fullscreen
+  path (`Tile::request_fullscreen` -> `Mapped::request_size`) and make the free path match.
+- `unfullscreen_to_floating_doesnt_send_extra_configure` / `unmaximize_to_floating_doesnt_send_extra_configure`:
+  extra configure semantics on the restore path (we now restore the remembered tile size; re-check
+  against the test's expectation of the pre-fullscreen floating size).
+- `floating_doesnt_store_fullscreen_size` / `floating_doesnt_store_maximized_size`: assert that going
+  fullscreen does not overwrite the remembered floating size - check whether our
+  `fullscreen_restore` bookkeeping matches that intent or the tests need updating.
