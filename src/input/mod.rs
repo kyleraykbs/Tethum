@@ -5,10 +5,10 @@ use std::time::Duration;
 
 use calloop::timer::{TimeoutAction, Timer};
 use input::event::gesture::GestureEventCoordinates as _;
-use niri_config::{
+use europa_config::{
     Action, Bind, Binds, Config, Key, ModKey, Modifiers, MruDirection, SwitchBinds, Trigger,
 };
-use niri_ipc::LayoutSwitchTarget;
+use europa_ipc::LayoutSwitchTarget;
 use smithay::backend::input::{
     AbsolutePositionEvent, Axis, AxisSource, ButtonState, Device, DeviceCapability, Event,
     GestureBeginEvent, GestureEndEvent, GesturePinchUpdateEvent as _, GestureSwipeUpdateEvent as _,
@@ -49,7 +49,7 @@ use self::spatial_movement_grab::SpatialMovementGrab;
 use crate::dbus::freedesktop_a11y::KbMonBlock;
 use crate::layout::scrolling::ScrollDirection;
 use crate::layout::{ActivateWindow, LayoutElement as _};
-use crate::niri::{CastTarget, PointerVisibility, State};
+use crate::europa::{CastTarget, PointerVisibility, State};
 use crate::ui::mru::{WindowMru, WindowMruUi};
 use crate::ui::screenshot_ui::ScreenshotUi;
 use crate::utils::spawning::{spawn, spawn_sh};
@@ -67,7 +67,7 @@ pub mod spatial_movement_grab;
 pub mod swipe_tracker;
 pub mod touch_overview_grab;
 
-use backend_ext::{NiriInputBackend as InputBackend, NiriInputDevice as _};
+use backend_ext::{EuropaInputBackend as InputBackend, EuropaInputDevice as _};
 
 pub const DOUBLE_CLICK_TIME: Duration = Duration::from_millis(400);
 
@@ -139,33 +139,33 @@ impl State {
         let _span = tracy_client::span!("process_input_event");
 
         // Make sure some logic like workspace clean-up has a chance to run before doing actions.
-        self.niri.advance_animations();
+        self.europa.advance_animations();
 
-        if self.niri.monitors_active {
+        if self.europa.monitors_active {
             // Notify the idle-notifier of activity.
             if should_notify_activity(&event) {
-                self.niri.notify_activity();
+                self.europa.notify_activity();
             }
         } else {
             // Power on monitors if they were off.
             if should_activate_monitors(&event) {
-                self.niri.activate_monitors(&mut self.backend);
+                self.europa.activate_monitors(&mut self.backend);
 
                 // Notify the idle-notifier of activity only if we're also powering on the
                 // monitors.
-                self.niri.notify_activity();
+                self.europa.notify_activity();
             }
         }
 
         if should_reset_pointer_inactivity_timer(&event) {
-            self.niri.reset_pointer_inactivity_timer();
+            self.europa.reset_pointer_inactivity_timer();
         }
 
         let hide_hotkey_overlay =
-            self.niri.hotkey_overlay.is_open() && should_hide_hotkey_overlay(&event);
+            self.europa.hotkey_overlay.is_open() && should_hide_hotkey_overlay(&event);
 
         let hide_exit_confirm_dialog =
-            self.niri.exit_confirm_dialog.is_open() && should_hide_exit_confirm_dialog(&event);
+            self.europa.exit_confirm_dialog.is_open() && should_hide_exit_confirm_dialog(&event);
 
         let mut consumed_by_a11y = false;
         use InputEvent::*;
@@ -205,12 +205,12 @@ impl State {
         }
 
         // Do this last so that screenshot still gets it.
-        if hide_hotkey_overlay && self.niri.hotkey_overlay.hide() {
-            self.niri.queue_redraw_all();
+        if hide_hotkey_overlay && self.europa.hotkey_overlay.hide() {
+            self.europa.queue_redraw_all();
         }
 
-        if hide_exit_confirm_dialog && self.niri.exit_confirm_dialog.hide() {
-            self.niri.queue_redraw_all();
+        if hide_exit_confirm_dialog && self.europa.exit_confirm_dialog.hide() {
+            self.europa.queue_redraw_all();
         }
     }
 
@@ -219,14 +219,14 @@ impl State {
 
         match event {
             InputEvent::DeviceAdded { device } => {
-                self.niri.devices.insert(device.clone());
+                self.europa.devices.insert(device.clone());
 
                 if device.has_capability(input::DeviceCapability::TabletTool) {
                     match device.size() {
                         Some((w, h)) => {
                             let aspect_ratio = w / h;
                             let data = TabletData { aspect_ratio };
-                            self.niri.tablets.insert(device.clone(), data);
+                            self.europa.tablets.insert(device.clone(), data);
                         }
                         None => {
                             warn!("tablet tool device has no size");
@@ -236,7 +236,7 @@ impl State {
 
                 if device.has_capability(input::DeviceCapability::Keyboard) {
                     if let Some(led_state) = self
-                        .niri
+                        .europa
                         .seat
                         .get_keyboard()
                         .map(|keyboard| keyboard.led_state())
@@ -246,15 +246,15 @@ impl State {
                 }
 
                 if device.has_capability(input::DeviceCapability::Touch) {
-                    self.niri.touch.insert(device.clone());
+                    self.europa.touch.insert(device.clone());
                 }
 
-                apply_libinput_settings(&self.niri.config.borrow().input, device);
+                apply_libinput_settings(&self.europa.config.borrow().input, device);
             }
             InputEvent::DeviceRemoved { device } => {
-                self.niri.touch.remove(device);
-                self.niri.tablets.remove(device);
-                self.niri.devices.remove(device);
+                self.europa.touch.remove(device);
+                self.europa.tablets.remove(device);
+                self.europa.devices.remove(device);
             }
             _ => (),
         }
@@ -262,19 +262,19 @@ impl State {
 
     fn on_device_added(&mut self, device: impl Device) {
         if device.has_capability(DeviceCapability::TabletTool) {
-            let tablet_seat = self.niri.seat.tablet_seat();
+            let tablet_seat = self.europa.seat.tablet_seat();
 
             let desc = TabletDescriptor::from(&device);
-            tablet_seat.add_wp_tablet(&self.niri.display_handle, &desc);
+            tablet_seat.add_wp_tablet(&self.europa.display_handle, &desc);
         }
-        if device.has_capability(DeviceCapability::Touch) && self.niri.seat.get_touch().is_none() {
-            self.niri.seat.add_touch();
+        if device.has_capability(DeviceCapability::Touch) && self.europa.seat.get_touch().is_none() {
+            self.europa.seat.add_touch();
         }
     }
 
     fn on_device_removed(&mut self, device: impl Device) {
         if device.has_capability(DeviceCapability::TabletTool) {
-            let tablet_seat = self.niri.seat.tablet_seat();
+            let tablet_seat = self.europa.seat.tablet_seat();
 
             let desc = TabletDescriptor::from(&device);
             tablet_seat.remove_tablet(&desc);
@@ -284,17 +284,17 @@ impl State {
                 tablet_seat.clear_tools();
             }
         }
-        if device.has_capability(DeviceCapability::Touch) && self.niri.touch.is_empty() {
-            self.niri.seat.remove_touch();
+        if device.has_capability(DeviceCapability::Touch) && self.europa.touch.is_empty() {
+            self.europa.seat.remove_touch();
         }
     }
 
     /// Computes the rectangle that covers all outputs in global space.
     fn global_bounding_rectangle(&self) -> Option<Rectangle<i32, Logical>> {
-        self.niri.global_space.outputs().fold(
+        self.europa.global_space.outputs().fold(
             None,
             |acc: Option<Rectangle<i32, Logical>>, output| {
-                self.niri
+                self.europa
                     .global_space
                     .output_geometry(output)
                     .map(|geo| acc.map(|acc| acc.merge(geo)).unwrap_or(geo))
@@ -314,21 +314,21 @@ impl State {
         I::Device: 'static,
     {
         let device_output = event.device().output(self);
-        let device_output = device_output.filter(|output| self.niri.output_exists(output));
+        let device_output = device_output.filter(|output| self.europa.output_exists(output));
         let device_output = device_output.as_ref();
-        let mapped_output = device_output.or_else(|| self.niri.output_for_tablet());
+        let mapped_output = device_output.or_else(|| self.europa.output_for_tablet());
 
         // If the tablet is configured to map to the focused window, use that window's geometry on
         // the mapped output (or on the focused output if no specific output is mapped).
-        let map_to_focused_window = self.niri.config.borrow().input.tablet.map_to_focused_window;
+        let map_to_focused_window = self.europa.config.borrow().input.tablet.map_to_focused_window;
         // But only if the keyboard focus is on the layout, so that it doesn't trigger on the lock
         // screen and such.
-        let window_target = if map_to_focused_window && self.niri.keyboard_focus.is_layout() {
-            let output = mapped_output.or_else(|| self.niri.layout.active_output());
+        let window_target = if map_to_focused_window && self.europa.keyboard_focus.is_layout() {
+            let output = mapped_output.or_else(|| self.europa.layout.active_output());
             output.and_then(|output| {
-                let monitor = self.niri.layout.monitor_for_output(output)?;
+                let monitor = self.europa.layout.monitor_for_output(output)?;
                 let mut rect = monitor.active_window_visual_rectangle()?;
-                let output_geo = self.niri.global_space.output_geometry(output)?;
+                let output_geo = self.europa.global_space.output_geometry(output)?;
                 rect.loc += output_geo.loc.to_f64();
                 Some((rect, output))
             })
@@ -344,7 +344,7 @@ impl State {
                 output.current_transform(),
             )
         } else if let Some(output) = mapped_output {
-            let geo = self.niri.global_space.output_geometry(output).unwrap();
+            let geo = self.europa.global_space.output_geometry(output).unwrap();
             (
                 geo.to_f64(),
                 true,
@@ -356,7 +356,7 @@ impl State {
 
             // FIXME: this 1 px size should ideally somehow be computed for the rightmost output
             // corresponding to the position on the right when clamping.
-            let output = self.niri.global_space.outputs().next().unwrap();
+            let output = self.europa.global_space.outputs().next().unwrap();
             let scale = output.current_scale().fractional_scale();
 
             // Do not keep ratio for the unified mode as this is what OpenTabletDriver expects.
@@ -374,7 +374,7 @@ impl State {
 
             let device = event.device();
             if let Some(device) = (&device as &dyn Any).downcast_ref::<input::Device>() {
-                if let Some(data) = self.niri.tablets.get(device) {
+                if let Some(data) = self.europa.tablets.get(device) {
                     // This code does the same thing as mutter with "keep aspect ratio" enabled.
                     let size = transform.invert().transform_size(target_geo.size);
                     let output_aspect_ratio = size.w / size.h;
@@ -398,11 +398,11 @@ impl State {
     }
 
     fn is_inhibiting_shortcuts(&self) -> bool {
-        self.niri
+        self.europa
             .keyboard_focus
             .surface()
             .and_then(|surface| {
-                self.niri
+                self.europa
                     .keyboard_shortcuts_inhibiting_surfaces
                     .get(surface)
             })
@@ -414,7 +414,7 @@ impl State {
         event: I::KeyboardKeyEvent,
         consumed_by_a11y: &mut bool,
     ) {
-        let mod_key = self.backend.mod_key(&self.niri.config.borrow());
+        let mod_key = self.backend.mod_key(&self.europa.config.borrow());
 
         let serial = SERIAL_COUNTER.next_serial();
         let time = Event::time(&event);
@@ -428,8 +428,8 @@ impl State {
         // But it's good enough for now.
         // FIXME: handle this properly.
         if !pressed {
-            if let Some(token) = self.niri.bind_repeat_timer.take() {
-                self.niri.event_loop.remove(token);
+            if let Some(token) = self.europa.bind_repeat_timer.take() {
+                self.europa.event_loop.remove(token);
             }
         }
 
@@ -464,7 +464,7 @@ impl State {
         #[cfg(not(feature = "dbus"))]
         let _ = consumed_by_a11y;
 
-        let Some(Some(bind)) = self.niri.seat.get_keyboard().unwrap().input(
+        let Some(Some(bind)) = self.europa.seat.get_keyboard().unwrap().input(
             self,
             event.key_code(),
             event.state(),
@@ -514,23 +514,23 @@ impl State {
                     }
                 }
 
-                if this.niri.exit_confirm_dialog.is_open() && pressed {
+                if this.europa.exit_confirm_dialog.is_open() && pressed {
                     if raw == Some(Keysym::Return) {
                         info!("quitting after confirming exit dialog");
-                        this.niri.stop_signal.stop();
+                        this.europa.stop_signal.stop();
                     }
 
                     // Don't send this press to any clients.
-                    this.niri.suppressed_keys.insert(key_code);
+                    this.europa.suppressed_keys.insert(key_code);
                     return FilterResult::Intercept(None);
                 }
 
                 // Check if all modifiers were released while the MRU UI was open. If so, close the
                 // UI (which will also transfer the focus to the current MRU UI selection).
-                if this.niri.window_mru_ui.is_open() && !pressed && modifiers.is_empty() {
+                if this.europa.window_mru_ui.is_open() && !pressed && modifiers.is_empty() {
                     this.do_action(Action::MruConfirm, false);
 
-                    if this.niri.suppressed_keys.remove(&key_code) {
+                    if this.europa.suppressed_keys.remove(&key_code) {
                         return FilterResult::Intercept(None);
                     } else {
                         return FilterResult::Forward;
@@ -539,28 +539,28 @@ impl State {
 
                 if pressed && raw == Some(Keysym::Escape) {
                     // Cancel certain grabs on Escape.
-                    let pointer = this.niri.seat.get_pointer().unwrap();
+                    let pointer = this.europa.seat.get_pointer().unwrap();
                     if pointer
                         .with_grab(|_, grab| Self::grab_can_be_cancelled_with_esc(grab))
                         .unwrap_or(false)
                     {
                         pointer.unset_grab(this, serial, time);
-                        this.niri.suppressed_keys.insert(key_code);
+                        this.europa.suppressed_keys.insert(key_code);
                         return FilterResult::Intercept(None);
                     }
                 }
 
                 if let Some(Keysym::space) = raw {
-                    this.niri.screenshot_ui.set_space_down(pressed);
+                    this.europa.screenshot_ui.set_space_down(pressed);
                 }
 
                 let res = {
-                    let config = this.niri.config.borrow();
+                    let config = this.europa.config.borrow();
                     let bindings =
-                        make_binds_iter(&config, &mut this.niri.window_mru_ui, modifiers);
+                        make_binds_iter(&config, &mut this.europa.window_mru_ui, modifiers);
 
                     should_intercept_key(
-                        &mut this.niri.suppressed_keys,
+                        &mut this.europa.suppressed_keys,
                         bindings,
                         mod_key,
                         key_code,
@@ -568,25 +568,25 @@ impl State {
                         raw,
                         pressed,
                         *mods,
-                        &this.niri.screenshot_ui,
-                        this.niri.config.borrow().input.disable_power_key_handling,
+                        &this.europa.screenshot_ui,
+                        this.europa.config.borrow().input.disable_power_key_handling,
                         is_inhibiting_shortcuts,
                     )
                 };
 
                 if matches!(res, FilterResult::Forward) {
                     // If we didn't find any bind, try other hardcoded keys.
-                    if this.niri.keyboard_focus.is_overview() && pressed {
+                    if this.europa.keyboard_focus.is_overview() && pressed {
                         if let Some(bind) = raw.and_then(|raw| hardcoded_overview_bind(raw, *mods))
                         {
-                            this.niri.suppressed_keys.insert(key_code);
+                            this.europa.suppressed_keys.insert(key_code);
                             return FilterResult::Intercept(Some(bind));
                         }
                     }
 
                     // Interaction with the active window, immediately update the active window's
                     // focus timestamp without waiting for a possible pending MRU lock-in delay.
-                    this.niri.mru_apply_keyboard_commit();
+                    this.europa.mru_apply_keyboard_commit();
                 }
 
                 res
@@ -610,11 +610,11 @@ impl State {
         }
 
         // Stop the previous key repeat if any.
-        if let Some(token) = self.niri.bind_repeat_timer.take() {
-            self.niri.event_loop.remove(token);
+        if let Some(token) = self.europa.bind_repeat_timer.take() {
+            self.europa.event_loop.remove(token);
         }
 
-        let config = self.niri.config.borrow();
+        let config = self.europa.config.borrow();
         let config = &config.input.keyboard;
 
         let repeat_rate = config.repeat_rate;
@@ -627,7 +627,7 @@ impl State {
             Timer::from_duration(Duration::from_millis(u64::from(config.repeat_delay)));
 
         let token = self
-            .niri
+            .europa
             .event_loop
             .insert_source(repeat_timer, move |_, _, state| {
                 state.handle_bind(bind.clone());
@@ -635,29 +635,29 @@ impl State {
             })
             .unwrap();
 
-        self.niri.bind_repeat_timer = Some(token);
+        self.europa.bind_repeat_timer = Some(token);
     }
 
     fn hide_cursor_if_needed(&mut self) {
         // If the pointer is already invisible, don't reset it back to Hidden causing one frame
         // of hover.
-        if !self.niri.pointer_visibility.is_visible() {
+        if !self.europa.pointer_visibility.is_visible() {
             return;
         }
 
-        if !self.niri.config.borrow().cursor.hide_when_typing {
+        if !self.europa.config.borrow().cursor.hide_when_typing {
             return;
         }
 
-        // niri keeps this set only while actively using a tablet, which means the cursor position
+        // europa keeps this set only while actively using a tablet, which means the cursor position
         // is likely to change almost immediately, causing pointer_visibility to just flicker back
         // and forth.
-        if self.niri.tablet_cursor_location.is_some() {
+        if self.europa.tablet_cursor_location.is_some() {
             return;
         }
 
-        self.niri.pointer_visibility = PointerVisibility::Hidden;
-        self.niri.queue_redraw_all();
+        self.europa.pointer_visibility = PointerVisibility::Hidden;
+        self.europa.queue_redraw_all();
     }
 
     pub fn handle_bind(&mut self, bind: Bind) {
@@ -667,20 +667,20 @@ impl State {
         };
 
         // Check this first so that it doesn't trigger the cooldown.
-        if self.niri.is_locked() && !(bind.allow_when_locked || allowed_when_locked(&bind.action)) {
+        if self.europa.is_locked() && !(bind.allow_when_locked || allowed_when_locked(&bind.action)) {
             return;
         }
 
-        match self.niri.bind_cooldown_timers.entry(bind.key) {
+        match self.europa.bind_cooldown_timers.entry(bind.key) {
             // The bind is on cooldown.
             Entry::Occupied(_) => (),
             Entry::Vacant(entry) => {
                 let timer = Timer::from_duration(cooldown);
                 let token = self
-                    .niri
+                    .europa
                     .event_loop
                     .insert_source(timer, move |_, _, state| {
-                        if state.niri.bind_cooldown_timers.remove(&bind.key).is_none() {
+                        if state.europa.bind_cooldown_timers.remove(&bind.key).is_none() {
                             error!("bind cooldown timer entry disappeared");
                         }
                         TimeoutAction::Drop
@@ -694,69 +694,69 @@ impl State {
     }
 
     pub fn do_action(&mut self, action: Action, allow_when_locked: bool) {
-        if self.niri.is_locked() && !(allow_when_locked || allowed_when_locked(&action)) {
+        if self.europa.is_locked() && !(allow_when_locked || allowed_when_locked(&action)) {
             return;
         }
 
-        if let Some(touch) = self.niri.seat.get_touch() {
+        if let Some(touch) = self.europa.seat.get_touch() {
             touch.cancel(self);
         }
 
         match action {
             Action::Quit(skip_confirmation) => {
-                if !skip_confirmation && self.niri.exit_confirm_dialog.show() {
-                    self.niri.queue_redraw_all();
+                if !skip_confirmation && self.europa.exit_confirm_dialog.show() {
+                    self.europa.queue_redraw_all();
                     return;
                 }
 
                 info!("quitting as requested");
-                self.niri.stop_signal.stop()
+                self.europa.stop_signal.stop()
             }
             Action::ChangeVt(vt) => {
                 self.backend.change_vt(vt);
                 // Changing VT may not deliver the key releases, so clear the state.
-                self.niri.suppressed_keys.clear();
+                self.europa.suppressed_keys.clear();
             }
             Action::Suspend => {
                 self.backend.suspend();
                 // Suspend may not deliver the key releases, so clear the state.
-                self.niri.suppressed_keys.clear();
+                self.europa.suppressed_keys.clear();
             }
             Action::PowerOffMonitors => {
-                self.niri.deactivate_monitors(&mut self.backend);
+                self.europa.deactivate_monitors(&mut self.backend);
             }
             Action::PowerOnMonitors => {
-                self.niri.activate_monitors(&mut self.backend);
+                self.europa.activate_monitors(&mut self.backend);
             }
             Action::ToggleDebugTint => {
                 self.backend.toggle_debug_tint();
-                self.niri.queue_redraw_all();
+                self.europa.queue_redraw_all();
             }
             Action::DebugToggleOpaqueRegions => {
-                self.niri.debug_draw_opaque_regions = !self.niri.debug_draw_opaque_regions;
-                self.niri.queue_redraw_all();
+                self.europa.debug_draw_opaque_regions = !self.europa.debug_draw_opaque_regions;
+                self.europa.queue_redraw_all();
             }
             Action::DebugToggleDamage => {
-                self.niri.debug_toggle_damage();
+                self.europa.debug_toggle_damage();
             }
             Action::Spawn(command) => {
-                let (token, _) = self.niri.activation_state.create_external_token(None);
+                let (token, _) = self.europa.activation_state.create_external_token(None);
                 spawn(command, Some(token.clone()));
             }
             Action::SpawnSh(command) => {
-                let (token, _) = self.niri.activation_state.create_external_token(None);
+                let (token, _) = self.europa.activation_state.create_external_token(None);
                 spawn_sh(command, Some(token.clone()));
             }
             Action::DoScreenTransition(delay_ms) => {
                 self.backend.with_primary_renderer(|renderer| {
-                    self.niri.do_screen_transition(renderer, delay_ms);
+                    self.europa.do_screen_transition(renderer, delay_ms);
                 });
             }
             Action::ScreenshotScreen(write_to_disk, show_pointer, path) => {
-                let active = self.niri.layout.active_output().cloned();
+                let active = self.europa.layout.active_output().cloned();
                 if let Some(active) = active {
                     self.backend.with_primary_renderer(|renderer| {
-                        if let Err(err) = self.niri.screenshot(
+                        if let Err(err) = self.europa.screenshot(
                             renderer,
                             &active,
                             write_to_disk,
@@ -772,29 +772,29 @@ impl State {
                 self.confirm_screenshot(write_to_disk);
             }
             Action::CancelScreenshot => {
-                if !self.niri.screenshot_ui.is_open() {
+                if !self.europa.screenshot_ui.is_open() {
                     return;
                 }
 
-                self.niri.screenshot_ui.close();
-                self.niri
+                self.europa.screenshot_ui.close();
+                self.europa
                     .cursor_manager
                     .set_cursor_image(CursorImageStatus::default_named());
-                self.niri.queue_redraw_all();
+                self.europa.queue_redraw_all();
             }
             Action::ScreenshotTogglePointer => {
-                self.niri.screenshot_ui.toggle_pointer();
-                self.niri.queue_redraw_all();
+                self.europa.screenshot_ui.toggle_pointer();
+                self.europa.queue_redraw_all();
             }
             Action::Screenshot(show_cursor, path) => {
                 self.open_screenshot_ui(show_cursor, path);
-                self.niri.cancel_mru();
+                self.europa.cancel_mru();
             }
             Action::ScreenshotWindow(write_to_disk, show_pointer, path) => {
-                let focus = self.niri.layout.focus_with_output();
+                let focus = self.europa.layout.focus_with_output();
                 if let Some((mapped, output)) = focus {
                     self.backend.with_primary_renderer(|renderer| {
-                        if let Err(err) = self.niri.screenshot_window(
+                        if let Err(err) = self.europa.screenshot_window(
                             renderer,
                             output,
                             mapped,
@@ -813,12 +813,12 @@ impl State {
                 show_pointer,
                 path,
             } => {
-                let mut windows = self.niri.layout.windows();
+                let mut windows = self.europa.layout.windows();
                 let window = windows.find(|(_, m)| m.id().get() == id);
                 if let Some((Some(monitor), mapped)) = window {
                     let output = monitor.output();
                     self.backend.with_primary_renderer(|renderer| {
-                        if let Err(err) = self.niri.screenshot_window(
+                        if let Err(err) = self.europa.screenshot_window(
                             renderer,
                             output,
                             mapped,
@@ -832,8 +832,8 @@ impl State {
                 }
             }
             Action::ToggleKeyboardShortcutsInhibit => {
-                if let Some(inhibitor) = self.niri.keyboard_focus.surface().and_then(|surface| {
-                    self.niri
+                if let Some(inhibitor) = self.europa.keyboard_focus.surface().and_then(|surface| {
+                    self.europa
                         .keyboard_shortcuts_inhibiting_surfaces
                         .get(surface)
                 }) {
@@ -845,68 +845,68 @@ impl State {
                 }
             }
             Action::CloseWindow => {
-                if let Some(mapped) = self.niri.layout.focus() {
+                if let Some(mapped) = self.europa.layout.focus() {
                     mapped.toplevel().send_close();
                 }
             }
             Action::CloseWindowById(id) => {
-                let window = self.niri.layout.windows().find(|(_, m)| m.id().get() == id);
+                let window = self.europa.layout.windows().find(|(_, m)| m.id().get() == id);
                 if let Some((_, mapped)) = window {
                     mapped.toplevel().send_close();
                 }
             }
             Action::FullscreenWindow => {
-                let focus = self.niri.layout.focus().map(|m| m.window.clone());
+                let focus = self.europa.layout.focus().map(|m| m.window.clone());
                 if let Some(window) = focus {
-                    self.niri.layout.toggle_fullscreen(&window);
+                    self.europa.layout.toggle_fullscreen(&window);
                     // FIXME: granular
-                    self.niri.queue_redraw_all();
+                    self.europa.queue_redraw_all();
                 }
             }
             Action::FullscreenWindowById(id) => {
-                let window = self.niri.layout.windows().find(|(_, m)| m.id().get() == id);
+                let window = self.europa.layout.windows().find(|(_, m)| m.id().get() == id);
                 let window = window.map(|(_, m)| m.window.clone());
                 if let Some(window) = window {
-                    self.niri.layout.toggle_fullscreen(&window);
+                    self.europa.layout.toggle_fullscreen(&window);
                     // FIXME: granular
-                    self.niri.queue_redraw_all();
+                    self.europa.queue_redraw_all();
                 }
             }
             Action::ToggleWindowedFullscreen => {
-                let focus = self.niri.layout.focus().map(|m| m.window.clone());
+                let focus = self.europa.layout.focus().map(|m| m.window.clone());
                 if let Some(window) = focus {
-                    self.niri.layout.toggle_windowed_fullscreen(&window);
+                    self.europa.layout.toggle_windowed_fullscreen(&window);
                     // FIXME: granular
-                    self.niri.queue_redraw_all();
+                    self.europa.queue_redraw_all();
                 }
             }
             Action::ToggleWindowedFullscreenById(id) => {
-                let window = self.niri.layout.windows().find(|(_, m)| m.id().get() == id);
+                let window = self.europa.layout.windows().find(|(_, m)| m.id().get() == id);
                 let window = window.map(|(_, m)| m.window.clone());
                 if let Some(window) = window {
-                    self.niri.layout.toggle_windowed_fullscreen(&window);
+                    self.europa.layout.toggle_windowed_fullscreen(&window);
                     // FIXME: granular
-                    self.niri.queue_redraw_all();
+                    self.europa.queue_redraw_all();
                 }
             }
             Action::FocusWindow(id) => {
-                let window = self.niri.layout.windows().find(|(_, m)| m.id().get() == id);
+                let window = self.europa.layout.windows().find(|(_, m)| m.id().get() == id);
                 let window = window.map(|(_, m)| m.window.clone());
                 if let Some(window) = window {
                     self.focus_window(&window);
                 }
             }
             Action::FocusWindowInColumn(index) => {
-                self.niri.layout.focus_window_in_column(index);
+                self.europa.layout.focus_window_in_column(index);
                 self.maybe_warp_cursor_to_focus();
-                self.niri.layer_shell_on_demand_focus = None;
+                self.europa.layer_shell_on_demand_focus = None;
                 // FIXME: granular
-                self.niri.queue_redraw_all();
+                self.europa.queue_redraw_all();
             }
             Action::FocusWindowPrevious => {
-                let current = self.niri.layout.focus().map(|win| win.id());
+                let current = self.europa.layout.focus().map(|win| win.id());
                 if let Some(window) = self
-                    .niri
+                    .europa
                     .layout
                     .windows()
                     .map(|(_, win)| win)
@@ -915,13 +915,13 @@ impl State {
                     .map(|win| win.window.clone())
                 {
                     // Commit current focus so repeated focus-window-previous works as expected.
-                    self.niri.mru_apply_keyboard_commit();
+                    self.europa.mru_apply_keyboard_commit();
 
                     self.focus_window(&window);
                 }
             }
             Action::SwitchLayout(action) => {
-                let keyboard = &self.niri.seat.get_keyboard().unwrap();
+                let keyboard = &self.europa.seat.get_keyboard().unwrap();
                 keyboard.with_xkb_state(self, |mut state| match action {
                     LayoutSwitchTarget::Next => state.cycle_next_layout(),
                     LayoutSwitchTarget::Prev => state.cycle_prev_layout(),
@@ -936,44 +936,44 @@ impl State {
                 });
             }
             Action::MoveColumnLeft => {
-                if self.niri.screenshot_ui.is_open() {
-                    self.niri.screenshot_ui.move_left();
+                if self.europa.screenshot_ui.is_open() {
+                    self.europa.screenshot_ui.move_left();
                 } else {
-                    self.niri.layout.move_left();
+                    self.europa.layout.move_left();
                     self.maybe_warp_cursor_to_focus();
                 }
 
                 // FIXME: granular
-                self.niri.queue_redraw_all();
+                self.europa.queue_redraw_all();
             }
             Action::MoveColumnRight => {
-                if self.niri.screenshot_ui.is_open() {
-                    self.niri.screenshot_ui.move_right();
+                if self.europa.screenshot_ui.is_open() {
+                    self.europa.screenshot_ui.move_right();
                 } else {
-                    self.niri.layout.move_right();
+                    self.europa.layout.move_right();
                     self.maybe_warp_cursor_to_focus();
                 }
 
                 // FIXME: granular
-                self.niri.queue_redraw_all();
+                self.europa.queue_redraw_all();
             }
             Action::MoveColumnToFirst => {
-                self.niri.layout.move_column_to_first();
+                self.europa.layout.move_column_to_first();
                 self.maybe_warp_cursor_to_focus();
                 // FIXME: granular
-                self.niri.queue_redraw_all();
+                self.europa.queue_redraw_all();
             }
             Action::MoveColumnToLast => {
-                self.niri.layout.move_column_to_last();
+                self.europa.layout.move_column_to_last();
                 self.maybe_warp_cursor_to_focus();
                 // FIXME: granular
-                self.niri.queue_redraw_all();
+                self.europa.queue_redraw_all();
             }
             Action::MoveColumnLeftOrToMonitorLeft => {
-                if self.niri.screenshot_ui.is_open() {
-                    self.niri.screenshot_ui.move_left();
-                } else if let Some(output) = self.niri.output_left() {
-                    if self.niri.layout.move_column_left_or_to_output(&output)
+                if self.europa.screenshot_ui.is_open() {
+                    self.europa.screenshot_ui.move_left();
+                } else if let Some(output) = self.europa.output_left() {
+                    if self.europa.layout.move_column_left_or_to_output(&output)
                         && !self.maybe_warp_cursor_to_focus_centered()
                     {
                         self.move_cursor_to_output(&output);
@@ -981,18 +981,18 @@ impl State {
                         self.maybe_warp_cursor_to_focus();
                     }
                 } else {
-                    self.niri.layout.move_left();
+                    self.europa.layout.move_left();
                     self.maybe_warp_cursor_to_focus();
                 }
 
                 // FIXME: granular
-                self.niri.queue_redraw_all();
+                self.europa.queue_redraw_all();
             }
             Action::MoveColumnRightOrToMonitorRight => {
-                if self.niri.screenshot_ui.is_open() {
-                    self.niri.screenshot_ui.move_right();
-                } else if let Some(output) = self.niri.output_right() {
-                    if self.niri.layout.move_column_right_or_to_output(&output)
+                if self.europa.screenshot_ui.is_open() {
+                    self.europa.screenshot_ui.move_right();
+                } else if let Some(output) = self.europa.output_right() {
+                    if self.europa.layout.move_column_right_or_to_output(&output)
                         && !self.maybe_warp_cursor_to_focus_centered()
                     {
                         self.move_cursor_to_output(&output);
@@ -1000,167 +1000,167 @@ impl State {
                         self.maybe_warp_cursor_to_focus();
                     }
                 } else {
-                    self.niri.layout.move_right();
+                    self.europa.layout.move_right();
                     self.maybe_warp_cursor_to_focus();
                 }
 
                 // FIXME: granular
-                self.niri.queue_redraw_all();
+                self.europa.queue_redraw_all();
             }
             Action::MoveWindowDown => {
-                if self.niri.screenshot_ui.is_open() {
-                    self.niri.screenshot_ui.move_down();
+                if self.europa.screenshot_ui.is_open() {
+                    self.europa.screenshot_ui.move_down();
                 } else {
-                    self.niri.layout.move_down();
+                    self.europa.layout.move_down();
                     self.maybe_warp_cursor_to_focus();
                 }
 
                 // FIXME: granular
-                self.niri.queue_redraw_all();
+                self.europa.queue_redraw_all();
             }
             Action::MoveWindowUp => {
-                if self.niri.screenshot_ui.is_open() {
-                    self.niri.screenshot_ui.move_up();
+                if self.europa.screenshot_ui.is_open() {
+                    self.europa.screenshot_ui.move_up();
                 } else {
-                    self.niri.layout.move_up();
+                    self.europa.layout.move_up();
                     self.maybe_warp_cursor_to_focus();
                 }
 
                 // FIXME: granular
-                self.niri.queue_redraw_all();
+                self.europa.queue_redraw_all();
             }
             Action::MoveWindowDownOrToWorkspaceDown => {
-                if self.niri.screenshot_ui.is_open() {
-                    self.niri.screenshot_ui.move_down();
+                if self.europa.screenshot_ui.is_open() {
+                    self.europa.screenshot_ui.move_down();
                 } else {
-                    self.niri.layout.move_down_or_to_workspace_down();
+                    self.europa.layout.move_down_or_to_workspace_down();
                     self.maybe_warp_cursor_to_focus();
                 }
                 // FIXME: granular
-                self.niri.queue_redraw_all();
+                self.europa.queue_redraw_all();
             }
             Action::MoveWindowUpOrToWorkspaceUp => {
-                if self.niri.screenshot_ui.is_open() {
-                    self.niri.screenshot_ui.move_up();
+                if self.europa.screenshot_ui.is_open() {
+                    self.europa.screenshot_ui.move_up();
                 } else {
-                    self.niri.layout.move_up_or_to_workspace_up();
+                    self.europa.layout.move_up_or_to_workspace_up();
                     self.maybe_warp_cursor_to_focus();
                 }
                 // FIXME: granular
-                self.niri.queue_redraw_all();
+                self.europa.queue_redraw_all();
             }
             Action::ConsumeOrExpelWindowLeft => {
-                self.niri.layout.consume_or_expel_window_left(None);
+                self.europa.layout.consume_or_expel_window_left(None);
                 self.maybe_warp_cursor_to_focus();
                 // FIXME: granular
-                self.niri.queue_redraw_all();
+                self.europa.queue_redraw_all();
             }
             Action::ConsumeOrExpelWindowLeftById(id) => {
-                let window = self.niri.layout.windows().find(|(_, m)| m.id().get() == id);
+                let window = self.europa.layout.windows().find(|(_, m)| m.id().get() == id);
                 let window = window.map(|(_, m)| m.window.clone());
                 if let Some(window) = window {
-                    self.niri.layout.consume_or_expel_window_left(Some(&window));
+                    self.europa.layout.consume_or_expel_window_left(Some(&window));
                     self.maybe_warp_cursor_to_focus();
                     // FIXME: granular
-                    self.niri.queue_redraw_all();
+                    self.europa.queue_redraw_all();
                 }
             }
             Action::ConsumeOrExpelWindowRight => {
-                self.niri.layout.consume_or_expel_window_right(None);
+                self.europa.layout.consume_or_expel_window_right(None);
                 self.maybe_warp_cursor_to_focus();
                 // FIXME: granular
-                self.niri.queue_redraw_all();
+                self.europa.queue_redraw_all();
             }
             Action::ConsumeOrExpelWindowRightById(id) => {
-                let window = self.niri.layout.windows().find(|(_, m)| m.id().get() == id);
+                let window = self.europa.layout.windows().find(|(_, m)| m.id().get() == id);
                 let window = window.map(|(_, m)| m.window.clone());
                 if let Some(window) = window {
-                    self.niri
+                    self.europa
                         .layout
                         .consume_or_expel_window_right(Some(&window));
                     self.maybe_warp_cursor_to_focus();
                     // FIXME: granular
-                    self.niri.queue_redraw_all();
+                    self.europa.queue_redraw_all();
                 }
             }
             Action::FocusColumnLeft => {
-                self.niri.layout.focus_left();
+                self.europa.layout.focus_left();
                 self.maybe_warp_cursor_to_focus();
-                self.niri.layer_shell_on_demand_focus = None;
+                self.europa.layer_shell_on_demand_focus = None;
                 // FIXME: granular
-                self.niri.queue_redraw_all();
+                self.europa.queue_redraw_all();
             }
             Action::FocusColumnLeftUnderMouse => {
-                if let Some((output, ws)) = self.niri.workspace_under_cursor(true) {
+                if let Some((output, ws)) = self.europa.workspace_under_cursor(true) {
                     let ws_id = ws.id();
                     let ws = {
-                        let mut workspaces = self.niri.layout.workspaces_mut();
+                        let mut workspaces = self.europa.layout.workspaces_mut();
                         workspaces.find(|ws| ws.id() == ws_id).unwrap()
                     };
                     ws.focus_left();
                     self.maybe_warp_cursor_to_focus();
-                    self.niri.layer_shell_on_demand_focus = None;
-                    self.niri.queue_redraw(&output);
+                    self.europa.layer_shell_on_demand_focus = None;
+                    self.europa.queue_redraw(&output);
                 }
             }
             Action::FocusColumnRight => {
-                self.niri.layout.focus_right();
+                self.europa.layout.focus_right();
                 self.maybe_warp_cursor_to_focus();
-                self.niri.layer_shell_on_demand_focus = None;
+                self.europa.layer_shell_on_demand_focus = None;
                 // FIXME: granular
-                self.niri.queue_redraw_all();
+                self.europa.queue_redraw_all();
             }
             Action::FocusColumnRightUnderMouse => {
-                if let Some((output, ws)) = self.niri.workspace_under_cursor(true) {
+                if let Some((output, ws)) = self.europa.workspace_under_cursor(true) {
                     let ws_id = ws.id();
                     let ws = {
-                        let mut workspaces = self.niri.layout.workspaces_mut();
+                        let mut workspaces = self.europa.layout.workspaces_mut();
                         workspaces.find(|ws| ws.id() == ws_id).unwrap()
                     };
                     ws.focus_right();
                     self.maybe_warp_cursor_to_focus();
-                    self.niri.layer_shell_on_demand_focus = None;
-                    self.niri.queue_redraw(&output);
+                    self.europa.layer_shell_on_demand_focus = None;
+                    self.europa.queue_redraw(&output);
                 }
             }
             Action::FocusColumnFirst => {
-                self.niri.layout.focus_column_first();
+                self.europa.layout.focus_column_first();
                 self.maybe_warp_cursor_to_focus();
-                self.niri.layer_shell_on_demand_focus = None;
+                self.europa.layer_shell_on_demand_focus = None;
                 // FIXME: granular
-                self.niri.queue_redraw_all();
+                self.europa.queue_redraw_all();
             }
             Action::FocusColumnLast => {
-                self.niri.layout.focus_column_last();
+                self.europa.layout.focus_column_last();
                 self.maybe_warp_cursor_to_focus();
-                self.niri.layer_shell_on_demand_focus = None;
+                self.europa.layer_shell_on_demand_focus = None;
                 // FIXME: granular
-                self.niri.queue_redraw_all();
+                self.europa.queue_redraw_all();
             }
             Action::FocusColumnRightOrFirst => {
-                self.niri.layout.focus_column_right_or_first();
+                self.europa.layout.focus_column_right_or_first();
                 self.maybe_warp_cursor_to_focus();
-                self.niri.layer_shell_on_demand_focus = None;
+                self.europa.layer_shell_on_demand_focus = None;
                 // FIXME: granular
-                self.niri.queue_redraw_all();
+                self.europa.queue_redraw_all();
             }
             Action::FocusColumnLeftOrLast => {
-                self.niri.layout.focus_column_left_or_last();
+                self.europa.layout.focus_column_left_or_last();
                 self.maybe_warp_cursor_to_focus();
-                self.niri.layer_shell_on_demand_focus = None;
+                self.europa.layer_shell_on_demand_focus = None;
                 // FIXME: granular
-                self.niri.queue_redraw_all();
+                self.europa.queue_redraw_all();
             }
             Action::FocusColumn(index) => {
-                self.niri.layout.focus_column(index);
+                self.europa.layout.focus_column(index);
                 self.maybe_warp_cursor_to_focus();
-                self.niri.layer_shell_on_demand_focus = None;
+                self.europa.layer_shell_on_demand_focus = None;
                 // FIXME: granular
-                self.niri.queue_redraw_all();
+                self.europa.queue_redraw_all();
             }
             Action::FocusWindowOrMonitorUp => {
-                if let Some(output) = self.niri.output_up() {
-                    if self.niri.layout.focus_window_up_or_output(&output)
+                if let Some(output) = self.europa.output_up() {
+                    if self.europa.layout.focus_window_up_or_output(&output)
                         && !self.maybe_warp_cursor_to_focus_centered()
                     {
                         self.move_cursor_to_output(&output);
@@ -1168,17 +1168,17 @@ impl State {
                         self.maybe_warp_cursor_to_focus();
                     }
                 } else {
-                    self.niri.layout.focus_up();
+                    self.europa.layout.focus_up();
                     self.maybe_warp_cursor_to_focus();
                 }
-                self.niri.layer_shell_on_demand_focus = None;
+                self.europa.layer_shell_on_demand_focus = None;
 
                 // FIXME: granular
-                self.niri.queue_redraw_all();
+                self.europa.queue_redraw_all();
             }
             Action::FocusWindowOrMonitorDown => {
-                if let Some(output) = self.niri.output_down() {
-                    if self.niri.layout.focus_window_down_or_output(&output)
+                if let Some(output) = self.europa.output_down() {
+                    if self.europa.layout.focus_window_down_or_output(&output)
                         && !self.maybe_warp_cursor_to_focus_centered()
                     {
                         self.move_cursor_to_output(&output);
@@ -1186,17 +1186,17 @@ impl State {
                         self.maybe_warp_cursor_to_focus();
                     }
                 } else {
-                    self.niri.layout.focus_down();
+                    self.europa.layout.focus_down();
                     self.maybe_warp_cursor_to_focus();
                 }
-                self.niri.layer_shell_on_demand_focus = None;
+                self.europa.layer_shell_on_demand_focus = None;
 
                 // FIXME: granular
-                self.niri.queue_redraw_all();
+                self.europa.queue_redraw_all();
             }
             Action::FocusColumnOrMonitorLeft => {
-                if let Some(output) = self.niri.output_left() {
-                    if self.niri.layout.focus_column_left_or_output(&output)
+                if let Some(output) = self.europa.output_left() {
+                    if self.europa.layout.focus_column_left_or_output(&output)
                         && !self.maybe_warp_cursor_to_focus_centered()
                     {
                         self.move_cursor_to_output(&output);
@@ -1204,17 +1204,17 @@ impl State {
                         self.maybe_warp_cursor_to_focus();
                     }
                 } else {
-                    self.niri.layout.focus_left();
+                    self.europa.layout.focus_left();
                     self.maybe_warp_cursor_to_focus();
                 }
-                self.niri.layer_shell_on_demand_focus = None;
+                self.europa.layer_shell_on_demand_focus = None;
 
                 // FIXME: granular
-                self.niri.queue_redraw_all();
+                self.europa.queue_redraw_all();
             }
             Action::FocusColumnOrMonitorRight => {
-                if let Some(output) = self.niri.output_right() {
-                    if self.niri.layout.focus_column_right_or_output(&output)
+                if let Some(output) = self.europa.output_right() {
+                    if self.europa.layout.focus_column_right_or_output(&output)
                         && !self.maybe_warp_cursor_to_focus_centered()
                     {
                         self.move_cursor_to_output(&output);
@@ -1222,117 +1222,117 @@ impl State {
                         self.maybe_warp_cursor_to_focus();
                     }
                 } else {
-                    self.niri.layout.focus_right();
+                    self.europa.layout.focus_right();
                     self.maybe_warp_cursor_to_focus();
                 }
-                self.niri.layer_shell_on_demand_focus = None;
+                self.europa.layer_shell_on_demand_focus = None;
 
                 // FIXME: granular
-                self.niri.queue_redraw_all();
+                self.europa.queue_redraw_all();
             }
             Action::FocusWindowDown => {
-                self.niri.layout.focus_down();
+                self.europa.layout.focus_down();
                 self.maybe_warp_cursor_to_focus();
-                self.niri.layer_shell_on_demand_focus = None;
+                self.europa.layer_shell_on_demand_focus = None;
                 // FIXME: granular
-                self.niri.queue_redraw_all();
+                self.europa.queue_redraw_all();
             }
             Action::FocusWindowUp => {
-                self.niri.layout.focus_up();
+                self.europa.layout.focus_up();
                 self.maybe_warp_cursor_to_focus();
-                self.niri.layer_shell_on_demand_focus = None;
+                self.europa.layer_shell_on_demand_focus = None;
                 // FIXME: granular
-                self.niri.queue_redraw_all();
+                self.europa.queue_redraw_all();
             }
             Action::FocusWindowDownOrColumnLeft => {
-                self.niri.layout.focus_down_or_left();
+                self.europa.layout.focus_down_or_left();
                 self.maybe_warp_cursor_to_focus();
-                self.niri.layer_shell_on_demand_focus = None;
+                self.europa.layer_shell_on_demand_focus = None;
                 // FIXME: granular
-                self.niri.queue_redraw_all();
+                self.europa.queue_redraw_all();
             }
             Action::FocusWindowDownOrColumnRight => {
-                self.niri.layout.focus_down_or_right();
+                self.europa.layout.focus_down_or_right();
                 self.maybe_warp_cursor_to_focus();
-                self.niri.layer_shell_on_demand_focus = None;
+                self.europa.layer_shell_on_demand_focus = None;
                 // FIXME: granular
-                self.niri.queue_redraw_all();
+                self.europa.queue_redraw_all();
             }
             Action::FocusWindowUpOrColumnLeft => {
-                self.niri.layout.focus_up_or_left();
+                self.europa.layout.focus_up_or_left();
                 self.maybe_warp_cursor_to_focus();
-                self.niri.layer_shell_on_demand_focus = None;
+                self.europa.layer_shell_on_demand_focus = None;
                 // FIXME: granular
-                self.niri.queue_redraw_all();
+                self.europa.queue_redraw_all();
             }
             Action::FocusWindowUpOrColumnRight => {
-                self.niri.layout.focus_up_or_right();
+                self.europa.layout.focus_up_or_right();
                 self.maybe_warp_cursor_to_focus();
-                self.niri.layer_shell_on_demand_focus = None;
+                self.europa.layer_shell_on_demand_focus = None;
                 // FIXME: granular
-                self.niri.queue_redraw_all();
+                self.europa.queue_redraw_all();
             }
             Action::FocusWindowOrWorkspaceDown => {
-                self.niri.layout.focus_window_or_workspace_down();
+                self.europa.layout.focus_window_or_workspace_down();
                 self.maybe_warp_cursor_to_focus();
-                self.niri.layer_shell_on_demand_focus = None;
+                self.europa.layer_shell_on_demand_focus = None;
                 // FIXME: granular
-                self.niri.queue_redraw_all();
+                self.europa.queue_redraw_all();
             }
             Action::FocusWindowOrWorkspaceUp => {
-                self.niri.layout.focus_window_or_workspace_up();
+                self.europa.layout.focus_window_or_workspace_up();
                 self.maybe_warp_cursor_to_focus();
-                self.niri.layer_shell_on_demand_focus = None;
+                self.europa.layer_shell_on_demand_focus = None;
                 // FIXME: granular
-                self.niri.queue_redraw_all();
+                self.europa.queue_redraw_all();
             }
             Action::FocusWindowTop => {
-                self.niri.layout.focus_window_top();
+                self.europa.layout.focus_window_top();
                 self.maybe_warp_cursor_to_focus();
-                self.niri.layer_shell_on_demand_focus = None;
+                self.europa.layer_shell_on_demand_focus = None;
                 // FIXME: granular
-                self.niri.queue_redraw_all();
+                self.europa.queue_redraw_all();
             }
             Action::FocusWindowBottom => {
-                self.niri.layout.focus_window_bottom();
+                self.europa.layout.focus_window_bottom();
                 self.maybe_warp_cursor_to_focus();
-                self.niri.layer_shell_on_demand_focus = None;
+                self.europa.layer_shell_on_demand_focus = None;
                 // FIXME: granular
-                self.niri.queue_redraw_all();
+                self.europa.queue_redraw_all();
             }
             Action::FocusWindowDownOrTop => {
-                self.niri.layout.focus_window_down_or_top();
+                self.europa.layout.focus_window_down_or_top();
                 self.maybe_warp_cursor_to_focus();
-                self.niri.layer_shell_on_demand_focus = None;
+                self.europa.layer_shell_on_demand_focus = None;
                 // FIXME: granular
-                self.niri.queue_redraw_all();
+                self.europa.queue_redraw_all();
             }
             Action::FocusWindowUpOrBottom => {
-                self.niri.layout.focus_window_up_or_bottom();
+                self.europa.layout.focus_window_up_or_bottom();
                 self.maybe_warp_cursor_to_focus();
-                self.niri.layer_shell_on_demand_focus = None;
+                self.europa.layer_shell_on_demand_focus = None;
                 // FIXME: granular
-                self.niri.queue_redraw_all();
+                self.europa.queue_redraw_all();
             }
             Action::MoveWindowToWorkspaceDown(focus) => {
-                self.niri.layout.move_to_workspace_down(focus);
+                self.europa.layout.move_to_workspace_down(focus);
                 self.maybe_warp_cursor_to_focus();
                 // FIXME: granular
-                self.niri.queue_redraw_all();
+                self.europa.queue_redraw_all();
             }
             Action::MoveWindowToWorkspaceUp(focus) => {
-                self.niri.layout.move_to_workspace_up(focus);
+                self.europa.layout.move_to_workspace_up(focus);
                 self.maybe_warp_cursor_to_focus();
                 // FIXME: granular
-                self.niri.queue_redraw_all();
+                self.europa.queue_redraw_all();
             }
             Action::MoveWindowToWorkspace(reference, focus) => {
                 if let Some((mut output, index)) =
-                    self.niri.find_output_and_workspace_index(reference)
+                    self.europa.find_output_and_workspace_index(reference)
                 {
                     // The source output is always the active output, so if the target output is
                     // also the active output, we don't need to use move_to_output().
-                    if let Some(active) = self.niri.layout.active_output() {
+                    if let Some(active) = self.europa.layout.active_output() {
                         if output.as_ref() == Some(active) {
                             output = None;
                         }
@@ -1345,7 +1345,7 @@ impl State {
                     };
 
                     if let Some(output) = output {
-                        self.niri
+                        self.europa
                             .layout
                             .move_to_output(None, &output, Some(index), activate);
 
@@ -1357,12 +1357,12 @@ impl State {
                             self.maybe_warp_cursor_to_focus();
                         }
                     } else {
-                        self.niri.layout.move_to_workspace(None, index, activate);
+                        self.europa.layout.move_to_workspace(None, index, activate);
                         self.maybe_warp_cursor_to_focus();
                     }
 
                     // FIXME: granular
-                    self.niri.queue_redraw_all();
+                    self.europa.queue_redraw_all();
                 }
             }
             Action::MoveWindowToWorkspaceById {
@@ -1370,14 +1370,14 @@ impl State {
                 reference,
                 focus,
             } => {
-                let window = self.niri.layout.windows().find(|(_, m)| m.id().get() == id);
+                let window = self.europa.layout.windows().find(|(_, m)| m.id().get() == id);
                 let window = window.map(|(_, m)| m.window.clone());
                 if let Some(window) = window {
                     if let Some((output, index)) =
-                        self.niri.find_output_and_workspace_index(reference)
+                        self.europa.find_output_and_workspace_index(reference)
                     {
                         let target_was_active = self
-                            .niri
+                            .europa
                             .layout
                             .active_output()
                             .is_some_and(|active| output.as_ref() == Some(active));
@@ -1389,7 +1389,7 @@ impl State {
                         };
 
                         if let Some(output) = output {
-                            self.niri.layout.move_to_output(
+                            self.europa.layout.move_to_output(
                                 Some(&window),
                                 &output,
                                 Some(index),
@@ -1399,483 +1399,483 @@ impl State {
                             // If the active output changed (window was moved and focused).
                             #[allow(clippy::collapsible_if)]
                             if !target_was_active
-                                && self.niri.layout.active_output() == Some(&output)
+                                && self.europa.layout.active_output() == Some(&output)
                             {
                                 if !self.maybe_warp_cursor_to_focus_centered() {
                                     self.move_cursor_to_output(&output);
                                 }
                             }
                         } else {
-                            self.niri
+                            self.europa
                                 .layout
                                 .move_to_workspace(Some(&window), index, activate);
 
                             // If we focused the target window.
-                            let new_focus = self.niri.layout.focus();
+                            let new_focus = self.europa.layout.focus();
                             if new_focus.is_some_and(|win| win.window == window) {
                                 self.maybe_warp_cursor_to_focus();
                             }
                         }
 
                         // FIXME: granular
-                        self.niri.queue_redraw_all();
+                        self.europa.queue_redraw_all();
                     }
                 }
             }
             Action::MoveColumnToWorkspaceDown(focus) => {
-                self.niri.layout.move_column_to_workspace_down(focus);
+                self.europa.layout.move_column_to_workspace_down(focus);
                 self.maybe_warp_cursor_to_focus();
                 // FIXME: granular
-                self.niri.queue_redraw_all();
+                self.europa.queue_redraw_all();
             }
             Action::MoveColumnToWorkspaceUp(focus) => {
-                self.niri.layout.move_column_to_workspace_up(focus);
+                self.europa.layout.move_column_to_workspace_up(focus);
                 self.maybe_warp_cursor_to_focus();
                 // FIXME: granular
-                self.niri.queue_redraw_all();
+                self.europa.queue_redraw_all();
             }
             Action::MoveColumnToWorkspace(reference, focus) => {
                 if let Some((mut output, index)) =
-                    self.niri.find_output_and_workspace_index(reference)
+                    self.europa.find_output_and_workspace_index(reference)
                 {
-                    if let Some(active) = self.niri.layout.active_output() {
+                    if let Some(active) = self.europa.layout.active_output() {
                         if output.as_ref() == Some(active) {
                             output = None;
                         }
                     }
 
                     if let Some(output) = output {
-                        self.niri
+                        self.europa
                             .layout
                             .move_column_to_output(&output, Some(index), focus);
                         if focus && !self.maybe_warp_cursor_to_focus_centered() {
                             self.move_cursor_to_output(&output);
                         }
                     } else {
-                        self.niri.layout.move_column_to_workspace(index, focus);
+                        self.europa.layout.move_column_to_workspace(index, focus);
                         if focus {
                             self.maybe_warp_cursor_to_focus();
                         }
                     }
 
                     // FIXME: granular
-                    self.niri.queue_redraw_all();
+                    self.europa.queue_redraw_all();
                 }
             }
             Action::MoveColumnToIndex(idx) => {
-                self.niri.layout.move_column_to_index(idx);
+                self.europa.layout.move_column_to_index(idx);
                 self.maybe_warp_cursor_to_focus();
                 // FIXME: granular
-                self.niri.queue_redraw_all();
+                self.europa.queue_redraw_all();
             }
             Action::FocusWorkspaceDown => {
-                self.niri.layout.switch_workspace_down();
+                self.europa.layout.switch_workspace_down();
                 self.maybe_warp_cursor_to_focus();
-                self.niri.layer_shell_on_demand_focus = None;
+                self.europa.layer_shell_on_demand_focus = None;
                 // FIXME: granular
-                self.niri.queue_redraw_all();
+                self.europa.queue_redraw_all();
             }
             Action::FocusWorkspaceDownUnderMouse => {
-                if let Some(output) = self.niri.output_under_cursor() {
-                    if let Some(mon) = self.niri.layout.monitor_for_output_mut(&output) {
+                if let Some(output) = self.europa.output_under_cursor() {
+                    if let Some(mon) = self.europa.layout.monitor_for_output_mut(&output) {
                         mon.switch_workspace_down();
                         self.maybe_warp_cursor_to_focus();
-                        self.niri.layer_shell_on_demand_focus = None;
-                        self.niri.queue_redraw(&output);
+                        self.europa.layer_shell_on_demand_focus = None;
+                        self.europa.queue_redraw(&output);
                     }
                 }
             }
             Action::FocusWorkspaceUp => {
-                self.niri.layout.switch_workspace_up();
+                self.europa.layout.switch_workspace_up();
                 self.maybe_warp_cursor_to_focus();
-                self.niri.layer_shell_on_demand_focus = None;
+                self.europa.layer_shell_on_demand_focus = None;
                 // FIXME: granular
-                self.niri.queue_redraw_all();
+                self.europa.queue_redraw_all();
             }
             Action::FocusWorkspaceUpUnderMouse => {
-                if let Some(output) = self.niri.output_under_cursor() {
-                    if let Some(mon) = self.niri.layout.monitor_for_output_mut(&output) {
+                if let Some(output) = self.europa.output_under_cursor() {
+                    if let Some(mon) = self.europa.layout.monitor_for_output_mut(&output) {
                         mon.switch_workspace_up();
                         self.maybe_warp_cursor_to_focus();
-                        self.niri.layer_shell_on_demand_focus = None;
-                        self.niri.queue_redraw(&output);
+                        self.europa.layer_shell_on_demand_focus = None;
+                        self.europa.queue_redraw(&output);
                     }
                 }
             }
             Action::FocusWorkspace(reference) => {
                 if let Some((mut output, index)) =
-                    self.niri.find_output_and_workspace_index(reference)
+                    self.europa.find_output_and_workspace_index(reference)
                 {
-                    if let Some(active) = self.niri.layout.active_output() {
+                    if let Some(active) = self.europa.layout.active_output() {
                         if output.as_ref() == Some(active) {
                             output = None;
                         }
                     }
 
                     if let Some(output) = output {
-                        self.niri.layout.focus_output(&output);
-                        self.niri.layout.switch_workspace(index);
+                        self.europa.layout.focus_output(&output);
+                        self.europa.layout.switch_workspace(index);
                         if !self.maybe_warp_cursor_to_focus_centered() {
                             self.move_cursor_to_output(&output);
                         }
                     } else {
-                        let config = &self.niri.config;
+                        let config = &self.europa.config;
                         if config.borrow().input.workspace_auto_back_and_forth {
-                            self.niri.layout.switch_workspace_auto_back_and_forth(index);
+                            self.europa.layout.switch_workspace_auto_back_and_forth(index);
                         } else {
-                            self.niri.layout.switch_workspace(index);
+                            self.europa.layout.switch_workspace(index);
                         }
                         self.maybe_warp_cursor_to_focus();
                     }
-                    self.niri.layer_shell_on_demand_focus = None;
+                    self.europa.layer_shell_on_demand_focus = None;
 
                     // FIXME: granular
-                    self.niri.queue_redraw_all();
+                    self.europa.queue_redraw_all();
                 }
             }
             Action::FocusWorkspacePrevious => {
-                self.niri.layout.switch_workspace_previous();
+                self.europa.layout.switch_workspace_previous();
                 self.maybe_warp_cursor_to_focus();
-                self.niri.layer_shell_on_demand_focus = None;
+                self.europa.layer_shell_on_demand_focus = None;
                 // FIXME: granular
-                self.niri.queue_redraw_all();
+                self.europa.queue_redraw_all();
             }
             Action::MoveWorkspaceDown => {
-                self.niri.layout.move_workspace_down();
+                self.europa.layout.move_workspace_down();
                 // FIXME: granular
-                self.niri.queue_redraw_all();
+                self.europa.queue_redraw_all();
             }
             Action::MoveWorkspaceUp => {
-                self.niri.layout.move_workspace_up();
+                self.europa.layout.move_workspace_up();
                 // FIXME: granular
-                self.niri.queue_redraw_all();
+                self.europa.queue_redraw_all();
             }
             Action::MoveWorkspaceToIndex(new_idx) => {
                 let new_idx = new_idx.saturating_sub(1);
-                self.niri.layout.move_workspace_to_idx(None, new_idx);
+                self.europa.layout.move_workspace_to_idx(None, new_idx);
                 // FIXME: granular
-                self.niri.queue_redraw_all();
+                self.europa.queue_redraw_all();
             }
             Action::MoveWorkspaceToIndexByRef { new_idx, reference } => {
-                if let Some(res) = self.niri.find_output_and_workspace_index(reference) {
+                if let Some(res) = self.europa.find_output_and_workspace_index(reference) {
                     let new_idx = new_idx.saturating_sub(1);
-                    self.niri.layout.move_workspace_to_idx(Some(res), new_idx);
+                    self.europa.layout.move_workspace_to_idx(Some(res), new_idx);
                     // FIXME: granular
-                    self.niri.queue_redraw_all();
+                    self.europa.queue_redraw_all();
                 }
             }
             Action::SetWorkspaceName(name) => {
-                self.niri.layout.set_workspace_name(name, None);
+                self.europa.layout.set_workspace_name(name, None);
             }
             Action::SetWorkspaceNameByRef { name, reference } => {
-                self.niri.layout.set_workspace_name(name, Some(reference));
+                self.europa.layout.set_workspace_name(name, Some(reference));
             }
             Action::UnsetWorkspaceName => {
-                self.niri.layout.unset_workspace_name(None);
+                self.europa.layout.unset_workspace_name(None);
             }
             Action::UnsetWorkSpaceNameByRef(reference) => {
-                self.niri.layout.unset_workspace_name(Some(reference));
+                self.europa.layout.unset_workspace_name(Some(reference));
             }
             Action::ConsumeWindowIntoColumn => {
-                self.niri.layout.consume_into_column();
+                self.europa.layout.consume_into_column();
                 // This does not cause immediate focus or window size change, so warping mouse to
                 // focus won't do anything here.
                 // FIXME: granular
-                self.niri.queue_redraw_all();
+                self.europa.queue_redraw_all();
             }
             Action::ExpelWindowFromColumn => {
-                self.niri.layout.expel_from_column();
+                self.europa.layout.expel_from_column();
                 self.maybe_warp_cursor_to_focus();
                 // FIXME: granular
-                self.niri.queue_redraw_all();
+                self.europa.queue_redraw_all();
             }
             Action::SwapWindowRight => {
-                self.niri
+                self.europa
                     .layout
                     .swap_window_in_direction(ScrollDirection::Right);
                 self.maybe_warp_cursor_to_focus();
                 // FIXME: granular
-                self.niri.queue_redraw_all();
+                self.europa.queue_redraw_all();
             }
             Action::SwapWindowLeft => {
-                self.niri
+                self.europa
                     .layout
                     .swap_window_in_direction(ScrollDirection::Left);
                 self.maybe_warp_cursor_to_focus();
                 // FIXME: granular
-                self.niri.queue_redraw_all();
+                self.europa.queue_redraw_all();
             }
             Action::ToggleColumnTabbedDisplay => {
-                self.niri.layout.toggle_column_tabbed_display();
+                self.europa.layout.toggle_column_tabbed_display();
                 self.maybe_warp_cursor_to_focus();
                 // FIXME: granular
-                self.niri.queue_redraw_all();
+                self.europa.queue_redraw_all();
             }
             Action::SetColumnDisplay(display) => {
-                self.niri.layout.set_column_display(display);
+                self.europa.layout.set_column_display(display);
                 self.maybe_warp_cursor_to_focus();
                 // FIXME: granular
-                self.niri.queue_redraw_all();
+                self.europa.queue_redraw_all();
             }
             Action::SwitchPresetColumnWidth => {
-                self.niri.layout.toggle_width(true);
+                self.europa.layout.toggle_width(true);
             }
             Action::SwitchPresetColumnWidthBack => {
-                self.niri.layout.toggle_width(false);
+                self.europa.layout.toggle_width(false);
             }
             Action::SwitchPresetWindowWidth => {
-                self.niri.layout.toggle_window_width(None, true);
+                self.europa.layout.toggle_window_width(None, true);
             }
             Action::SwitchPresetWindowWidthBack => {
-                self.niri.layout.toggle_window_width(None, false);
+                self.europa.layout.toggle_window_width(None, false);
             }
             Action::SwitchPresetWindowWidthById(id) => {
-                let window = self.niri.layout.windows().find(|(_, m)| m.id().get() == id);
+                let window = self.europa.layout.windows().find(|(_, m)| m.id().get() == id);
                 let window = window.map(|(_, m)| m.window.clone());
                 if let Some(window) = window {
-                    self.niri.layout.toggle_window_width(Some(&window), true);
+                    self.europa.layout.toggle_window_width(Some(&window), true);
                 }
             }
             Action::SwitchPresetWindowWidthBackById(id) => {
-                let window = self.niri.layout.windows().find(|(_, m)| m.id().get() == id);
+                let window = self.europa.layout.windows().find(|(_, m)| m.id().get() == id);
                 let window = window.map(|(_, m)| m.window.clone());
                 if let Some(window) = window {
-                    self.niri.layout.toggle_window_width(Some(&window), false);
+                    self.europa.layout.toggle_window_width(Some(&window), false);
                 }
             }
             Action::SwitchPresetWindowHeight => {
-                self.niri.layout.toggle_window_height(None, true);
+                self.europa.layout.toggle_window_height(None, true);
             }
             Action::SwitchPresetWindowHeightBack => {
-                self.niri.layout.toggle_window_height(None, false);
+                self.europa.layout.toggle_window_height(None, false);
             }
             Action::SwitchPresetWindowHeightById(id) => {
-                let window = self.niri.layout.windows().find(|(_, m)| m.id().get() == id);
+                let window = self.europa.layout.windows().find(|(_, m)| m.id().get() == id);
                 let window = window.map(|(_, m)| m.window.clone());
                 if let Some(window) = window {
-                    self.niri.layout.toggle_window_height(Some(&window), true);
+                    self.europa.layout.toggle_window_height(Some(&window), true);
                 }
             }
             Action::SwitchPresetWindowHeightBackById(id) => {
-                let window = self.niri.layout.windows().find(|(_, m)| m.id().get() == id);
+                let window = self.europa.layout.windows().find(|(_, m)| m.id().get() == id);
                 let window = window.map(|(_, m)| m.window.clone());
                 if let Some(window) = window {
-                    self.niri.layout.toggle_window_height(Some(&window), false);
+                    self.europa.layout.toggle_window_height(Some(&window), false);
                 }
             }
             Action::CenterColumn => {
-                self.niri.layout.center_column();
+                self.europa.layout.center_column();
                 // FIXME: granular
-                self.niri.queue_redraw_all();
+                self.europa.queue_redraw_all();
             }
             Action::CenterWindow => {
-                self.niri.layout.center_window(None);
+                self.europa.layout.center_window(None);
                 // FIXME: granular
-                self.niri.queue_redraw_all();
+                self.europa.queue_redraw_all();
             }
             Action::CenterWindowById(id) => {
-                let window = self.niri.layout.windows().find(|(_, m)| m.id().get() == id);
+                let window = self.europa.layout.windows().find(|(_, m)| m.id().get() == id);
                 let window = window.map(|(_, m)| m.window.clone());
                 if let Some(window) = window {
-                    self.niri.layout.center_window(Some(&window));
+                    self.europa.layout.center_window(Some(&window));
                     // FIXME: granular
-                    self.niri.queue_redraw_all();
+                    self.europa.queue_redraw_all();
                 }
             }
             Action::CenterVisibleColumns => {
-                self.niri.layout.center_visible_columns();
+                self.europa.layout.center_visible_columns();
                 // FIXME: granular
-                self.niri.queue_redraw_all();
+                self.europa.queue_redraw_all();
             }
             Action::MaximizeColumn => {
-                self.niri.layout.toggle_full_width();
+                self.europa.layout.toggle_full_width();
             }
             Action::MaximizeWindowToEdges => {
-                let focus = self.niri.layout.focus().map(|m| m.window.clone());
+                let focus = self.europa.layout.focus().map(|m| m.window.clone());
                 if let Some(window) = focus {
-                    self.niri.layout.toggle_maximized(&window);
+                    self.europa.layout.toggle_maximized(&window);
                     // FIXME: granular
-                    self.niri.queue_redraw_all();
+                    self.europa.queue_redraw_all();
                 }
             }
             Action::MaximizeWindowToEdgesById(id) => {
-                let window = self.niri.layout.windows().find(|(_, m)| m.id().get() == id);
+                let window = self.europa.layout.windows().find(|(_, m)| m.id().get() == id);
                 let window = window.map(|(_, m)| m.window.clone());
                 if let Some(window) = window {
-                    self.niri.layout.toggle_maximized(&window);
+                    self.europa.layout.toggle_maximized(&window);
                     // FIXME: granular
-                    self.niri.queue_redraw_all();
+                    self.europa.queue_redraw_all();
                 }
             }
             Action::FocusMonitorLeft => {
-                if let Some(output) = self.niri.output_left() {
-                    self.niri.layout.focus_output(&output);
+                if let Some(output) = self.europa.output_left() {
+                    self.europa.layout.focus_output(&output);
                     if !self.maybe_warp_cursor_to_focus_centered() {
                         self.move_cursor_to_output(&output);
                     }
-                    self.niri.layer_shell_on_demand_focus = None;
+                    self.europa.layer_shell_on_demand_focus = None;
                 }
             }
             Action::FocusMonitorRight => {
-                if let Some(output) = self.niri.output_right() {
-                    self.niri.layout.focus_output(&output);
+                if let Some(output) = self.europa.output_right() {
+                    self.europa.layout.focus_output(&output);
                     if !self.maybe_warp_cursor_to_focus_centered() {
                         self.move_cursor_to_output(&output);
                     }
-                    self.niri.layer_shell_on_demand_focus = None;
+                    self.europa.layer_shell_on_demand_focus = None;
                 }
             }
             Action::FocusMonitorDown => {
-                if let Some(output) = self.niri.output_down() {
-                    self.niri.layout.focus_output(&output);
+                if let Some(output) = self.europa.output_down() {
+                    self.europa.layout.focus_output(&output);
                     if !self.maybe_warp_cursor_to_focus_centered() {
                         self.move_cursor_to_output(&output);
                     }
-                    self.niri.layer_shell_on_demand_focus = None;
+                    self.europa.layer_shell_on_demand_focus = None;
                 }
             }
             Action::FocusMonitorUp => {
-                if let Some(output) = self.niri.output_up() {
-                    self.niri.layout.focus_output(&output);
+                if let Some(output) = self.europa.output_up() {
+                    self.europa.layout.focus_output(&output);
                     if !self.maybe_warp_cursor_to_focus_centered() {
                         self.move_cursor_to_output(&output);
                     }
-                    self.niri.layer_shell_on_demand_focus = None;
+                    self.europa.layer_shell_on_demand_focus = None;
                 }
             }
             Action::FocusMonitorPrevious => {
-                if let Some(output) = self.niri.output_previous() {
-                    self.niri.layout.focus_output(&output);
+                if let Some(output) = self.europa.output_previous() {
+                    self.europa.layout.focus_output(&output);
                     if !self.maybe_warp_cursor_to_focus_centered() {
                         self.move_cursor_to_output(&output);
                     }
-                    self.niri.layer_shell_on_demand_focus = None;
+                    self.europa.layer_shell_on_demand_focus = None;
                 }
             }
             Action::FocusMonitorNext => {
-                if let Some(output) = self.niri.output_next() {
-                    self.niri.layout.focus_output(&output);
+                if let Some(output) = self.europa.output_next() {
+                    self.europa.layout.focus_output(&output);
                     if !self.maybe_warp_cursor_to_focus_centered() {
                         self.move_cursor_to_output(&output);
                     }
-                    self.niri.layer_shell_on_demand_focus = None;
+                    self.europa.layer_shell_on_demand_focus = None;
                 }
             }
             Action::FocusMonitor(output) => {
-                if let Some(output) = self.niri.output_by_name_match(&output).cloned() {
-                    self.niri.layout.focus_output(&output);
+                if let Some(output) = self.europa.output_by_name_match(&output).cloned() {
+                    self.europa.layout.focus_output(&output);
                     if !self.maybe_warp_cursor_to_focus_centered() {
                         self.move_cursor_to_output(&output);
                     }
-                    self.niri.layer_shell_on_demand_focus = None;
+                    self.europa.layer_shell_on_demand_focus = None;
                 }
             }
             Action::MoveWindowToMonitorLeft => {
-                if let Some(current_output) = self.niri.screenshot_ui.selection_output() {
-                    if let Some(target_output) = self.niri.output_left_of(current_output) {
+                if let Some(current_output) = self.europa.screenshot_ui.selection_output() {
+                    if let Some(target_output) = self.europa.output_left_of(current_output) {
                         self.move_cursor_to_output(&target_output);
-                        self.niri.screenshot_ui.move_to_output(target_output);
+                        self.europa.screenshot_ui.move_to_output(target_output);
                     }
-                } else if let Some(output) = self.niri.output_left() {
-                    self.niri
+                } else if let Some(output) = self.europa.output_left() {
+                    self.europa
                         .layout
                         .move_to_output(None, &output, None, ActivateWindow::Smart);
-                    self.niri.layout.focus_output(&output);
+                    self.europa.layout.focus_output(&output);
                     if !self.maybe_warp_cursor_to_focus_centered() {
                         self.move_cursor_to_output(&output);
                     }
                 }
             }
             Action::MoveWindowToMonitorRight => {
-                if let Some(current_output) = self.niri.screenshot_ui.selection_output() {
-                    if let Some(target_output) = self.niri.output_right_of(current_output) {
+                if let Some(current_output) = self.europa.screenshot_ui.selection_output() {
+                    if let Some(target_output) = self.europa.output_right_of(current_output) {
                         self.move_cursor_to_output(&target_output);
-                        self.niri.screenshot_ui.move_to_output(target_output);
+                        self.europa.screenshot_ui.move_to_output(target_output);
                     }
-                } else if let Some(output) = self.niri.output_right() {
-                    self.niri
+                } else if let Some(output) = self.europa.output_right() {
+                    self.europa
                         .layout
                         .move_to_output(None, &output, None, ActivateWindow::Smart);
-                    self.niri.layout.focus_output(&output);
+                    self.europa.layout.focus_output(&output);
                     if !self.maybe_warp_cursor_to_focus_centered() {
                         self.move_cursor_to_output(&output);
                     }
                 }
             }
             Action::MoveWindowToMonitorDown => {
-                if let Some(current_output) = self.niri.screenshot_ui.selection_output() {
-                    if let Some(target_output) = self.niri.output_down_of(current_output) {
+                if let Some(current_output) = self.europa.screenshot_ui.selection_output() {
+                    if let Some(target_output) = self.europa.output_down_of(current_output) {
                         self.move_cursor_to_output(&target_output);
-                        self.niri.screenshot_ui.move_to_output(target_output);
+                        self.europa.screenshot_ui.move_to_output(target_output);
                     }
-                } else if let Some(output) = self.niri.output_down() {
-                    self.niri
+                } else if let Some(output) = self.europa.output_down() {
+                    self.europa
                         .layout
                         .move_to_output(None, &output, None, ActivateWindow::Smart);
-                    self.niri.layout.focus_output(&output);
+                    self.europa.layout.focus_output(&output);
                     if !self.maybe_warp_cursor_to_focus_centered() {
                         self.move_cursor_to_output(&output);
                     }
                 }
             }
             Action::MoveWindowToMonitorUp => {
-                if let Some(current_output) = self.niri.screenshot_ui.selection_output() {
-                    if let Some(target_output) = self.niri.output_up_of(current_output) {
+                if let Some(current_output) = self.europa.screenshot_ui.selection_output() {
+                    if let Some(target_output) = self.europa.output_up_of(current_output) {
                         self.move_cursor_to_output(&target_output);
-                        self.niri.screenshot_ui.move_to_output(target_output);
+                        self.europa.screenshot_ui.move_to_output(target_output);
                     }
-                } else if let Some(output) = self.niri.output_up() {
-                    self.niri
+                } else if let Some(output) = self.europa.output_up() {
+                    self.europa
                         .layout
                         .move_to_output(None, &output, None, ActivateWindow::Smart);
-                    self.niri.layout.focus_output(&output);
+                    self.europa.layout.focus_output(&output);
                     if !self.maybe_warp_cursor_to_focus_centered() {
                         self.move_cursor_to_output(&output);
                     }
                 }
             }
             Action::MoveWindowToMonitorPrevious => {
-                if let Some(current_output) = self.niri.screenshot_ui.selection_output() {
-                    if let Some(target_output) = self.niri.output_previous_of(current_output) {
+                if let Some(current_output) = self.europa.screenshot_ui.selection_output() {
+                    if let Some(target_output) = self.europa.output_previous_of(current_output) {
                         self.move_cursor_to_output(&target_output);
-                        self.niri.screenshot_ui.move_to_output(target_output);
+                        self.europa.screenshot_ui.move_to_output(target_output);
                     }
-                } else if let Some(output) = self.niri.output_previous() {
-                    self.niri
+                } else if let Some(output) = self.europa.output_previous() {
+                    self.europa
                         .layout
                         .move_to_output(None, &output, None, ActivateWindow::Smart);
-                    self.niri.layout.focus_output(&output);
+                    self.europa.layout.focus_output(&output);
                     if !self.maybe_warp_cursor_to_focus_centered() {
                         self.move_cursor_to_output(&output);
                     }
                 }
             }
             Action::MoveWindowToMonitorNext => {
-                if let Some(current_output) = self.niri.screenshot_ui.selection_output() {
-                    if let Some(target_output) = self.niri.output_next_of(current_output) {
+                if let Some(current_output) = self.europa.screenshot_ui.selection_output() {
+                    if let Some(target_output) = self.europa.output_next_of(current_output) {
                         self.move_cursor_to_output(&target_output);
-                        self.niri.screenshot_ui.move_to_output(target_output);
+                        self.europa.screenshot_ui.move_to_output(target_output);
                     }
-                } else if let Some(output) = self.niri.output_next() {
-                    self.niri
+                } else if let Some(output) = self.europa.output_next() {
+                    self.europa
                         .layout
                         .move_to_output(None, &output, None, ActivateWindow::Smart);
-                    self.niri.layout.focus_output(&output);
+                    self.europa.layout.focus_output(&output);
                     if !self.maybe_warp_cursor_to_focus_centered() {
                         self.move_cursor_to_output(&output);
                     }
                 }
             }
             Action::MoveWindowToMonitor(output) => {
-                if let Some(output) = self.niri.output_by_name_match(&output).cloned() {
-                    if self.niri.screenshot_ui.is_open() {
+                if let Some(output) = self.europa.output_by_name_match(&output).cloned() {
+                    if self.europa.screenshot_ui.is_open() {
                         self.move_cursor_to_output(&output);
-                        self.niri.screenshot_ui.move_to_output(output);
+                        self.europa.screenshot_ui.move_to_output(output);
                     } else {
-                        self.niri
+                        self.europa
                             .layout
                             .move_to_output(None, &output, None, ActivateWindow::Smart);
-                        self.niri.layout.focus_output(&output);
+                        self.europa.layout.focus_output(&output);
                         if !self.maybe_warp_cursor_to_focus_centered() {
                             self.move_cursor_to_output(&output);
                         }
@@ -1883,18 +1883,18 @@ impl State {
                 }
             }
             Action::MoveWindowToMonitorById { id, output } => {
-                if let Some(output) = self.niri.output_by_name_match(&output).cloned() {
-                    let window = self.niri.layout.windows().find(|(_, m)| m.id().get() == id);
+                if let Some(output) = self.europa.output_by_name_match(&output).cloned() {
+                    let window = self.europa.layout.windows().find(|(_, m)| m.id().get() == id);
                     let window = window.map(|(_, m)| m.window.clone());
 
                     if let Some(window) = window {
                         let target_was_active = self
-                            .niri
+                            .europa
                             .layout
                             .active_output()
                             .is_some_and(|active| output == *active);
 
-                        self.niri.layout.move_to_output(
+                        self.europa.layout.move_to_output(
                             Some(&window),
                             &output,
                             None,
@@ -1903,7 +1903,7 @@ impl State {
 
                         // If the active output changed (window was moved and focused).
                         #[allow(clippy::collapsible_if)]
-                        if !target_was_active && self.niri.layout.active_output() == Some(&output) {
+                        if !target_was_active && self.europa.layout.active_output() == Some(&output) {
                             if !self.maybe_warp_cursor_to_focus_centered() {
                                 self.move_cursor_to_output(&output);
                             }
@@ -1912,97 +1912,97 @@ impl State {
                 }
             }
             Action::MoveColumnToMonitorLeft => {
-                if let Some(current_output) = self.niri.screenshot_ui.selection_output() {
-                    if let Some(target_output) = self.niri.output_left_of(current_output) {
+                if let Some(current_output) = self.europa.screenshot_ui.selection_output() {
+                    if let Some(target_output) = self.europa.output_left_of(current_output) {
                         self.move_cursor_to_output(&target_output);
-                        self.niri.screenshot_ui.move_to_output(target_output);
+                        self.europa.screenshot_ui.move_to_output(target_output);
                     }
-                } else if let Some(output) = self.niri.output_left() {
-                    self.niri.layout.move_column_to_output(&output, None, true);
-                    self.niri.layout.focus_output(&output);
+                } else if let Some(output) = self.europa.output_left() {
+                    self.europa.layout.move_column_to_output(&output, None, true);
+                    self.europa.layout.focus_output(&output);
                     if !self.maybe_warp_cursor_to_focus_centered() {
                         self.move_cursor_to_output(&output);
                     }
                 }
             }
             Action::MoveColumnToMonitorRight => {
-                if let Some(current_output) = self.niri.screenshot_ui.selection_output() {
-                    if let Some(target_output) = self.niri.output_right_of(current_output) {
+                if let Some(current_output) = self.europa.screenshot_ui.selection_output() {
+                    if let Some(target_output) = self.europa.output_right_of(current_output) {
                         self.move_cursor_to_output(&target_output);
-                        self.niri.screenshot_ui.move_to_output(target_output);
+                        self.europa.screenshot_ui.move_to_output(target_output);
                     }
-                } else if let Some(output) = self.niri.output_right() {
-                    self.niri.layout.move_column_to_output(&output, None, true);
-                    self.niri.layout.focus_output(&output);
+                } else if let Some(output) = self.europa.output_right() {
+                    self.europa.layout.move_column_to_output(&output, None, true);
+                    self.europa.layout.focus_output(&output);
                     if !self.maybe_warp_cursor_to_focus_centered() {
                         self.move_cursor_to_output(&output);
                     }
                 }
             }
             Action::MoveColumnToMonitorDown => {
-                if let Some(current_output) = self.niri.screenshot_ui.selection_output() {
-                    if let Some(target_output) = self.niri.output_down_of(current_output) {
+                if let Some(current_output) = self.europa.screenshot_ui.selection_output() {
+                    if let Some(target_output) = self.europa.output_down_of(current_output) {
                         self.move_cursor_to_output(&target_output);
-                        self.niri.screenshot_ui.move_to_output(target_output);
+                        self.europa.screenshot_ui.move_to_output(target_output);
                     }
-                } else if let Some(output) = self.niri.output_down() {
-                    self.niri.layout.move_column_to_output(&output, None, true);
-                    self.niri.layout.focus_output(&output);
+                } else if let Some(output) = self.europa.output_down() {
+                    self.europa.layout.move_column_to_output(&output, None, true);
+                    self.europa.layout.focus_output(&output);
                     if !self.maybe_warp_cursor_to_focus_centered() {
                         self.move_cursor_to_output(&output);
                     }
                 }
             }
             Action::MoveColumnToMonitorUp => {
-                if let Some(current_output) = self.niri.screenshot_ui.selection_output() {
-                    if let Some(target_output) = self.niri.output_up_of(current_output) {
+                if let Some(current_output) = self.europa.screenshot_ui.selection_output() {
+                    if let Some(target_output) = self.europa.output_up_of(current_output) {
                         self.move_cursor_to_output(&target_output);
-                        self.niri.screenshot_ui.move_to_output(target_output);
+                        self.europa.screenshot_ui.move_to_output(target_output);
                     }
-                } else if let Some(output) = self.niri.output_up() {
-                    self.niri.layout.move_column_to_output(&output, None, true);
-                    self.niri.layout.focus_output(&output);
+                } else if let Some(output) = self.europa.output_up() {
+                    self.europa.layout.move_column_to_output(&output, None, true);
+                    self.europa.layout.focus_output(&output);
                     if !self.maybe_warp_cursor_to_focus_centered() {
                         self.move_cursor_to_output(&output);
                     }
                 }
             }
             Action::MoveColumnToMonitorPrevious => {
-                if let Some(current_output) = self.niri.screenshot_ui.selection_output() {
-                    if let Some(target_output) = self.niri.output_previous_of(current_output) {
+                if let Some(current_output) = self.europa.screenshot_ui.selection_output() {
+                    if let Some(target_output) = self.europa.output_previous_of(current_output) {
                         self.move_cursor_to_output(&target_output);
-                        self.niri.screenshot_ui.move_to_output(target_output);
+                        self.europa.screenshot_ui.move_to_output(target_output);
                     }
-                } else if let Some(output) = self.niri.output_previous() {
-                    self.niri.layout.move_column_to_output(&output, None, true);
-                    self.niri.layout.focus_output(&output);
+                } else if let Some(output) = self.europa.output_previous() {
+                    self.europa.layout.move_column_to_output(&output, None, true);
+                    self.europa.layout.focus_output(&output);
                     if !self.maybe_warp_cursor_to_focus_centered() {
                         self.move_cursor_to_output(&output);
                     }
                 }
             }
             Action::MoveColumnToMonitorNext => {
-                if let Some(current_output) = self.niri.screenshot_ui.selection_output() {
-                    if let Some(target_output) = self.niri.output_next_of(current_output) {
+                if let Some(current_output) = self.europa.screenshot_ui.selection_output() {
+                    if let Some(target_output) = self.europa.output_next_of(current_output) {
                         self.move_cursor_to_output(&target_output);
-                        self.niri.screenshot_ui.move_to_output(target_output);
+                        self.europa.screenshot_ui.move_to_output(target_output);
                     }
-                } else if let Some(output) = self.niri.output_next() {
-                    self.niri.layout.move_column_to_output(&output, None, true);
-                    self.niri.layout.focus_output(&output);
+                } else if let Some(output) = self.europa.output_next() {
+                    self.europa.layout.move_column_to_output(&output, None, true);
+                    self.europa.layout.focus_output(&output);
                     if !self.maybe_warp_cursor_to_focus_centered() {
                         self.move_cursor_to_output(&output);
                     }
                 }
             }
             Action::MoveColumnToMonitor(output) => {
-                if let Some(output) = self.niri.output_by_name_match(&output).cloned() {
-                    if self.niri.screenshot_ui.is_open() {
+                if let Some(output) = self.europa.output_by_name_match(&output).cloned() {
+                    if self.europa.screenshot_ui.is_open() {
                         self.move_cursor_to_output(&output);
-                        self.niri.screenshot_ui.move_to_output(output);
+                        self.europa.screenshot_ui.move_to_output(output);
                     } else {
-                        self.niri.layout.move_column_to_output(&output, None, true);
-                        self.niri.layout.focus_output(&output);
+                        self.europa.layout.move_column_to_output(&output, None, true);
+                        self.europa.layout.focus_output(&output);
                         if !self.maybe_warp_cursor_to_focus_centered() {
                             self.move_cursor_to_output(&output);
                         }
@@ -2010,121 +2010,121 @@ impl State {
                 }
             }
             Action::SetColumnWidth(change) => {
-                if self.niri.screenshot_ui.is_open() {
-                    self.niri.screenshot_ui.set_width(change);
+                if self.europa.screenshot_ui.is_open() {
+                    self.europa.screenshot_ui.set_width(change);
 
                     // FIXME: granular
-                    self.niri.queue_redraw_all();
+                    self.europa.queue_redraw_all();
                 } else {
-                    self.niri.layout.set_column_width(change);
+                    self.europa.layout.set_column_width(change);
                 }
             }
             Action::SetWindowWidth(change) => {
-                if self.niri.screenshot_ui.is_open() {
-                    self.niri.screenshot_ui.set_width(change);
+                if self.europa.screenshot_ui.is_open() {
+                    self.europa.screenshot_ui.set_width(change);
 
                     // FIXME: granular
-                    self.niri.queue_redraw_all();
+                    self.europa.queue_redraw_all();
                 } else {
-                    self.niri.layout.set_window_width(None, change);
+                    self.europa.layout.set_window_width(None, change);
                 }
             }
             Action::SetWindowWidthById { id, change } => {
-                let window = self.niri.layout.windows().find(|(_, m)| m.id().get() == id);
+                let window = self.europa.layout.windows().find(|(_, m)| m.id().get() == id);
                 let window = window.map(|(_, m)| m.window.clone());
                 if let Some(window) = window {
-                    self.niri.layout.set_window_width(Some(&window), change);
+                    self.europa.layout.set_window_width(Some(&window), change);
                 }
             }
             Action::SetWindowHeight(change) => {
-                if self.niri.screenshot_ui.is_open() {
-                    self.niri.screenshot_ui.set_height(change);
+                if self.europa.screenshot_ui.is_open() {
+                    self.europa.screenshot_ui.set_height(change);
 
                     // FIXME: granular
-                    self.niri.queue_redraw_all();
+                    self.europa.queue_redraw_all();
                 } else {
-                    self.niri.layout.set_window_height(None, change);
+                    self.europa.layout.set_window_height(None, change);
                 }
             }
             Action::SetWindowHeightById { id, change } => {
-                let window = self.niri.layout.windows().find(|(_, m)| m.id().get() == id);
+                let window = self.europa.layout.windows().find(|(_, m)| m.id().get() == id);
                 let window = window.map(|(_, m)| m.window.clone());
                 if let Some(window) = window {
-                    self.niri.layout.set_window_height(Some(&window), change);
+                    self.europa.layout.set_window_height(Some(&window), change);
                 }
             }
             Action::ResetWindowHeight => {
-                self.niri.layout.reset_window_height(None);
+                self.europa.layout.reset_window_height(None);
             }
             Action::ResetWindowHeightById(id) => {
-                let window = self.niri.layout.windows().find(|(_, m)| m.id().get() == id);
+                let window = self.europa.layout.windows().find(|(_, m)| m.id().get() == id);
                 let window = window.map(|(_, m)| m.window.clone());
                 if let Some(window) = window {
-                    self.niri.layout.reset_window_height(Some(&window));
+                    self.europa.layout.reset_window_height(Some(&window));
                 }
             }
             Action::ExpandColumnToAvailableWidth => {
-                self.niri.layout.expand_column_to_available_width();
+                self.europa.layout.expand_column_to_available_width();
             }
             Action::ShowHotkeyOverlay => {
-                if self.niri.hotkey_overlay.show() {
-                    self.niri.queue_redraw_all();
+                if self.europa.hotkey_overlay.show() {
+                    self.europa.queue_redraw_all();
 
                     #[cfg(feature = "dbus")]
-                    self.niri.a11y_announce_hotkey_overlay();
+                    self.europa.a11y_announce_hotkey_overlay();
                 }
             }
             Action::MoveWorkspaceToMonitorLeft => {
-                if let Some(output) = self.niri.output_left() {
-                    self.niri.layout.move_workspace_to_output(&output);
+                if let Some(output) = self.europa.output_left() {
+                    self.europa.layout.move_workspace_to_output(&output);
                     if !self.maybe_warp_cursor_to_focus_centered() {
                         self.move_cursor_to_output(&output);
                     }
                 }
             }
             Action::MoveWorkspaceToMonitorRight => {
-                if let Some(output) = self.niri.output_right() {
-                    self.niri.layout.move_workspace_to_output(&output);
+                if let Some(output) = self.europa.output_right() {
+                    self.europa.layout.move_workspace_to_output(&output);
                     if !self.maybe_warp_cursor_to_focus_centered() {
                         self.move_cursor_to_output(&output);
                     }
                 }
             }
             Action::MoveWorkspaceToMonitorDown => {
-                if let Some(output) = self.niri.output_down() {
-                    self.niri.layout.move_workspace_to_output(&output);
+                if let Some(output) = self.europa.output_down() {
+                    self.europa.layout.move_workspace_to_output(&output);
                     if !self.maybe_warp_cursor_to_focus_centered() {
                         self.move_cursor_to_output(&output);
                     }
                 }
             }
             Action::MoveWorkspaceToMonitorUp => {
-                if let Some(output) = self.niri.output_up() {
-                    self.niri.layout.move_workspace_to_output(&output);
+                if let Some(output) = self.europa.output_up() {
+                    self.europa.layout.move_workspace_to_output(&output);
                     if !self.maybe_warp_cursor_to_focus_centered() {
                         self.move_cursor_to_output(&output);
                     }
                 }
             }
             Action::MoveWorkspaceToMonitorPrevious => {
-                if let Some(output) = self.niri.output_previous() {
-                    self.niri.layout.move_workspace_to_output(&output);
+                if let Some(output) = self.europa.output_previous() {
+                    self.europa.layout.move_workspace_to_output(&output);
                     if !self.maybe_warp_cursor_to_focus_centered() {
                         self.move_cursor_to_output(&output);
                     }
                 }
             }
             Action::MoveWorkspaceToMonitorNext => {
-                if let Some(output) = self.niri.output_next() {
-                    self.niri.layout.move_workspace_to_output(&output);
+                if let Some(output) = self.europa.output_next() {
+                    self.europa.layout.move_workspace_to_output(&output);
                     if !self.maybe_warp_cursor_to_focus_centered() {
                         self.move_cursor_to_output(&output);
                     }
                 }
             }
             Action::MoveWorkspaceToMonitor(new_output) => {
-                if let Some(new_output) = self.niri.output_by_name_match(&new_output).cloned() {
-                    if self.niri.layout.move_workspace_to_output(&new_output)
+                if let Some(new_output) = self.europa.output_by_name_match(&new_output).cloned() {
+                    if self.europa.layout.move_workspace_to_output(&new_output)
                         && !self.maybe_warp_cursor_to_focus_centered()
                     {
                         self.move_cursor_to_output(&new_output);
@@ -2136,11 +2136,11 @@ impl State {
                 reference,
             } => {
                 if let Some((output, old_idx)) =
-                    self.niri.find_output_and_workspace_index(reference)
+                    self.europa.find_output_and_workspace_index(reference)
                 {
-                    if let Some(new_output) = self.niri.output_by_name_match(&output_name).cloned()
+                    if let Some(new_output) = self.europa.output_by_name_match(&output_name).cloned()
                     {
-                        if self.niri.layout.move_workspace_to_output_by_id(
+                        if self.europa.layout.move_workspace_to_output_by_id(
                             old_idx,
                             output,
                             &new_output,
@@ -2154,68 +2154,68 @@ impl State {
                 }
             }
             Action::ToggleWindowFloating => {
-                self.niri.layout.toggle_window_floating(None);
+                self.europa.layout.toggle_window_floating(None);
                 // FIXME: granular
-                self.niri.queue_redraw_all();
+                self.europa.queue_redraw_all();
             }
             Action::ToggleWindowFloatingById(id) => {
-                let window = self.niri.layout.windows().find(|(_, m)| m.id().get() == id);
+                let window = self.europa.layout.windows().find(|(_, m)| m.id().get() == id);
                 let window = window.map(|(_, m)| m.window.clone());
                 if let Some(window) = window {
-                    self.niri.layout.toggle_window_floating(Some(&window));
+                    self.europa.layout.toggle_window_floating(Some(&window));
                     // FIXME: granular
-                    self.niri.queue_redraw_all();
+                    self.europa.queue_redraw_all();
                 }
             }
             Action::MoveWindowToFloating => {
-                self.niri.layout.set_window_floating(None, true);
+                self.europa.layout.set_window_floating(None, true);
                 // FIXME: granular
-                self.niri.queue_redraw_all();
+                self.europa.queue_redraw_all();
             }
             Action::MoveWindowToFloatingById(id) => {
-                let window = self.niri.layout.windows().find(|(_, m)| m.id().get() == id);
+                let window = self.europa.layout.windows().find(|(_, m)| m.id().get() == id);
                 let window = window.map(|(_, m)| m.window.clone());
                 if let Some(window) = window {
-                    self.niri.layout.set_window_floating(Some(&window), true);
+                    self.europa.layout.set_window_floating(Some(&window), true);
                     // FIXME: granular
-                    self.niri.queue_redraw_all();
+                    self.europa.queue_redraw_all();
                 }
             }
             Action::MoveWindowToTiling => {
-                self.niri.layout.set_window_floating(None, false);
+                self.europa.layout.set_window_floating(None, false);
                 // FIXME: granular
-                self.niri.queue_redraw_all();
+                self.europa.queue_redraw_all();
             }
             Action::MoveWindowToTilingById(id) => {
-                let window = self.niri.layout.windows().find(|(_, m)| m.id().get() == id);
+                let window = self.europa.layout.windows().find(|(_, m)| m.id().get() == id);
                 let window = window.map(|(_, m)| m.window.clone());
                 if let Some(window) = window {
-                    self.niri.layout.set_window_floating(Some(&window), false);
+                    self.europa.layout.set_window_floating(Some(&window), false);
                     // FIXME: granular
-                    self.niri.queue_redraw_all();
+                    self.europa.queue_redraw_all();
                 }
             }
             Action::FocusFloating => {
-                self.niri.layout.focus_floating();
+                self.europa.layout.focus_floating();
                 self.maybe_warp_cursor_to_focus();
                 // FIXME: granular
-                self.niri.queue_redraw_all();
+                self.europa.queue_redraw_all();
             }
             Action::FocusTiling => {
-                self.niri.layout.focus_tiling();
+                self.europa.layout.focus_tiling();
                 self.maybe_warp_cursor_to_focus();
                 // FIXME: granular
-                self.niri.queue_redraw_all();
+                self.europa.queue_redraw_all();
             }
             Action::SwitchFocusBetweenFloatingAndTiling => {
-                self.niri.layout.switch_focus_floating_tiling();
+                self.europa.layout.switch_focus_floating_tiling();
                 self.maybe_warp_cursor_to_focus();
                 // FIXME: granular
-                self.niri.queue_redraw_all();
+                self.europa.queue_redraw_all();
             }
             Action::MoveFloatingWindowById { id, x, y } => {
                 let window = if let Some(id) = id {
-                    let window = self.niri.layout.windows().find(|(_, m)| m.id().get() == id);
+                    let window = self.europa.layout.windows().find(|(_, m)| m.id().get() == id);
                     let window = window.map(|(_, m)| m.window.clone());
                     if window.is_none() {
                         return;
@@ -2225,15 +2225,15 @@ impl State {
                     None
                 };
 
-                self.niri
+                self.europa
                     .layout
                     .move_floating_window(window.as_ref(), x, y, true);
                 // FIXME: granular
-                self.niri.queue_redraw_all();
+                self.europa.queue_redraw_all();
             }
             Action::ToggleWindowRuleOpacity => {
                 let active_window = self
-                    .niri
+                    .europa
                     .layout
                     .active_workspace_mut()
                     .and_then(|ws| ws.active_window_mut());
@@ -2241,13 +2241,13 @@ impl State {
                     if window.rules().opacity.is_some_and(|o| o != 1.) {
                         window.toggle_ignore_opacity_window_rule();
                         // FIXME: granular
-                        self.niri.queue_redraw_all();
+                        self.europa.queue_redraw_all();
                     }
                 }
             }
             Action::ToggleWindowRuleOpacityById(id) => {
                 let window = self
-                    .niri
+                    .europa
                     .layout
                     .workspaces_mut()
                     .find_map(|ws| ws.windows_mut().find(|w| w.id().get() == id));
@@ -2255,13 +2255,13 @@ impl State {
                     if window.rules().opacity.is_some_and(|o| o != 1.) {
                         window.toggle_ignore_opacity_window_rule();
                         // FIXME: granular
-                        self.niri.queue_redraw_all();
+                        self.europa.queue_redraw_all();
                     }
                 }
             }
             Action::SetDynamicCastWindow => {
                 let id = self
-                    .niri
+                    .europa
                     .layout
                     .active_workspace()
                     .and_then(|ws| ws.active_window())
@@ -2271,15 +2271,15 @@ impl State {
                 }
             }
             Action::SetDynamicCastWindowById(id) => {
-                let layout = &self.niri.layout;
+                let layout = &self.europa.layout;
                 if layout.windows().any(|(_, mapped)| mapped.id().get() == id) {
                     self.set_dynamic_cast_target(CastTarget::Window { id });
                 }
             }
             Action::SetDynamicCastMonitor(output) => {
                 let output = match output {
-                    None => self.niri.layout.active_output(),
-                    Some(name) => self.niri.output_by_name_match(&name),
+                    None => self.europa.layout.active_output(),
+                    Some(name) => self.europa.output_by_name_match(&name),
                 };
                 if let Some(output) = output {
                     self.set_dynamic_cast_target(CastTarget::output(output));
@@ -2289,25 +2289,25 @@ impl State {
                 self.set_dynamic_cast_target(CastTarget::Nothing);
             }
             Action::StopCast(session_id) => {
-                self.niri.stop_cast(CastSessionId::from(session_id));
+                self.europa.stop_cast(CastSessionId::from(session_id));
             }
             Action::ToggleOverview => {
-                self.niri.layout.toggle_overview();
-                self.niri.queue_redraw_all();
+                self.europa.layout.toggle_overview();
+                self.europa.queue_redraw_all();
             }
             Action::OpenOverview => {
-                if self.niri.layout.open_overview() {
-                    self.niri.queue_redraw_all();
+                if self.europa.layout.open_overview() {
+                    self.europa.queue_redraw_all();
                 }
             }
             Action::CloseOverview => {
-                if self.niri.layout.close_overview() {
-                    self.niri.queue_redraw_all();
+                if self.europa.layout.close_overview() {
+                    self.europa.queue_redraw_all();
                 }
             }
             Action::ToggleWindowUrgent(id) => {
                 let window = self
-                    .niri
+                    .europa
                     .layout
                     .workspaces_mut()
                     .find_map(|ws| ws.windows_mut().find(|w| w.id().get() == id));
@@ -2315,32 +2315,32 @@ impl State {
                     let urgent = window.is_urgent();
                     window.set_urgent(!urgent);
                 }
-                self.niri.queue_redraw_all();
+                self.europa.queue_redraw_all();
             }
             Action::SetWindowUrgent(id) => {
                 let window = self
-                    .niri
+                    .europa
                     .layout
                     .workspaces_mut()
                     .find_map(|ws| ws.windows_mut().find(|w| w.id().get() == id));
                 if let Some(window) = window {
                     window.set_urgent(true);
                 }
-                self.niri.queue_redraw_all();
+                self.europa.queue_redraw_all();
             }
             Action::UnsetWindowUrgent(id) => {
                 let window = self
-                    .niri
+                    .europa
                     .layout
                     .workspaces_mut()
                     .find_map(|ws| ws.windows_mut().find(|w| w.id().get() == id));
                 if let Some(window) = window {
                     window.set_urgent(false);
                 }
-                self.niri.queue_redraw_all();
+                self.europa.queue_redraw_all();
             }
             Action::LoadConfigFile(path) => {
-                if let Some(watcher) = &self.niri.config_file_watcher {
+                if let Some(watcher) = &self.europa.config_file_watcher {
                     watcher.load_config(path);
                 }
             }
@@ -2348,32 +2348,32 @@ impl State {
                 self.confirm_mru();
             }
             Action::MruCancel => {
-                self.niri.cancel_mru();
+                self.europa.cancel_mru();
             }
             Action::MruAdvance {
                 direction,
                 scope,
                 filter,
             } => {
-                if self.niri.window_mru_ui.is_open() {
-                    self.niri.window_mru_ui.advance(direction, filter);
-                    self.niri.queue_redraw_mru_output();
-                } else if self.niri.config.borrow().recent_windows.on {
-                    self.niri.mru_apply_keyboard_commit();
+                if self.europa.window_mru_ui.is_open() {
+                    self.europa.window_mru_ui.advance(direction, filter);
+                    self.europa.queue_redraw_mru_output();
+                } else if self.europa.config.borrow().recent_windows.on {
+                    self.europa.mru_apply_keyboard_commit();
 
-                    let config = self.niri.config.borrow();
-                    let scope = scope.unwrap_or(self.niri.window_mru_ui.scope());
+                    let config = self.europa.config.borrow();
+                    let scope = scope.unwrap_or(self.europa.window_mru_ui.scope());
 
-                    let mut wmru = WindowMru::new(&self.niri);
+                    let mut wmru = WindowMru::new(&self.europa);
                     if !wmru.is_empty() {
                         wmru.set_scope(scope);
                         if let Some(filter) = filter {
                             wmru.set_filter(filter);
                         }
 
-                        if let Some(output) = self.niri.layout.active_output() {
-                            self.niri.window_mru_ui.open(
-                                self.niri.clock.clone(),
+                        if let Some(output) = self.europa.layout.active_output() {
+                            self.europa.window_mru_ui.open(
+                                self.europa.clock.clone(),
                                 wmru,
                                 output.clone(),
                             );
@@ -2382,21 +2382,21 @@ impl State {
                             // first one) is already focused. If nothing is focused, keep the first
                             // window (which is logically the "previously selected" one).
                             let keep_first = direction == MruDirection::Forward
-                                && self.niri.layout.focus().is_none();
+                                && self.europa.layout.focus().is_none();
                             if !keep_first {
-                                self.niri.window_mru_ui.advance(direction, None);
+                                self.europa.window_mru_ui.advance(direction, None);
                             }
 
                             drop(config);
-                            self.niri.queue_redraw_all();
+                            self.europa.queue_redraw_all();
                         }
                     }
                 }
             }
             Action::MruCloseCurrentWindow => {
-                if self.niri.window_mru_ui.is_open() {
-                    if let Some(id) = self.niri.window_mru_ui.current_window_id() {
-                        if let Some(w) = self.niri.find_window_by_id(id) {
+                if self.europa.window_mru_ui.is_open() {
+                    if let Some(id) = self.europa.window_mru_ui.current_window_id() {
+                        if let Some(w) = self.europa.find_window_by_id(id) {
                             if let Some(tl) = w.toplevel() {
                                 tl.send_close();
                             }
@@ -2405,51 +2405,51 @@ impl State {
                 }
             }
             Action::MruFirst => {
-                if self.niri.window_mru_ui.is_open() {
-                    self.niri.window_mru_ui.first();
-                    self.niri.queue_redraw_mru_output();
+                if self.europa.window_mru_ui.is_open() {
+                    self.europa.window_mru_ui.first();
+                    self.europa.queue_redraw_mru_output();
                 }
             }
             Action::MruLast => {
-                if self.niri.window_mru_ui.is_open() {
-                    self.niri.window_mru_ui.last();
-                    self.niri.queue_redraw_mru_output();
+                if self.europa.window_mru_ui.is_open() {
+                    self.europa.window_mru_ui.last();
+                    self.europa.queue_redraw_mru_output();
                 }
             }
             Action::MruSetScope(scope) => {
-                if self.niri.window_mru_ui.is_open() {
-                    self.niri.window_mru_ui.set_scope(scope);
-                    self.niri.queue_redraw_mru_output();
+                if self.europa.window_mru_ui.is_open() {
+                    self.europa.window_mru_ui.set_scope(scope);
+                    self.europa.queue_redraw_mru_output();
                 }
             }
             Action::MruCycleScope => {
-                if self.niri.window_mru_ui.is_open() {
-                    self.niri.window_mru_ui.cycle_scope();
-                    self.niri.queue_redraw_mru_output();
+                if self.europa.window_mru_ui.is_open() {
+                    self.europa.window_mru_ui.cycle_scope();
+                    self.europa.queue_redraw_mru_output();
                 }
             }
             Action::TestAction => {
                 #[cfg(test)]
                 {
-                    self.niri.test_action_count += 1;
+                    self.europa.test_action_count += 1;
                 }
             }
         }
     }
 
     fn on_pointer_motion<I: InputBackend>(&mut self, event: I::PointerMotionEvent) {
-        let was_inside_hot_corner = self.niri.pointer_inside_hot_corner;
+        let was_inside_hot_corner = self.europa.pointer_inside_hot_corner;
         // Any of the early returns here mean that the pointer is not inside the hot corner.
-        self.niri.pointer_inside_hot_corner = false;
+        self.europa.pointer_inside_hot_corner = false;
 
         // We need an output to be able to move the pointer.
-        if self.niri.global_space.outputs().next().is_none() {
+        if self.europa.global_space.outputs().next().is_none() {
             return;
         }
 
         let serial = SERIAL_COUNTER.next_serial();
 
-        let pointer = self.niri.seat.get_pointer().unwrap();
+        let pointer = self.europa.seat.get_pointer().unwrap();
 
         let pos = pointer.current_location();
 
@@ -2457,14 +2457,14 @@ impl State {
         let mut new_pos = pos + event.delta();
 
         // We received an event for the regular pointer, so show it now.
-        self.niri.pointer_visibility = PointerVisibility::Visible;
-        self.niri.tablet_cursor_location = None;
+        self.europa.pointer_visibility = PointerVisibility::Visible;
+        self.europa.tablet_cursor_location = None;
 
         // Check if we have an active pointer constraint.
         //
         // FIXME: ideally this should use the pointer focus with up-to-date global location.
         let mut pointer_confined = None;
-        if let Some(under) = &self.niri.pointer_contents.surface {
+        if let Some(under) = &self.europa.pointer_contents.surface {
             // No need to check if the pointer focus surface matches, because here we're checking
             // for an already-active constraint, and the constraint is deactivated when the focused
             // surface changes.
@@ -2531,7 +2531,7 @@ impl State {
             None
         });
         if let Some((output, horizontal)) = spatial_grab.flatten() {
-            if let Some(geo) = self.niri.global_space.output_geometry(&output) {
+            if let Some(geo) = self.europa.global_space.output_geometry(&output) {
                 let geo = geo.to_f64();
                 if horizontal {
                     new_pos.x = (new_pos.x - geo.loc.x).rem_euclid(geo.size.w) + geo.loc.x;
@@ -2544,17 +2544,17 @@ impl State {
         }
 
         if self
-            .niri
+            .europa
             .global_space
             .output_under(new_pos)
             .next()
             .is_none()
         {
             // We ended up outside the outputs and need to clip the movement.
-            if let Some(output) = self.niri.global_space.output_under(pos).next() {
+            if let Some(output) = self.europa.global_space.output_under(pos).next() {
                 // The pointer was previously on some output. Clip the movement against its
                 // boundaries.
-                let geom = self.niri.global_space.output_geometry(output).unwrap();
+                let geom = self.europa.global_space.output_geometry(output).unwrap();
                 new_pos.x = new_pos
                     .x
                     .clamp(geom.loc.x as f64, (geom.loc.x + geom.size.w - 1) as f64);
@@ -2564,30 +2564,30 @@ impl State {
             } else {
                 // The pointer was not on any output in the first place. Find one for it.
                 // Let's do the simple thing and just put it on the first output.
-                let output = self.niri.global_space.outputs().next().unwrap();
-                let geom = self.niri.global_space.output_geometry(output).unwrap();
+                let output = self.europa.global_space.outputs().next().unwrap();
+                let geom = self.europa.global_space.output_geometry(output).unwrap();
                 new_pos = center(geom).to_f64();
             }
         }
 
-        if let Some(output) = self.niri.screenshot_ui.selection_output() {
-            let geom = self.niri.global_space.output_geometry(output).unwrap();
+        if let Some(output) = self.europa.screenshot_ui.selection_output() {
+            let geom = self.europa.global_space.output_geometry(output).unwrap();
             let point = (new_pos - geom.loc.to_f64())
                 .to_physical(output.current_scale().fractional_scale())
                 .to_i32_round::<i32>();
 
-            self.niri.screenshot_ui.pointer_motion(point, None);
+            self.europa.screenshot_ui.pointer_motion(point, None);
         }
 
-        if let Some(mru_output) = self.niri.window_mru_ui.output() {
-            if let Some((output, pos_within_output)) = self.niri.output_under(new_pos) {
+        if let Some(mru_output) = self.europa.window_mru_ui.output() {
+            if let Some((output, pos_within_output)) = self.europa.output_under(new_pos) {
                 if mru_output == output {
-                    self.niri.window_mru_ui.pointer_motion(pos_within_output);
+                    self.europa.window_mru_ui.pointer_motion(pos_within_output);
                 }
             }
         }
 
-        let under = self.niri.contents_under(new_pos);
+        let under = self.europa.contents_under(new_pos);
 
         // Handle confined pointer.
         if let Some((focus_surface, region)) = pointer_confined {
@@ -2623,9 +2623,9 @@ impl State {
             }
         }
 
-        self.niri.handle_focus_follows_mouse(&under);
+        self.europa.handle_focus_follows_mouse(&under);
 
-        self.niri.pointer_contents.clone_from(&under);
+        self.europa.pointer_contents.clone_from(&under);
 
         pointer.motion(
             self,
@@ -2657,22 +2657,22 @@ impl State {
                     .with_grab(|_, grab| grab_allows_hot_corner(grab))
                     .unwrap_or(true)
             {
-                self.niri.layout.toggle_overview();
+                self.europa.layout.toggle_overview();
             }
-            self.niri.pointer_inside_hot_corner = true;
+            self.europa.pointer_inside_hot_corner = true;
         }
 
         // Activate a new confinement if necessary.
-        self.niri.maybe_activate_pointer_constraint();
+        self.europa.maybe_activate_pointer_constraint();
 
         // Inform the layout of an ongoing DnD operation.
         let is_dnd_grab = pointer
             .with_grab(|_, grab| Self::is_dnd_grab(grab.as_any()))
             .unwrap_or(false);
         if is_dnd_grab {
-            if let Some((output, pos_within_output)) = self.niri.output_under(new_pos) {
+            if let Some((output, pos_within_output)) = self.europa.output_under(new_pos) {
                 let output = output.clone();
-                self.niri.layout.dnd_update(output, pos_within_output);
+                self.europa.layout.dnd_update(output, pos_within_output);
             }
         }
 
@@ -2682,16 +2682,16 @@ impl State {
 
         // Redraw to update the cursor position.
         // FIXME: redraw only outputs overlapping the cursor.
-        self.niri.queue_redraw_all();
+        self.europa.queue_redraw_all();
     }
 
     fn on_pointer_motion_absolute<I: InputBackend>(
         &mut self,
         event: I::PointerMotionAbsoluteEvent,
     ) {
-        let was_inside_hot_corner = self.niri.pointer_inside_hot_corner;
+        let was_inside_hot_corner = self.europa.pointer_inside_hot_corner;
         // Any of the early returns here mean that the pointer is not inside the hot corner.
-        self.niri.pointer_inside_hot_corner = false;
+        self.europa.pointer_inside_hot_corner = false;
 
         let Some(pos) = self.compute_absolute_location(&event, None).or_else(|| {
             self.global_bounding_rectangle().map(|output_geo| {
@@ -2703,30 +2703,30 @@ impl State {
 
         let serial = SERIAL_COUNTER.next_serial();
 
-        let pointer = self.niri.seat.get_pointer().unwrap();
+        let pointer = self.europa.seat.get_pointer().unwrap();
 
-        if let Some(output) = self.niri.screenshot_ui.selection_output() {
-            let geom = self.niri.global_space.output_geometry(output).unwrap();
+        if let Some(output) = self.europa.screenshot_ui.selection_output() {
+            let geom = self.europa.global_space.output_geometry(output).unwrap();
             let point = (pos - geom.loc.to_f64())
                 .to_physical(output.current_scale().fractional_scale())
                 .to_i32_round::<i32>();
 
-            self.niri.screenshot_ui.pointer_motion(point, None);
+            self.europa.screenshot_ui.pointer_motion(point, None);
         }
 
-        if let Some(mru_output) = self.niri.window_mru_ui.output() {
-            if let Some((output, pos_within_output)) = self.niri.output_under(pos) {
+        if let Some(mru_output) = self.europa.window_mru_ui.output() {
+            if let Some((output, pos_within_output)) = self.europa.output_under(pos) {
                 if mru_output == output {
-                    self.niri.window_mru_ui.pointer_motion(pos_within_output);
+                    self.europa.window_mru_ui.pointer_motion(pos_within_output);
                 }
             }
         }
 
-        let under = self.niri.contents_under(pos);
+        let under = self.europa.contents_under(pos);
 
-        self.niri.handle_focus_follows_mouse(&under);
+        self.europa.handle_focus_follows_mouse(&under);
 
-        self.niri.pointer_contents.clone_from(&under);
+        self.europa.pointer_contents.clone_from(&under);
 
         pointer.motion(
             self,
@@ -2748,27 +2748,27 @@ impl State {
                     .with_grab(|_, grab| grab_allows_hot_corner(grab))
                     .unwrap_or(true)
             {
-                self.niri.layout.toggle_overview();
+                self.europa.layout.toggle_overview();
             }
-            self.niri.pointer_inside_hot_corner = true;
+            self.europa.pointer_inside_hot_corner = true;
         }
 
-        self.niri.maybe_activate_pointer_constraint();
+        self.europa.maybe_activate_pointer_constraint();
 
         // We moved the pointer, show it.
-        self.niri.pointer_visibility = PointerVisibility::Visible;
+        self.europa.pointer_visibility = PointerVisibility::Visible;
 
         // We moved the regular pointer, so show it now.
-        self.niri.tablet_cursor_location = None;
+        self.europa.tablet_cursor_location = None;
 
         // Inform the layout of an ongoing DnD operation.
         let is_dnd_grab = pointer
             .with_grab(|_, grab| Self::is_dnd_grab(grab.as_any()))
             .unwrap_or(false);
         if is_dnd_grab {
-            if let Some((output, pos_within_output)) = self.niri.output_under(pos) {
+            if let Some((output, pos_within_output)) = self.europa.output_under(pos) {
                 let output = output.clone();
-                self.niri.layout.dnd_update(output, pos_within_output);
+                self.europa.layout.dnd_update(output, pos_within_output);
             }
         }
 
@@ -2778,11 +2778,11 @@ impl State {
 
         // Redraw to update the cursor position.
         // FIXME: redraw only outputs overlapping the cursor.
-        self.niri.queue_redraw_all();
+        self.europa.queue_redraw_all();
     }
 
     fn on_pointer_button<I: InputBackend>(&mut self, event: I::PointerButtonEvent) {
-        let pointer = self.niri.seat.get_pointer().unwrap();
+        let pointer = self.europa.seat.get_pointer().unwrap();
 
         let serial = SERIAL_COUNTER.next_serial();
 
@@ -2792,41 +2792,41 @@ impl State {
 
         let button_state = event.state();
 
-        let mod_key = self.backend.mod_key(&self.niri.config.borrow());
+        let mod_key = self.backend.mod_key(&self.europa.config.borrow());
 
         // Ignore release events for mouse clicks that triggered a bind.
-        if self.niri.suppressed_buttons.remove(&button_code) {
+        if self.europa.suppressed_buttons.remove(&button_code) {
             return;
         }
 
-        let mods = self.niri.seat.get_keyboard().unwrap().modifier_state();
+        let mods = self.europa.seat.get_keyboard().unwrap().modifier_state();
         let modifiers = modifiers_from_state(mods);
         let mod_down = modifiers.contains(mod_key.to_modifiers());
 
         if ButtonState::Pressed == button_state {
             let mut is_mru_open = false;
-            if let Some(mru_output) = self.niri.window_mru_ui.output() {
+            if let Some(mru_output) = self.europa.window_mru_ui.output() {
                 is_mru_open = true;
                 if let Some(MouseButton::Left) = button {
                     let location = pointer.current_location();
-                    let (output, pos_within_output) = self.niri.output_under(location).unwrap();
+                    let (output, pos_within_output) = self.europa.output_under(location).unwrap();
                     if mru_output == output {
-                        let id = self.niri.window_mru_ui.pointer_motion(pos_within_output);
+                        let id = self.europa.window_mru_ui.pointer_motion(pos_within_output);
                         if id.is_some() {
                             self.confirm_mru();
                         } else {
-                            self.niri.cancel_mru();
+                            self.europa.cancel_mru();
                         }
                     } else {
-                        self.niri.cancel_mru();
+                        self.europa.cancel_mru();
                     }
 
-                    self.niri.suppressed_buttons.insert(button_code);
+                    self.europa.suppressed_buttons.insert(button_code);
                     return;
                 }
             }
 
-            if is_mru_open || self.niri.mods_with_mouse_binds.contains(&modifiers) {
+            if is_mru_open || self.europa.mods_with_mouse_binds.contains(&modifiers) {
                 if let Some(bind) = match button {
                     Some(MouseButton::Left) => Some(Trigger::MouseLeft),
                     Some(MouseButton::Right) => Some(Trigger::MouseRight),
@@ -2836,32 +2836,32 @@ impl State {
                     _ => None,
                 }
                 .and_then(|trigger| {
-                    let config = self.niri.config.borrow();
+                    let config = self.europa.config.borrow();
                     let bindings =
-                        make_binds_iter(&config, &mut self.niri.window_mru_ui, modifiers);
+                        make_binds_iter(&config, &mut self.europa.window_mru_ui, modifiers);
                     find_configured_bind(bindings, mod_key, trigger, mods)
                 })
                 .filter(|bind| {
-                    !self.niri.screenshot_ui.is_open() || allowed_during_screenshot(&bind.action)
+                    !self.europa.screenshot_ui.is_open() || allowed_during_screenshot(&bind.action)
                 }) {
-                    self.niri.suppressed_buttons.insert(button_code);
+                    self.europa.suppressed_buttons.insert(button_code);
                     self.handle_bind(bind.clone());
                     return;
                 };
             }
 
             // We received an event for the regular pointer, so show it now.
-            self.niri.pointer_visibility = PointerVisibility::Visible;
-            self.niri.tablet_cursor_location = None;
+            self.europa.pointer_visibility = PointerVisibility::Visible;
+            self.europa.tablet_cursor_location = None;
 
-            let is_overview_open = self.niri.layout.is_overview_open();
+            let is_overview_open = self.europa.layout.is_overview_open();
 
             if is_overview_open && !pointer.is_grabbed() && button == Some(MouseButton::Right) {
-                if let Some((output, ws)) = self.niri.workspace_under_cursor(true) {
+                if let Some((output, ws)) = self.europa.workspace_under_cursor(true) {
                     let ws_id = ws.id();
-                    let ws_idx = self.niri.layout.find_workspace_by_id(ws_id).unwrap().0;
+                    let ws_idx = self.europa.layout.find_workspace_by_id(ws_id).unwrap().0;
 
-                    self.niri.layout.focus_output(&output);
+                    self.europa.layout.focus_output(&output);
 
                     let location = pointer.current_location();
                     let start_data = PointerGrabStartData {
@@ -2869,29 +2869,29 @@ impl State {
                         button: button_code,
                         location,
                     };
-                    self.niri
+                    self.europa
                         .layout
                         .view_offset_gesture_begin(&output, Some(ws_idx), false);
                     let grab = SpatialMovementGrab::new(start_data, output, ws_id, true);
                     pointer.set_grab(self, grab, serial, Focus::Clear);
-                    self.niri
+                    self.europa
                         .cursor_manager
                         .set_cursor_image(CursorImageStatus::Named(CursorIcon::AllScroll));
 
                     // FIXME: granular.
-                    self.niri.queue_redraw_all();
+                    self.europa.queue_redraw_all();
                     return;
                 }
             }
 
             if button == Some(MouseButton::Middle) && !pointer.is_grabbed() && mod_down {
                 let output_ws = if is_overview_open {
-                    self.niri.workspace_under_cursor(true)
+                    self.europa.workspace_under_cursor(true)
                 } else {
                     // We don't want to accidentally "catch" the wrong workspace during
                     // animations.
-                    self.niri.output_under_cursor().and_then(|output| {
-                        let mon = self.niri.layout.monitor_for_output(&output)?;
+                    self.europa.output_under_cursor().and_then(|output| {
+                        let mon = self.europa.layout.monitor_for_output(&output)?;
                         Some((output, mon.active_workspace_ref()))
                     })
                 };
@@ -2899,7 +2899,7 @@ impl State {
                 if let Some((output, ws)) = output_ws {
                     let ws_id = ws.id();
 
-                    self.niri.layout.focus_output(&output);
+                    self.europa.layout.focus_output(&output);
 
                     let location = pointer.current_location();
                     let start_data = PointerGrabStartData {
@@ -2909,12 +2909,12 @@ impl State {
                     };
                     let grab = SpatialMovementGrab::new(start_data, output, ws_id, false);
                     pointer.set_grab(self, grab, serial, Focus::Clear);
-                    self.niri
+                    self.europa
                         .cursor_manager
                         .set_cursor_image(CursorImageStatus::Named(CursorIcon::AllScroll));
 
                     // FIXME: granular.
-                    self.niri.queue_redraw_all();
+                    self.europa.queue_redraw_all();
 
                     // Don't activate the window under the cursor to avoid unnecessary
                     // scrolling when e.g. Mod+MMB clicking on a partially off-screen window.
@@ -2922,7 +2922,7 @@ impl State {
                 }
             }
 
-            if let Some(mapped) = self.niri.window_under_cursor() {
+            if let Some(mapped) = self.europa.window_under_cursor() {
                 let window = mapped.window.clone();
 
                 // Check if we need to start an interactive move.
@@ -2931,7 +2931,7 @@ impl State {
                         let location = pointer.current_location();
 
                         if !is_overview_open {
-                            self.niri.layout.activate_window(&window);
+                            self.europa.layout.activate_window(&window);
                         }
 
                         let start_data = PointerGrabStartData {
@@ -2952,7 +2952,7 @@ impl State {
                             // In the overview, we click to activate window and close the overview,
                             // in this case setting the cursor right away would be distracting.
                             if !is_overview_open {
-                                self.niri
+                                self.europa
                                     .cursor_manager
                                     .set_cursor_image(CursorImageStatus::Named(icon));
                             }
@@ -2962,9 +2962,9 @@ impl State {
                 // Check if we need to start an interactive resize.
                 else if button == Some(MouseButton::Right) && !pointer.is_grabbed() && mod_down {
                     let location = pointer.current_location();
-                    let (output, pos_within_output) = self.niri.output_under(location).unwrap();
+                    let (output, pos_within_output) = self.europa.output_under(location).unwrap();
                     let edges = self
-                        .niri
+                        .europa
                         .layout
                         .resize_edges_under(output, pos_within_output)
                         .unwrap_or(ResizeEdge::empty());
@@ -2993,23 +2993,23 @@ impl State {
                                 if intersection.intersects(ResizeEdge::LEFT_RIGHT) {
                                     // FIXME: don't activate once we can pass specific windows
                                     // to actions.
-                                    self.niri.layout.activate_window(&window);
-                                    self.niri.layout.toggle_full_width();
+                                    self.europa.layout.activate_window(&window);
+                                    self.europa.layout.toggle_full_width();
                                 }
                                 if intersection.intersects(ResizeEdge::TOP_BOTTOM) {
-                                    self.niri.layout.activate_window(&window);
-                                    self.niri.layout.reset_window_height(Some(&window));
+                                    self.europa.layout.activate_window(&window);
+                                    self.europa.layout.reset_window_height(Some(&window));
                                 }
                                 // FIXME: granular.
-                                self.niri.queue_redraw_all();
+                                self.europa.queue_redraw_all();
                                 return;
                             }
                         }
 
-                        self.niri.layout.activate_window(&window);
+                        self.europa.layout.activate_window(&window);
 
                         if self
-                            .niri
+                            .europa
                             .layout
                             .interactive_resize_begin(window.clone(), edges)
                         {
@@ -3021,7 +3021,7 @@ impl State {
                             let start_data = AnyStartData::Pointer(start_data);
                             let grab = ResizeGrab::new(start_data, window.clone());
                             pointer.set_grab(self, grab, serial, Focus::Clear);
-                            self.niri
+                            self.europa
                                 .cursor_manager
                                 .set_cursor_image(CursorImageStatus::Named(edges.cursor_icon()));
                         }
@@ -3029,67 +3029,67 @@ impl State {
                 }
 
                 if !is_overview_open {
-                    self.niri.layout.activate_window(&window);
+                    self.europa.layout.activate_window(&window);
                 }
 
                 // FIXME: granular.
-                self.niri.queue_redraw_all();
+                self.europa.queue_redraw_all();
             } else if let Some((output, ws)) = is_overview_open
-                .then(|| self.niri.workspace_under_cursor(false))
+                .then(|| self.europa.workspace_under_cursor(false))
                 .flatten()
             {
-                let ws_idx = self.niri.layout.find_workspace_by_id(ws.id()).unwrap().0;
+                let ws_idx = self.europa.layout.find_workspace_by_id(ws.id()).unwrap().0;
 
-                self.niri.layout.focus_output(&output);
-                self.niri.layout.toggle_overview_to_workspace(ws_idx);
-
-                // FIXME: granular.
-                self.niri.queue_redraw_all();
-            } else if let Some(output) = self.niri.output_under_cursor() {
-                self.niri.layout.focus_output(&output);
+                self.europa.layout.focus_output(&output);
+                self.europa.layout.toggle_overview_to_workspace(ws_idx);
 
                 // FIXME: granular.
-                self.niri.queue_redraw_all();
+                self.europa.queue_redraw_all();
+            } else if let Some(output) = self.europa.output_under_cursor() {
+                self.europa.layout.focus_output(&output);
+
+                // FIXME: granular.
+                self.europa.queue_redraw_all();
             }
         };
 
         self.update_pointer_contents();
 
         if ButtonState::Pressed == button_state {
-            let layer_under = self.niri.pointer_contents.layer.clone();
-            self.niri.focus_layer_surface_if_on_demand(layer_under);
+            let layer_under = self.europa.pointer_contents.layer.clone();
+            self.europa.focus_layer_surface_if_on_demand(layer_under);
         }
 
-        if button == Some(MouseButton::Left) && self.niri.screenshot_ui.is_open() {
+        if button == Some(MouseButton::Left) && self.europa.screenshot_ui.is_open() {
             if button_state == ButtonState::Pressed {
                 let pos = pointer.current_location();
 
                 // If we'll be moving the existing selection, use the selection output.
                 let output = if mod_down {
-                    self.niri.screenshot_ui.selection_output()
+                    self.europa.screenshot_ui.selection_output()
                 } else {
-                    self.niri.output_under(pos).map(|(out, _)| out)
+                    self.europa.output_under(pos).map(|(out, _)| out)
                 };
 
                 if let Some(output) = output.cloned() {
-                    let geom = self.niri.global_space.output_geometry(&output).unwrap();
+                    let geom = self.europa.global_space.output_geometry(&output).unwrap();
                     let point = (pos - geom.loc.to_f64())
                         .to_physical(output.current_scale().fractional_scale())
                         .to_i32_round();
 
                     if self
-                        .niri
+                        .europa
                         .screenshot_ui
                         .pointer_down(output, point, None, mod_down)
                     {
-                        self.niri.queue_redraw_all();
+                        self.europa.queue_redraw_all();
                     }
                 }
-            } else if let Some(capture) = self.niri.screenshot_ui.pointer_up(None) {
+            } else if let Some(capture) = self.europa.screenshot_ui.pointer_up(None) {
                 if capture {
                     self.confirm_screenshot(true);
                 } else {
-                    self.niri.queue_redraw_all();
+                    self.europa.queue_redraw_all();
                 }
             }
         }
@@ -3107,24 +3107,24 @@ impl State {
     }
 
     fn on_pointer_axis<I: InputBackend>(&mut self, event: I::PointerAxisEvent) {
-        let pointer = &self.niri.seat.get_pointer().unwrap();
+        let pointer = &self.europa.seat.get_pointer().unwrap();
 
         let source = event.source();
 
-        let mod_key = self.backend.mod_key(&self.niri.config.borrow());
+        let mod_key = self.backend.mod_key(&self.europa.config.borrow());
 
         // We received an event for the regular pointer, so show it now. This is also needed for
         // update_pointer_contents() below to return the real contents, necessary for the pointer
         // axis event to reach the window.
-        self.niri.pointer_visibility = PointerVisibility::Visible;
-        self.niri.tablet_cursor_location = None;
+        self.europa.pointer_visibility = PointerVisibility::Visible;
+        self.europa.tablet_cursor_location = None;
 
         let timestamp = Duration::from_micros(event.time().micros());
 
         let horizontal_amount_v120 = event.amount_v120(Axis::Horizontal);
         let vertical_amount_v120 = event.amount_v120(Axis::Vertical);
 
-        let is_overview_open = self.niri.layout.is_overview_open();
+        let is_overview_open = self.europa.layout.is_overview_open();
 
         // We should only handle scrolling in the overview if the pointer is not over a (top or
         // overlay) layer surface.
@@ -3134,10 +3134,10 @@ impl State {
             // updating the pointer contents.
             pointer
                 .current_focus()
-                .map(|surface| self.niri.find_root_shell_surface(&surface))
+                .map(|surface| self.europa.find_root_shell_surface(&surface))
                 .is_none_or(|root| {
                     !self
-                        .niri
+                        .europa
                         .mapped_layer_surfaces
                         .keys()
                         .any(|layer| *layer.wl_surface() == root)
@@ -3146,20 +3146,20 @@ impl State {
             false
         };
 
-        let is_mru_open = self.niri.window_mru_ui.is_open();
+        let is_mru_open = self.europa.window_mru_ui.is_open();
 
         // Handle wheel scroll bindings.
         if source == AxisSource::Wheel {
             // If we have a scroll bind with current modifiers, then accumulate and don't pass to
             // Wayland. If there's no bind, reset the accumulator.
-            let mods = self.niri.seat.get_keyboard().unwrap().modifier_state();
+            let mods = self.europa.seat.get_keyboard().unwrap().modifier_state();
             let modifiers = modifiers_from_state(mods);
             let should_handle = should_handle_in_overview
                 || is_mru_open
-                || self.niri.mods_with_wheel_binds.contains(&modifiers);
+                || self.europa.mods_with_wheel_binds.contains(&modifiers);
             if should_handle {
                 let horizontal = horizontal_amount_v120.unwrap_or(0.);
-                let ticks = self.niri.horizontal_wheel_tracker.accumulate(horizontal);
+                let ticks = self.europa.horizontal_wheel_tracker.accumulate(horizontal);
                 if ticks != 0 {
                     let (bind_left, bind_right) =
                         if should_handle_in_overview && modifiers.is_empty() {
@@ -3189,9 +3189,9 @@ impl State {
                             });
                             (bind_left, bind_right)
                         } else {
-                            let config = self.niri.config.borrow();
+                            let config = self.europa.config.borrow();
                             let bindings =
-                                make_binds_iter(&config, &mut self.niri.window_mru_ui, modifiers);
+                                make_binds_iter(&config, &mut self.europa.window_mru_ui, modifiers);
                             let bind_left = find_configured_bind(
                                 bindings.clone(),
                                 mod_key,
@@ -3199,7 +3199,7 @@ impl State {
                                 mods,
                             )
                             .filter(|bind| {
-                                !self.niri.screenshot_ui.is_open()
+                                !self.europa.screenshot_ui.is_open()
                                     || allowed_during_screenshot(&bind.action)
                             });
                             let bind_right = find_configured_bind(
@@ -3209,7 +3209,7 @@ impl State {
                                 mods,
                             )
                             .filter(|bind| {
-                                !self.niri.screenshot_ui.is_open()
+                                !self.europa.screenshot_ui.is_open()
                                     || allowed_during_screenshot(&bind.action)
                             });
                             (bind_left, bind_right)
@@ -3228,7 +3228,7 @@ impl State {
                 }
 
                 let vertical = vertical_amount_v120.unwrap_or(0.);
-                let ticks = self.niri.vertical_wheel_tracker.accumulate(vertical);
+                let ticks = self.europa.vertical_wheel_tracker.accumulate(vertical);
                 if ticks != 0 {
                     let (bind_up, bind_down) = if should_handle_in_overview && modifiers.is_empty()
                     {
@@ -3284,9 +3284,9 @@ impl State {
                         });
                         (bind_up, bind_down)
                     } else {
-                        let config = self.niri.config.borrow();
+                        let config = self.europa.config.borrow();
                         let bindings =
-                            make_binds_iter(&config, &mut self.niri.window_mru_ui, modifiers);
+                            make_binds_iter(&config, &mut self.europa.window_mru_ui, modifiers);
                         let bind_up = find_configured_bind(
                             bindings.clone(),
                             mod_key,
@@ -3294,13 +3294,13 @@ impl State {
                             mods,
                         )
                         .filter(|bind| {
-                            !self.niri.screenshot_ui.is_open()
+                            !self.europa.screenshot_ui.is_open()
                                 || allowed_during_screenshot(&bind.action)
                         });
                         let bind_down =
                             find_configured_bind(bindings, mod_key, Trigger::WheelScrollDown, mods)
                                 .filter(|bind| {
-                                    !self.niri.screenshot_ui.is_open()
+                                    !self.europa.screenshot_ui.is_open()
                                         || allowed_during_screenshot(&bind.action)
                                 });
                         (bind_up, bind_down)
@@ -3320,8 +3320,8 @@ impl State {
 
                 return;
             } else {
-                self.niri.horizontal_wheel_tracker.reset();
-                self.niri.vertical_wheel_tracker.reset();
+                self.europa.horizontal_wheel_tracker.reset();
+                self.europa.vertical_wheel_tracker.reset();
             }
         }
 
@@ -3330,7 +3330,7 @@ impl State {
 
         // Handle touchpad and continuous scroll bindings.
         if source == AxisSource::Finger || source == AxisSource::Continuous {
-            let mods = self.niri.seat.get_keyboard().unwrap().modifier_state();
+            let mods = self.europa.seat.get_keyboard().unwrap().modifier_state();
             let modifiers = modifiers_from_state(mods);
 
             let horizontal = horizontal_amount.unwrap_or(0.);
@@ -3340,21 +3340,21 @@ impl State {
                 let mut redraw = false;
 
                 let action = self
-                    .niri
+                    .europa
                     .overview_scroll_swipe_gesture
                     .update(horizontal, vertical);
-                let is_vertical = self.niri.overview_scroll_swipe_gesture.is_vertical();
+                let is_vertical = self.europa.overview_scroll_swipe_gesture.is_vertical();
 
                 if action.end() {
                     if is_vertical {
                         redraw |= self
-                            .niri
+                            .europa
                             .layout
                             .workspace_switch_gesture_end(Some(true))
                             .is_some();
                     } else {
                         redraw |= self
-                            .niri
+                            .europa
                             .layout
                             .view_offset_gesture_end(Some(true))
                             .is_some();
@@ -3363,8 +3363,8 @@ impl State {
                     // Maybe begin, then update.
                     if is_vertical {
                         if action.begin() {
-                            if let Some(output) = self.niri.output_under_cursor() {
-                                self.niri
+                            if let Some(output) = self.europa.output_under_cursor() {
+                                self.europa
                                     .layout
                                     .workspace_switch_gesture_begin(&output, true);
                                 redraw = true;
@@ -3372,7 +3372,7 @@ impl State {
                         }
 
                         let res = self
-                            .niri
+                            .europa
                             .layout
                             .workspace_switch_gesture_update(vertical, timestamp, true);
                         if let Some(Some(_)) = res {
@@ -3380,12 +3380,12 @@ impl State {
                         }
                     } else {
                         if action.begin() {
-                            if let Some((output, ws)) = self.niri.workspace_under_cursor(true) {
+                            if let Some((output, ws)) = self.europa.workspace_under_cursor(true) {
                                 let ws_id = ws.id();
                                 let ws_idx =
-                                    self.niri.layout.find_workspace_by_id(ws_id).unwrap().0;
+                                    self.europa.layout.find_workspace_by_id(ws_id).unwrap().0;
 
-                                self.niri.layout.view_offset_gesture_begin(
+                                self.europa.layout.view_offset_gesture_begin(
                                     &output,
                                     Some(ws_idx),
                                     true,
@@ -3395,7 +3395,7 @@ impl State {
                         }
 
                         let res = self
-                            .niri
+                            .europa
                             .layout
                             .view_offset_gesture_update(horizontal, timestamp, true);
                         if let Some(Some(_)) = res {
@@ -3405,41 +3405,41 @@ impl State {
                 }
 
                 if redraw {
-                    self.niri.queue_redraw_all();
+                    self.europa.queue_redraw_all();
                 }
 
                 return;
             } else {
                 let mut redraw = false;
-                if self.niri.overview_scroll_swipe_gesture.reset() {
-                    if self.niri.overview_scroll_swipe_gesture.is_vertical() {
+                if self.europa.overview_scroll_swipe_gesture.reset() {
+                    if self.europa.overview_scroll_swipe_gesture.is_vertical() {
                         redraw |= self
-                            .niri
+                            .europa
                             .layout
                             .workspace_switch_gesture_end(Some(true))
                             .is_some();
                     } else {
                         redraw |= self
-                            .niri
+                            .europa
                             .layout
                             .view_offset_gesture_end(Some(true))
                             .is_some();
                     }
                 }
                 if redraw {
-                    self.niri.queue_redraw_all();
+                    self.europa.queue_redraw_all();
                 }
             }
 
-            if is_mru_open || self.niri.mods_with_finger_scroll_binds.contains(&modifiers) {
+            if is_mru_open || self.europa.mods_with_finger_scroll_binds.contains(&modifiers) {
                 let ticks = self
-                    .niri
+                    .europa
                     .horizontal_finger_scroll_tracker
                     .accumulate(horizontal);
                 if ticks != 0 {
-                    let config = self.niri.config.borrow();
+                    let config = self.europa.config.borrow();
                     let bindings =
-                        make_binds_iter(&config, &mut self.niri.window_mru_ui, modifiers);
+                        make_binds_iter(&config, &mut self.europa.window_mru_ui, modifiers);
                     let bind_left = find_configured_bind(
                         bindings.clone(),
                         mod_key,
@@ -3447,13 +3447,13 @@ impl State {
                         mods,
                     )
                     .filter(|bind| {
-                        !self.niri.screenshot_ui.is_open()
+                        !self.europa.screenshot_ui.is_open()
                             || allowed_during_screenshot(&bind.action)
                     });
                     let bind_right =
                         find_configured_bind(bindings, mod_key, Trigger::TouchpadScrollRight, mods)
                             .filter(|bind| {
-                                !self.niri.screenshot_ui.is_open()
+                                !self.europa.screenshot_ui.is_open()
                                     || allowed_during_screenshot(&bind.action)
                             });
                     drop(config);
@@ -3471,13 +3471,13 @@ impl State {
                 }
 
                 let ticks = self
-                    .niri
+                    .europa
                     .vertical_finger_scroll_tracker
                     .accumulate(vertical);
                 if ticks != 0 {
-                    let config = self.niri.config.borrow();
+                    let config = self.europa.config.borrow();
                     let bindings =
-                        make_binds_iter(&config, &mut self.niri.window_mru_ui, modifiers);
+                        make_binds_iter(&config, &mut self.europa.window_mru_ui, modifiers);
                     let bind_up = find_configured_bind(
                         bindings.clone(),
                         mod_key,
@@ -3485,13 +3485,13 @@ impl State {
                         mods,
                     )
                     .filter(|bind| {
-                        !self.niri.screenshot_ui.is_open()
+                        !self.europa.screenshot_ui.is_open()
                             || allowed_during_screenshot(&bind.action)
                     });
                     let bind_down =
                         find_configured_bind(bindings, mod_key, Trigger::TouchpadScrollDown, mods)
                             .filter(|bind| {
-                                !self.niri.screenshot_ui.is_open()
+                                !self.europa.screenshot_ui.is_open()
                                     || allowed_during_screenshot(&bind.action)
                             });
                     drop(config);
@@ -3510,15 +3510,15 @@ impl State {
 
                 return;
             } else {
-                self.niri.horizontal_finger_scroll_tracker.reset();
-                self.niri.vertical_finger_scroll_tracker.reset();
+                self.europa.horizontal_finger_scroll_tracker.reset();
+                self.europa.vertical_finger_scroll_tracker.reset();
             }
         }
 
         self.update_pointer_contents();
 
         let device_scroll_factor = {
-            let config = self.niri.config.borrow();
+            let config = self.europa.config.borrow();
             match source {
                 AxisSource::Wheel => config.input.mouse.scroll_factor,
                 AxisSource::Finger => config.input.touchpad.scroll_factor,
@@ -3529,8 +3529,8 @@ impl State {
         // Get window-specific scroll factor
         let window_scroll_factor = pointer
             .current_focus()
-            .map(|focused| self.niri.find_root_shell_surface(&focused))
-            .and_then(|root| self.niri.layout.find_window_and_output(&root).unzip().0)
+            .map(|focused| self.europa.find_root_shell_surface(&focused))
+            .and_then(|root| self.europa.layout.find_window_and_output(&root).unzip().0)
             .and_then(|window| window.rules().scroll_factor)
             .unwrap_or(1.);
 
@@ -3605,26 +3605,26 @@ impl State {
             return;
         };
 
-        if let Some(output) = self.niri.screenshot_ui.selection_output() {
-            let geom = self.niri.global_space.output_geometry(output).unwrap();
+        if let Some(output) = self.europa.screenshot_ui.selection_output() {
+            let geom = self.europa.global_space.output_geometry(output).unwrap();
             let point = (pos - geom.loc.to_f64())
                 .to_physical(output.current_scale().fractional_scale())
                 .to_i32_round::<i32>();
 
-            self.niri.screenshot_ui.pointer_motion(point, None);
+            self.europa.screenshot_ui.pointer_motion(point, None);
         }
 
-        if let Some(mru_output) = self.niri.window_mru_ui.output() {
-            if let Some((output, pos_within_output)) = self.niri.output_under(pos) {
+        if let Some(mru_output) = self.europa.window_mru_ui.output() {
+            if let Some((output, pos_within_output)) = self.europa.output_under(pos) {
                 if mru_output == output {
-                    self.niri.window_mru_ui.pointer_motion(pos_within_output);
+                    self.europa.window_mru_ui.pointer_motion(pos_within_output);
                 }
             }
         }
 
-        let under = self.niri.contents_under(pos);
+        let under = self.europa.contents_under(pos);
 
-        let tablet_seat = self.niri.seat.tablet_seat();
+        let tablet_seat = self.europa.seat.tablet_seat();
         let tool = tablet_seat.get_tool(&event.tool());
         if let Some(tool) = tool {
             let time = event.time();
@@ -3657,20 +3657,20 @@ impl State {
                 tool.frame(self, time);
             }
 
-            self.niri.pointer_visibility = PointerVisibility::Visible;
-            self.niri.tablet_cursor_location = Some(pos);
+            self.europa.pointer_visibility = PointerVisibility::Visible;
+            self.europa.tablet_cursor_location = Some(pos);
         }
 
         // Redraw to update the cursor position.
         // FIXME: redraw only outputs overlapping the cursor.
-        self.niri.queue_redraw_all();
+        self.europa.queue_redraw_all();
     }
 
     fn on_tablet_tool_tip<I: InputBackend>(&mut self, event: I::TabletToolTipEvent)
     where
         I::Device: 'static,
     {
-        let tool = self.niri.seat.tablet_seat().get_tool(&event.tool());
+        let tool = self.europa.seat.tablet_seat().get_tool(&event.tool());
 
         let Some(tool) = tool else {
             return;
@@ -3687,67 +3687,67 @@ impl State {
 
         match tip_state {
             TabletToolTipState::Down => {
-                if let Some(pos) = self.niri.tablet_cursor_location {
-                    let under = self.niri.contents_under(pos);
+                if let Some(pos) = self.europa.tablet_cursor_location {
+                    let under = self.europa.contents_under(pos);
 
-                    let mod_key = self.backend.mod_key(&self.niri.config.borrow());
-                    let mods = self.niri.seat.get_keyboard().unwrap().modifier_state();
+                    let mod_key = self.backend.mod_key(&self.europa.config.borrow());
+                    let mods = self.europa.seat.get_keyboard().unwrap().modifier_state();
                     let modifiers = modifiers_from_state(mods);
                     let mod_down = modifiers.contains(mod_key.to_modifiers());
 
-                    if self.niri.screenshot_ui.is_open() {
+                    if self.europa.screenshot_ui.is_open() {
                         // If we'll be moving the existing selection, use the selection output.
                         let output = if mod_down {
-                            self.niri.screenshot_ui.selection_output()
+                            self.europa.screenshot_ui.selection_output()
                         } else {
                             under.output.as_ref()
                         };
 
                         if let Some(output) = output.cloned() {
-                            let geom = self.niri.global_space.output_geometry(&output).unwrap();
+                            let geom = self.europa.global_space.output_geometry(&output).unwrap();
                             let point = (pos - geom.loc.to_f64())
                                 .to_physical(output.current_scale().fractional_scale())
                                 .to_i32_round();
 
                             if self
-                                .niri
+                                .europa
                                 .screenshot_ui
                                 .pointer_down(output, point, None, mod_down)
                             {
-                                self.niri.queue_redraw_all();
+                                self.europa.queue_redraw_all();
                             }
                         }
-                    } else if let Some(mru_output) = self.niri.window_mru_ui.output() {
-                        if let Some((output, pos_within_output)) = self.niri.output_under(pos) {
+                    } else if let Some(mru_output) = self.europa.window_mru_ui.output() {
+                        if let Some((output, pos_within_output)) = self.europa.output_under(pos) {
                             if mru_output == output {
-                                let id = self.niri.window_mru_ui.pointer_motion(pos_within_output);
+                                let id = self.europa.window_mru_ui.pointer_motion(pos_within_output);
                                 if id.is_some() {
                                     self.confirm_mru();
                                 } else {
-                                    self.niri.cancel_mru();
+                                    self.europa.cancel_mru();
                                 }
                             } else {
-                                self.niri.cancel_mru();
+                                self.europa.cancel_mru();
                             }
                         }
                     } else if !tool.is_grabbed() {
-                        if self.niri.layout.is_overview_open()
+                        if self.europa.layout.is_overview_open()
                             && !mod_down
                             && under.layer.is_none()
                             && under.output.is_some()
                         {
-                            let (output, pos_within_output) = self.niri.output_under(pos).unwrap();
+                            let (output, pos_within_output) = self.europa.output_under(pos).unwrap();
                             let output = output.clone();
 
                             let mut matched_narrow = true;
-                            let mut ws = self.niri.workspace_under(false, pos);
+                            let mut ws = self.europa.workspace_under(false, pos);
                             if ws.is_none() {
                                 matched_narrow = false;
-                                ws = self.niri.workspace_under(true, pos);
+                                ws = self.europa.workspace_under(true, pos);
                             }
                             let ws_id = ws.map(|(_, ws)| ws.id());
 
-                            let mapped = self.niri.window_under(pos);
+                            let mapped = self.europa.window_under(pos);
                             let window = mapped.map(|mapped| mapped.window.clone());
 
                             let start_data = TabletToolGrabStartData {
@@ -3768,7 +3768,7 @@ impl State {
                             );
                             tool.set_grab(self, grab, time, serial, Focus::Clear);
                         } else if let Some((window, _)) = under.window {
-                            self.niri.layout.activate_window(&window);
+                            self.europa.layout.activate_window(&window);
 
                             // Check if we need to start a tablet tool move grab.
                             if mod_down {
@@ -3791,25 +3791,25 @@ impl State {
                             }
 
                             // FIXME: granular.
-                            self.niri.queue_redraw_all();
+                            self.europa.queue_redraw_all();
                         } else if let Some(output) = under.output {
-                            self.niri.layout.focus_output(&output);
+                            self.europa.layout.focus_output(&output);
 
                             // FIXME: granular.
-                            self.niri.queue_redraw_all();
+                            self.europa.queue_redraw_all();
                         }
-                        self.niri.focus_layer_surface_if_on_demand(under.layer);
+                        self.europa.focus_layer_surface_if_on_demand(under.layer);
                     }
                 }
 
                 tool.down(self, &tablet::tool::DownEvent { serial, time });
             }
             TabletToolTipState::Up => {
-                if let Some(capture) = self.niri.screenshot_ui.pointer_up(None) {
+                if let Some(capture) = self.europa.screenshot_ui.pointer_up(None) {
                     if capture {
                         self.confirm_screenshot(true);
                     } else {
-                        self.niri.queue_redraw_all();
+                        self.europa.queue_redraw_all();
                     }
                 }
 
@@ -3830,10 +3830,10 @@ impl State {
             return;
         };
 
-        let under = self.niri.contents_under(pos);
+        let under = self.europa.contents_under(pos);
 
-        let tablet_seat = self.niri.seat.tablet_seat();
-        let display_handle = self.niri.display_handle.clone();
+        let tablet_seat = self.europa.seat.tablet_seat();
+        let display_handle = self.europa.display_handle.clone();
         let tool = tablet_seat
             .get_tool(&event.tool())
             .unwrap_or_else(|| tablet_seat.add_wp_tool(self, &display_handle, &event.tool()));
@@ -3872,8 +3872,8 @@ impl State {
                     // batch all of them in.
                     tool.frame(self, time);
 
-                    self.niri.pointer_visibility = PointerVisibility::Visible;
-                    self.niri.tablet_cursor_location = Some(pos);
+                    self.europa.pointer_visibility = PointerVisibility::Visible;
+                    self.europa.tablet_cursor_location = Some(pos);
                 }
                 ProximityState::Out => {
                     tool.proximity_out(self, &tablet::tool::ProximityOutEvent { serial, time });
@@ -3883,17 +3883,17 @@ impl State {
                     //
                     // Plus, Wayland SDL2 currently warps the pointer into some weird
                     // location on proximity out, so this should help it a little.
-                    if let Some(pos) = self.niri.tablet_cursor_location {
+                    if let Some(pos) = self.europa.tablet_cursor_location {
                         self.move_cursor(pos);
                     }
 
-                    self.niri.pointer_visibility = PointerVisibility::Visible;
-                    self.niri.tablet_cursor_location = None;
+                    self.europa.pointer_visibility = PointerVisibility::Visible;
+                    self.europa.tablet_cursor_location = None;
                 }
             }
 
             // FIXME: granular.
-            self.niri.queue_redraw_all();
+            self.europa.queue_redraw_all();
         }
     }
 
@@ -3902,12 +3902,12 @@ impl State {
         const BTN_STYLUS: u32 = 0x14b;
         const BTN_STYLUS2: u32 = 0x14c;
 
-        let tool = self.niri.seat.tablet_seat().get_tool(&event.tool());
+        let tool = self.europa.seat.tablet_seat().get_tool(&event.tool());
 
         if let Some(tool) = tool {
             let button = event.button();
 
-            if self.niri.suppressed_buttons.remove(&button) {
+            if self.europa.suppressed_buttons.remove(&button) {
                 return;
             }
 
@@ -3920,22 +3920,22 @@ impl State {
 
             if let Some(trigger) = trigger {
                 if event.button_state() == ButtonState::Pressed {
-                    let mod_key = self.backend.mod_key(&self.niri.config.borrow());
-                    let mods = self.niri.seat.get_keyboard().unwrap().modifier_state();
+                    let mod_key = self.backend.mod_key(&self.europa.config.borrow());
+                    let mods = self.europa.seat.get_keyboard().unwrap().modifier_state();
                     let modifiers = modifiers_from_state(mods);
 
-                    if self.niri.mods_with_tablet_stylus_binds.contains(&modifiers) {
+                    if self.europa.mods_with_tablet_stylus_binds.contains(&modifiers) {
                         let bind = {
-                            let config = self.niri.config.borrow();
+                            let config = self.europa.config.borrow();
                             let bindings = config.binds.0.iter();
                             find_configured_bind(bindings, mod_key, trigger, mods)
                         }
                         .filter(|bind| {
-                            !self.niri.screenshot_ui.is_open()
+                            !self.europa.screenshot_ui.is_open()
                                 || allowed_during_screenshot(&bind.action)
                         });
                         if let Some(bind) = bind {
-                            self.niri.suppressed_buttons.insert(button);
+                            self.europa.suppressed_buttons.insert(button);
                             self.handle_bind(bind.clone());
                             return;
                         }
@@ -3960,26 +3960,26 @@ impl State {
     }
 
     fn on_gesture_swipe_begin<I: InputBackend>(&mut self, event: I::GestureSwipeBeginEvent) {
-        if self.niri.window_mru_ui.is_open() {
+        if self.europa.window_mru_ui.is_open() {
             // Don't start swipe gestures while in the MRU.
             return;
         }
 
         if event.fingers() == 3 {
-            self.niri.gesture_swipe_3f_cumulative = Some((0., 0.));
+            self.europa.gesture_swipe_3f_cumulative = Some((0., 0.));
 
             // We handled this event.
             return;
         } else if event.fingers() == 4 {
-            self.niri.layout.overview_gesture_begin();
-            self.niri.queue_redraw_all();
+            self.europa.layout.overview_gesture_begin();
+            self.europa.queue_redraw_all();
 
             // We handled this event.
             return;
         }
 
         let serial = SERIAL_COUNTER.next_serial();
-        let pointer = self.niri.seat.get_pointer().unwrap();
+        let pointer = self.europa.seat.get_pointer().unwrap();
 
         if self.update_pointer_contents() {
             pointer.frame(self);
@@ -4021,38 +4021,38 @@ impl State {
             }
         }
 
-        let is_overview_open = self.niri.layout.is_overview_open();
+        let is_overview_open = self.europa.layout.is_overview_open();
 
-        if let Some((cx, cy)) = &mut self.niri.gesture_swipe_3f_cumulative {
+        if let Some((cx, cy)) = &mut self.europa.gesture_swipe_3f_cumulative {
             *cx += delta_x;
             *cy += delta_y;
 
             // Check if the gesture moved far enough to decide. Threshold copied from GNOME Shell.
             let (cx, cy) = (*cx, *cy);
             if cx * cx + cy * cy >= 16. * 16. {
-                self.niri.gesture_swipe_3f_cumulative = None;
+                self.europa.gesture_swipe_3f_cumulative = None;
 
-                if let Some(output) = self.niri.output_under_cursor() {
+                if let Some(output) = self.europa.output_under_cursor() {
                     if cx.abs() > cy.abs() {
                         let output_ws = if is_overview_open {
-                            self.niri.workspace_under_cursor(true)
+                            self.europa.workspace_under_cursor(true)
                         } else {
                             // We don't want to accidentally "catch" the wrong workspace during
                             // animations.
-                            self.niri.output_under_cursor().and_then(|output| {
-                                let mon = self.niri.layout.monitor_for_output(&output)?;
+                            self.europa.output_under_cursor().and_then(|output| {
+                                let mon = self.europa.layout.monitor_for_output(&output)?;
                                 Some((output, mon.active_workspace_ref()))
                             })
                         };
 
                         if let Some((output, ws)) = output_ws {
-                            let ws_idx = self.niri.layout.find_workspace_by_id(ws.id()).unwrap().0;
-                            self.niri
+                            let ws_idx = self.europa.layout.find_workspace_by_id(ws.id()).unwrap().0;
+                            self.europa
                                 .layout
                                 .view_offset_gesture_begin(&output, Some(ws_idx), true);
                         }
                     } else {
-                        self.niri
+                        self.europa
                             .layout
                             .workspace_switch_gesture_begin(&output, true);
                     }
@@ -4064,34 +4064,34 @@ impl State {
 
         let mut handled = false;
         let res = self
-            .niri
+            .europa
             .layout
             .workspace_switch_gesture_update(delta_y, timestamp, true);
         if let Some(output) = res {
             if let Some(output) = output {
-                self.niri.queue_redraw(&output);
+                self.europa.queue_redraw(&output);
             }
             handled = true;
         }
 
         let res = self
-            .niri
+            .europa
             .layout
             .view_offset_gesture_update(delta_x, timestamp, true);
         if let Some(output) = res {
             if let Some(output) = output {
-                self.niri.queue_redraw(&output);
+                self.europa.queue_redraw(&output);
             }
             handled = true;
         }
 
         let res = self
-            .niri
+            .europa
             .layout
             .overview_gesture_update(-uninverted_delta_y, timestamp);
         if let Some(redraw) = res {
             if redraw {
-                self.niri.queue_redraw_all();
+                self.europa.queue_redraw_all();
             }
             handled = true;
         }
@@ -4101,7 +4101,7 @@ impl State {
             return;
         }
 
-        let pointer = self.niri.seat.get_pointer().unwrap();
+        let pointer = self.europa.seat.get_pointer().unwrap();
 
         if self.update_pointer_contents() {
             pointer.frame(self);
@@ -4117,24 +4117,24 @@ impl State {
     }
 
     fn on_gesture_swipe_end<I: InputBackend>(&mut self, event: I::GestureSwipeEndEvent) {
-        self.niri.gesture_swipe_3f_cumulative = None;
+        self.europa.gesture_swipe_3f_cumulative = None;
 
         let mut handled = false;
-        let res = self.niri.layout.workspace_switch_gesture_end(Some(true));
+        let res = self.europa.layout.workspace_switch_gesture_end(Some(true));
         if let Some(output) = res {
-            self.niri.queue_redraw(&output);
+            self.europa.queue_redraw(&output);
             handled = true;
         }
 
-        let res = self.niri.layout.view_offset_gesture_end(Some(true));
+        let res = self.europa.layout.view_offset_gesture_end(Some(true));
         if let Some(output) = res {
-            self.niri.queue_redraw(&output);
+            self.europa.queue_redraw(&output);
             handled = true;
         }
 
-        let res = self.niri.layout.overview_gesture_end();
+        let res = self.europa.layout.overview_gesture_end();
         if res {
-            self.niri.queue_redraw_all();
+            self.europa.queue_redraw_all();
             handled = true;
         }
 
@@ -4144,7 +4144,7 @@ impl State {
         }
 
         let serial = SERIAL_COUNTER.next_serial();
-        let pointer = self.niri.seat.get_pointer().unwrap();
+        let pointer = self.europa.seat.get_pointer().unwrap();
 
         if self.update_pointer_contents() {
             pointer.frame(self);
@@ -4162,7 +4162,7 @@ impl State {
 
     fn on_gesture_pinch_begin<I: InputBackend>(&mut self, event: I::GesturePinchBeginEvent) {
         let serial = SERIAL_COUNTER.next_serial();
-        let pointer = self.niri.seat.get_pointer().unwrap();
+        let pointer = self.europa.seat.get_pointer().unwrap();
 
         if self.update_pointer_contents() {
             pointer.frame(self);
@@ -4179,14 +4179,14 @@ impl State {
     }
 
     fn on_gesture_pinch_update<I: InputBackend>(&mut self, event: I::GesturePinchUpdateEvent) {
-        let pointer = self.niri.seat.get_pointer().unwrap();
+        let pointer = self.europa.seat.get_pointer().unwrap();
 
         if self.update_pointer_contents() {
             pointer.frame(self);
         }
 
         let input_sensitivity = self
-            .niri
+            .europa
             .config
             .borrow()
             .input
@@ -4196,8 +4196,8 @@ impl State {
             .unwrap_or(1.);
         let window_sensitivity = pointer
             .current_focus()
-            .map(|focused| self.niri.find_root_shell_surface(&focused))
-            .and_then(|root| self.niri.layout.find_window_and_output(&root).unzip().0)
+            .map(|focused| self.europa.find_root_shell_surface(&focused))
+            .and_then(|root| self.europa.layout.find_window_and_output(&root).unzip().0)
             .and_then(|window| window.rules().pinch_sensitivity)
             .unwrap_or(1.);
         let sensitivity = input_sensitivity * window_sensitivity;
@@ -4215,7 +4215,7 @@ impl State {
 
     fn on_gesture_pinch_end<I: InputBackend>(&mut self, event: I::GesturePinchEndEvent) {
         let serial = SERIAL_COUNTER.next_serial();
-        let pointer = self.niri.seat.get_pointer().unwrap();
+        let pointer = self.europa.seat.get_pointer().unwrap();
 
         if self.update_pointer_contents() {
             pointer.frame(self);
@@ -4233,7 +4233,7 @@ impl State {
 
     fn on_gesture_hold_begin<I: InputBackend>(&mut self, event: I::GestureHoldBeginEvent) {
         let serial = SERIAL_COUNTER.next_serial();
-        let pointer = self.niri.seat.get_pointer().unwrap();
+        let pointer = self.europa.seat.get_pointer().unwrap();
 
         if self.update_pointer_contents() {
             pointer.frame(self);
@@ -4251,7 +4251,7 @@ impl State {
 
     fn on_gesture_hold_end<I: InputBackend>(&mut self, event: I::GestureHoldEndEvent) {
         let serial = SERIAL_COUNTER.next_serial();
-        let pointer = self.niri.seat.get_pointer().unwrap();
+        let pointer = self.europa.seat.get_pointer().unwrap();
 
         if self.update_pointer_contents() {
             pointer.frame(self);
@@ -4273,9 +4273,9 @@ impl State {
         fallback_output: Option<&Output>,
     ) -> Option<Point<f64, Logical>> {
         let output = evt.device().output(self);
-        let output = output.filter(|output| self.niri.output_exists(output));
+        let output = output.filter(|output| self.europa.output_exists(output));
         let output = output.as_ref().or(fallback_output)?;
-        let output_geo = self.niri.global_space.output_geometry(output).unwrap();
+        let output_geo = self.europa.global_space.output_geometry(output).unwrap();
         let transform = output.current_transform();
         let size = transform.invert().transform_size(output_geo.size);
         Some(
@@ -4291,11 +4291,11 @@ impl State {
         &self,
         evt: &impl AbsolutePositionEvent<I>,
     ) -> Option<Point<f64, Logical>> {
-        self.compute_absolute_location(evt, self.niri.output_for_touch())
+        self.compute_absolute_location(evt, self.europa.output_for_touch())
     }
 
     fn on_touch_down<I: InputBackend>(&mut self, evt: I::TouchDownEvent) {
-        let Some(handle) = self.niri.seat.get_touch() else {
+        let Some(handle) = self.europa.seat.get_touch() else {
             return;
         };
         let Some(pos) = self.compute_touch_location(&evt) else {
@@ -4305,66 +4305,66 @@ impl State {
 
         let serial = SERIAL_COUNTER.next_serial();
 
-        let under = self.niri.contents_under(pos);
+        let under = self.europa.contents_under(pos);
 
-        let mod_key = self.backend.mod_key(&self.niri.config.borrow());
-        let mods = self.niri.seat.get_keyboard().unwrap().modifier_state();
+        let mod_key = self.backend.mod_key(&self.europa.config.borrow());
+        let mods = self.europa.seat.get_keyboard().unwrap().modifier_state();
         let mods = modifiers_from_state(mods);
         let mod_down = mods.contains(mod_key.to_modifiers());
 
-        if self.niri.screenshot_ui.is_open() {
+        if self.europa.screenshot_ui.is_open() {
             // If we'll be moving the existing selection, use the selection output.
             let output = if mod_down {
-                self.niri.screenshot_ui.selection_output()
+                self.europa.screenshot_ui.selection_output()
             } else {
                 under.output.as_ref()
             };
 
             if let Some(output) = output.cloned() {
-                let geom = self.niri.global_space.output_geometry(&output).unwrap();
+                let geom = self.europa.global_space.output_geometry(&output).unwrap();
                 let point = (pos - geom.loc.to_f64())
                     .to_physical(output.current_scale().fractional_scale())
                     .to_i32_round();
 
                 if self
-                    .niri
+                    .europa
                     .screenshot_ui
                     .pointer_down(output, point, Some(slot), mod_down)
                 {
-                    self.niri.queue_redraw_all();
+                    self.europa.queue_redraw_all();
                 }
             }
-        } else if let Some(mru_output) = self.niri.window_mru_ui.output() {
-            if let Some((output, pos_within_output)) = self.niri.output_under(pos) {
+        } else if let Some(mru_output) = self.europa.window_mru_ui.output() {
+            if let Some((output, pos_within_output)) = self.europa.output_under(pos) {
                 if mru_output == output {
-                    let id = self.niri.window_mru_ui.pointer_motion(pos_within_output);
+                    let id = self.europa.window_mru_ui.pointer_motion(pos_within_output);
                     if id.is_some() {
                         self.confirm_mru();
                     } else {
-                        self.niri.cancel_mru();
+                        self.europa.cancel_mru();
                     }
                 } else {
-                    self.niri.cancel_mru();
+                    self.europa.cancel_mru();
                 }
             }
         } else if !handle.is_grabbed() {
-            if self.niri.layout.is_overview_open()
+            if self.europa.layout.is_overview_open()
                 && !mod_down
                 && under.layer.is_none()
                 && under.output.is_some()
             {
-                let (output, pos_within_output) = self.niri.output_under(pos).unwrap();
+                let (output, pos_within_output) = self.europa.output_under(pos).unwrap();
                 let output = output.clone();
 
                 let mut matched_narrow = true;
-                let mut ws = self.niri.workspace_under(false, pos);
+                let mut ws = self.europa.workspace_under(false, pos);
                 if ws.is_none() {
                     matched_narrow = false;
-                    ws = self.niri.workspace_under(true, pos);
+                    ws = self.europa.workspace_under(true, pos);
                 }
                 let ws_id = ws.map(|(_, ws)| ws.id());
 
-                let mapped = self.niri.window_under(pos);
+                let mapped = self.europa.window_under(pos);
                 let window = mapped.map(|mapped| mapped.window.clone());
 
                 let start_data = TouchGrabStartData {
@@ -4385,7 +4385,7 @@ impl State {
                 );
                 handle.set_grab(self, grab, serial);
             } else if let Some((window, _)) = under.window {
-                self.niri.layout.activate_window(&window);
+                self.europa.layout.activate_window(&window);
 
                 // Check if we need to start a touch move grab.
                 if mod_down {
@@ -4402,14 +4402,14 @@ impl State {
                 }
 
                 // FIXME: granular.
-                self.niri.queue_redraw_all();
+                self.europa.queue_redraw_all();
             } else if let Some(output) = under.output {
-                self.niri.layout.focus_output(&output);
+                self.europa.layout.focus_output(&output);
 
                 // FIXME: granular.
-                self.niri.queue_redraw_all();
+                self.europa.queue_redraw_all();
             }
-            self.niri.focus_layer_surface_if_on_demand(under.layer);
+            self.europa.focus_layer_surface_if_on_demand(under.layer);
         };
 
         handle.down(
@@ -4424,19 +4424,19 @@ impl State {
         );
 
         // We're using touch, hide the pointer.
-        self.niri.pointer_visibility = PointerVisibility::Disabled;
+        self.europa.pointer_visibility = PointerVisibility::Disabled;
     }
     fn on_touch_up<I: InputBackend>(&mut self, evt: I::TouchUpEvent) {
-        let Some(handle) = self.niri.seat.get_touch() else {
+        let Some(handle) = self.europa.seat.get_touch() else {
             return;
         };
         let slot = evt.slot();
 
-        if let Some(capture) = self.niri.screenshot_ui.pointer_up(Some(slot)) {
+        if let Some(capture) = self.europa.screenshot_ui.pointer_up(Some(slot)) {
             if capture {
                 self.confirm_screenshot(true);
             } else {
-                self.niri.queue_redraw_all();
+                self.europa.queue_redraw_all();
             }
         }
 
@@ -4451,7 +4451,7 @@ impl State {
         )
     }
     fn on_touch_motion<I: InputBackend>(&mut self, evt: I::TouchMotionEvent) {
-        let Some(handle) = self.niri.seat.get_touch() else {
+        let Some(handle) = self.europa.seat.get_touch() else {
             return;
         };
         let Some(pos) = self.compute_touch_location(&evt) else {
@@ -4459,17 +4459,17 @@ impl State {
         };
         let slot = evt.slot();
 
-        if let Some(output) = self.niri.screenshot_ui.selection_output().cloned() {
-            let geom = self.niri.global_space.output_geometry(&output).unwrap();
+        if let Some(output) = self.europa.screenshot_ui.selection_output().cloned() {
+            let geom = self.europa.global_space.output_geometry(&output).unwrap();
             let point = (pos - geom.loc.to_f64())
                 .to_physical(output.current_scale().fractional_scale())
                 .to_i32_round::<i32>();
 
-            self.niri.screenshot_ui.pointer_motion(point, Some(slot));
-            self.niri.queue_redraw(&output);
+            self.europa.screenshot_ui.pointer_motion(point, Some(slot));
+            self.europa.queue_redraw(&output);
         }
 
-        let under = self.niri.contents_under(pos);
+        let under = self.europa.contents_under(pos);
         handle.motion(
             self,
             under.surface,
@@ -4485,20 +4485,20 @@ impl State {
             .with_grab(|_, grab| Self::is_dnd_grab(grab.as_any()))
             .unwrap_or(false);
         if is_dnd_grab {
-            if let Some((output, pos_within_output)) = self.niri.output_under(pos) {
+            if let Some((output, pos_within_output)) = self.europa.output_under(pos) {
                 let output = output.clone();
-                self.niri.layout.dnd_update(output, pos_within_output);
+                self.europa.layout.dnd_update(output, pos_within_output);
             }
         }
     }
     fn on_touch_frame<I: InputBackend>(&mut self, _evt: I::TouchFrameEvent) {
-        let Some(handle) = self.niri.seat.get_touch() else {
+        let Some(handle) = self.europa.seat.get_touch() else {
             return;
         };
         handle.frame(self);
     }
     fn on_touch_cancel<I: InputBackend>(&mut self, _evt: I::TouchCancelEvent) {
-        let Some(handle) = self.niri.seat.get_touch() else {
+        let Some(handle) = self.europa.seat.get_touch() else {
             return;
         };
         handle.cancel(self);
@@ -4516,7 +4516,7 @@ impl State {
         }
 
         let action = {
-            let bindings = &self.niri.config.borrow().switch_events;
+            let bindings = &self.europa.config.borrow().switch_events;
             find_configured_switch_action(bindings, switch, evt.state())
         };
 
@@ -4906,7 +4906,7 @@ fn hardcoded_overview_bind(raw: Keysym, mods: ModifiersState) -> Option<Bind> {
     })
 }
 
-pub fn apply_libinput_settings(config: &niri_config::Input, device: &mut input::Device) {
+pub fn apply_libinput_settings(config: &europa_config::Input, device: &mut input::Device) {
     // According to Mutter code, this setting is specific to touchpads.
     let is_touchpad = device.config_tap_finger_count() > 0;
     if is_touchpad {
@@ -4947,7 +4947,7 @@ pub fn apply_libinput_settings(config: &niri_config::Input, device: &mut input::
         if let Some(method) = c.scroll_method {
             let _ = device.config_scroll_set_method(method.into());
 
-            if method == niri_config::ScrollMethod::OnButtonDown {
+            if method == europa_config::ScrollMethod::OnButtonDown {
                 if let Some(button) = c.scroll_button {
                     let _ = device.config_scroll_set_button(button);
                 }
@@ -5025,7 +5025,7 @@ pub fn apply_libinput_settings(config: &niri_config::Input, device: &mut input::
         if let Some(method) = c.scroll_method {
             let _ = device.config_scroll_set_method(method.into());
 
-            if method == niri_config::ScrollMethod::OnButtonDown {
+            if method == europa_config::ScrollMethod::OnButtonDown {
                 if let Some(button) = c.scroll_button {
                     let _ = device.config_scroll_set_button(button);
                 }
@@ -5072,7 +5072,7 @@ pub fn apply_libinput_settings(config: &niri_config::Input, device: &mut input::
         if let Some(method) = c.scroll_method {
             let _ = device.config_scroll_set_method(method.into());
 
-            if method == niri_config::ScrollMethod::OnButtonDown {
+            if method == europa_config::ScrollMethod::OnButtonDown {
                 if let Some(button) = c.scroll_button {
                     let _ = device.config_scroll_set_button(button);
                 }
@@ -5119,7 +5119,7 @@ pub fn apply_libinput_settings(config: &niri_config::Input, device: &mut input::
         if let Some(method) = c.scroll_method {
             let _ = device.config_scroll_set_method(method.into());
 
-            if method == niri_config::ScrollMethod::OnButtonDown {
+            if method == europa_config::ScrollMethod::OnButtonDown {
                 if let Some(button) = c.scroll_button {
                     let _ = device.config_scroll_set_button(button);
                 }

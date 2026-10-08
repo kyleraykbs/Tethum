@@ -2202,7 +2202,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "niri"
+name = "europa"
 version = "26.4.0"
 dependencies = [
  "accesskit",
@@ -2232,8 +2232,8 @@ dependencies = [
  "libc",
  "libdisplay-info",
  "log",
- "niri-config",
- "niri-ipc",
+ "europa-config",
+ "europa-ipc",
  "ordered-float",
  "pango",
  "pangocairo",
@@ -2263,7 +2263,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "niri-config"
+name = "europa-config"
 version = "26.4.0"
 dependencies = [
  "bitflags",
@@ -2272,7 +2272,7 @@ dependencies = [
  "insta",
  "knuffel",
  "miette",
- "niri-ipc",
+ "europa-ipc",
  "pretty_assertions",
  "regex",
  "smithay",
@@ -2281,7 +2281,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "niri-ipc"
+name = "europa-ipc"
 version = "26.4.0"
 dependencies = [
  "clap",
@@ -2291,14 +2291,14 @@ dependencies = [
 ]
 
 [[package]]
-name = "niri-visual-tests"
+name = "europa-visual-tests"
 version = "26.4.0"
 dependencies = [
  "anyhow",
  "gtk4",
  "libadwaita",
- "niri",
- "niri-config",
+ "europa",
+ "europa-config",
  "smithay",
  "tracing",
  "tracing-subscriber",

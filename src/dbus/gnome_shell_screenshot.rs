@@ -1,23 +1,23 @@
 use std::collections::HashMap;
 use std::path::PathBuf;
 
-use niri_ipc::PickedColor;
+use europa_ipc::PickedColor;
 use zbus::zvariant::OwnedValue;
 use zbus::{fdo, interface, zvariant};
 
 use super::{request_name, Start};
 
 pub struct Screenshot {
-    to_niri: calloop::channel::Sender<ScreenshotToNiri>,
-    from_niri: async_channel::Receiver<NiriToScreenshot>,
+    to_europa: calloop::channel::Sender<ScreenshotToEuropa>,
+    from_europa: async_channel::Receiver<EuropaToScreenshot>,
 }
 
-pub enum ScreenshotToNiri {
+pub enum ScreenshotToEuropa {
     TakeScreenshot { include_cursor: bool },
     PickColor(async_channel::Sender<Option<PickedColor>>),
 }
 
-pub enum NiriToScreenshot {
+pub enum EuropaToScreenshot {
     ScreenshotResult(Option<PathBuf>),
 }
 
@@ -30,20 +30,20 @@ impl Screenshot {
         _filename: PathBuf,
     ) -> fdo::Result<(bool, PathBuf)> {
         if let Err(err) = self
-            .to_niri
-            .send(ScreenshotToNiri::TakeScreenshot { include_cursor })
+            .to_europa
+            .send(ScreenshotToEuropa::TakeScreenshot { include_cursor })
         {
-            warn!("error sending message to niri: {err:?}");
+            warn!("error sending message to europa: {err:?}");
             return Err(fdo::Error::Failed("internal error".to_owned()));
         }
 
-        let filename = match self.from_niri.recv().await {
-            Ok(NiriToScreenshot::ScreenshotResult(Some(filename))) => filename,
-            Ok(NiriToScreenshot::ScreenshotResult(None)) => {
+        let filename = match self.from_europa.recv().await {
+            Ok(EuropaToScreenshot::ScreenshotResult(Some(filename))) => filename,
+            Ok(EuropaToScreenshot::ScreenshotResult(None)) => {
                 return Err(fdo::Error::Failed("internal error".to_owned()));
             }
             Err(err) => {
-                warn!("error receiving message from niri: {err:?}");
+                warn!("error receiving message from europa: {err:?}");
                 return Err(fdo::Error::Failed("internal error".to_owned()));
             }
         };
@@ -53,8 +53,8 @@ impl Screenshot {
 
     async fn pick_color(&self) -> fdo::Result<HashMap<String, OwnedValue>> {
         let (tx, rx) = async_channel::bounded(1);
-        if let Err(err) = self.to_niri.send(ScreenshotToNiri::PickColor(tx)) {
-            warn!("error sending pick color message to niri: {err:?}");
+        if let Err(err) = self.to_europa.send(ScreenshotToEuropa::PickColor(tx)) {
+            warn!("error sending pick color message to europa: {err:?}");
             return Err(fdo::Error::Failed("internal error".to_owned()));
         }
 
@@ -64,7 +64,7 @@ impl Screenshot {
                 return Err(fdo::Error::Failed("no color picked".to_owned()));
             }
             Err(err) => {
-                warn!("error receiving message from niri: {err:?}");
+                warn!("error receiving message from europa: {err:?}");
                 return Err(fdo::Error::Failed("internal error".to_owned()));
             }
         };
@@ -82,10 +82,10 @@ impl Screenshot {
 
 impl Screenshot {
     pub fn new(
-        to_niri: calloop::channel::Sender<ScreenshotToNiri>,
-        from_niri: async_channel::Receiver<NiriToScreenshot>,
+        to_europa: calloop::channel::Sender<ScreenshotToEuropa>,
+        from_europa: async_channel::Receiver<EuropaToScreenshot>,
     ) -> Self {
-        Self { to_niri, from_niri }
+        Self { to_europa, from_europa }
     }
 }
 

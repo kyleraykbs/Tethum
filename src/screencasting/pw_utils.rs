@@ -54,7 +54,7 @@ use smithay::utils::{DeviceFd, Logical, Physical, Point, Scale, Size, Transform}
 use zbus::object_server::SignalEmitter;
 
 use crate::dbus::mutter_screen_cast::{self, CursorMode};
-use crate::niri::{CastTarget, State};
+use crate::europa::{CastTarget, State};
 use crate::render_helpers::{
     clear_dmabuf, encompassing_geo, render_and_download, render_and_download_with_damage,
     render_to_dmabuf,
@@ -85,10 +85,10 @@ pub struct PipeWire {
     pub core: CoreRc,
     pub token: RegistrationToken,
     event_loop: LoopHandle<'static, State>,
-    to_niri: calloop::channel::Sender<PwToNiri>,
+    to_europa: calloop::channel::Sender<PwToEuropa>,
 }
 
-pub enum PwToNiri {
+pub enum PwToEuropa {
     StopCast { session_id: CastSessionId },
     Redraw { stream_id: CastStreamId },
     FatalError,
@@ -353,13 +353,13 @@ macro_rules! make_params {
 impl PipeWire {
     pub fn new(
         event_loop: LoopHandle<'static, State>,
-        to_niri: calloop::channel::Sender<PwToNiri>,
+        to_europa: calloop::channel::Sender<PwToEuropa>,
     ) -> anyhow::Result<Self> {
         let main_loop = MainLoopRc::new(None).context("error creating MainLoop")?;
         let context = ContextRc::new(&main_loop, None).context("error creating Context")?;
         let core = context.connect_rc(None).context("error creating Core")?;
 
-        let to_niri_ = to_niri.clone();
+        let to_europa_ = to_europa.clone();
         let listener = core
             .add_listener_local()
             .error(move |id, seq, res, message| {
@@ -367,8 +367,8 @@ impl PipeWire {
 
                 // Reset PipeWire on connection errors.
                 if id == PW_ID_CORE && res == -32 {
-                    if let Err(err) = to_niri_.send(PwToNiri::FatalError) {
-                        warn!("error sending FatalError to niri: {err:?}");
+                    if let Err(err) = to_europa_.send(PwToEuropa::FatalError) {
+                        warn!("error sending FatalError to europa: {err:?}");
                     }
                 }
             })
@@ -395,7 +395,7 @@ impl PipeWire {
             core,
             token,
             event_loop,
-            to_niri,
+            to_europa,
         })
     }
 
@@ -415,23 +415,23 @@ impl PipeWire {
         let _span = tracy_client::span!("PipeWire::start_cast");
         let _span = debug_span!("start_cast", %session_id).entered();
 
-        let to_niri_ = self.to_niri.clone();
+        let to_europa_ = self.to_europa.clone();
         let stop_cast = move || {
-            if let Err(err) = to_niri_.send(PwToNiri::StopCast { session_id }) {
-                warn!("error sending StopCast to niri: {err:?}");
+            if let Err(err) = to_europa_.send(PwToEuropa::StopCast { session_id }) {
+                warn!("error sending StopCast to europa: {err:?}");
             }
         };
-        let to_niri_ = self.to_niri.clone();
+        let to_europa_ = self.to_europa.clone();
         let redraw = move || {
-            if let Err(err) = to_niri_.send(PwToNiri::Redraw { stream_id }) {
-                warn!("error sending Redraw to niri: {err:?}");
+            if let Err(err) = to_europa_.send(PwToEuropa::Redraw { stream_id }) {
+                warn!("error sending Redraw to europa: {err:?}");
             }
         };
         let redraw_ = redraw.clone();
 
         let stream = StreamRc::new(
             self.core.clone(),
-            "niri-screen-cast-src",
+            "europa-screen-cast-src",
             PropertiesBox::new(),
         )
         .context("error creating Stream")?;
@@ -1090,8 +1090,8 @@ impl Cast {
             .event_loop
             .insert_source(timer, move |_, _, state| {
                 // Guard against output disconnecting before the timer has a chance to run.
-                if state.niri.output_state.contains_key(&output) {
-                    state.niri.queue_redraw(&output);
+                if state.europa.output_state.contains_key(&output) {
+                    state.europa.queue_redraw(&output);
                 }
 
                 TimeoutAction::Drop
@@ -1194,7 +1194,7 @@ impl Cast {
                 let source = Generic::new(sync_fd, Interest::READ, Mode::OneShot);
                 self.event_loop
                     .insert_source(source, move |_, _, state| {
-                        for cast in &mut state.niri.casting.casts {
+                        for cast in &mut state.europa.casting.casts {
                             if cast.stream_id == stream_id {
                                 cast.queue_completed_buffers();
                             }
@@ -1683,7 +1683,7 @@ enum SharingBuf {
 fn allocate_shmbuf(size: Size<u32, Physical>) -> anyhow::Result<Shmbuf> {
     let layout = ShmLayout::new(size)?;
     let fd = memfd_create(
-        "niri-pw-stream-memfd",
+        "europa-pw-stream-memfd",
         MemfdFlags::CLOEXEC | MemfdFlags::ALLOW_SEALING,
     )
     .context("error creating memfd")?;

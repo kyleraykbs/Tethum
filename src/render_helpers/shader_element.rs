@@ -81,10 +81,10 @@ unsafe fn compile_program(
     let vert_position = c"vert_position";
     let matrix = c"matrix";
     let tex_matrix = c"tex_matrix";
-    let size = c"niri_size";
-    let scale = c"niri_scale";
-    let alpha = c"niri_alpha";
-    let tint = c"niri_tint";
+    let size = c"europa_size";
+    let scale = c"europa_scale";
+    let alpha = c"europa_alpha";
+    let tint = c"europa_tint";
 
     Ok(ShaderProgram(Rc::new(ShaderProgramInner {
         normal: ShaderProgramInternal {

@@ -1,0 +1,7 @@
+type               = process
+command            = europa --session
+restart            = false
+working-dir        = $HOME
+ready-notification = pipevar:NOTIFY_FD
+logfile            = $HOME/.local/share/europa/europa.log
+depends-on:        dbus

@@ -15,7 +15,7 @@ use crate::utils::{CastSessionId, CastStreamId};
 #[derive(Clone)]
 pub struct ScreenCast {
     ipc_outputs: Arc<Mutex<IpcOutputMap>>,
-    to_niri: calloop::channel::Sender<ScreenCastToNiri>,
+    to_europa: calloop::channel::Sender<ScreenCastToEuropa>,
     #[allow(clippy::type_complexity)]
     sessions: Arc<Mutex<Vec<(Session, InterfaceRef<Session>)>>>,
 }
@@ -24,7 +24,7 @@ pub struct ScreenCast {
 pub struct Session {
     id: CastSessionId,
     ipc_outputs: Arc<Mutex<IpcOutputMap>>,
-    to_niri: calloop::channel::Sender<ScreenCastToNiri>,
+    to_europa: calloop::channel::Sender<ScreenCastToEuropa>,
     #[allow(clippy::type_complexity)]
     streams: Arc<Mutex<Vec<(Stream, InterfaceRef<Stream>)>>>,
     stopped: Arc<AtomicBool>,
@@ -65,13 +65,13 @@ pub struct Stream {
     target: StreamTarget,
     cursor_mode: CursorMode,
     was_started: Arc<AtomicBool>,
-    to_niri: calloop::channel::Sender<ScreenCastToNiri>,
+    to_europa: calloop::channel::Sender<ScreenCastToEuropa>,
 }
 
 #[derive(Clone)]
 enum StreamTarget {
     // FIXME: update on scale changes and whatnot.
-    Output(niri_ipc::Output),
+    Output(europa_ipc::Output),
     Window { id: u64 },
 }
 
@@ -90,7 +90,7 @@ struct StreamParameters {
     size: (i32, i32),
 }
 
-pub enum ScreenCastToNiri {
+pub enum ScreenCastToEuropa {
     StartCast {
         session_id: CastSessionId,
         stream_id: CastStreamId,
@@ -120,7 +120,7 @@ impl ScreenCast {
         let path = format!("/org/gnome/Mutter/ScreenCast/Session/u{}", session_id.get());
         let path = OwnedObjectPath::try_from(path).unwrap();
 
-        let session = Session::new(session_id, self.ipc_outputs.clone(), self.to_niri.clone());
+        let session = Session::new(session_id, self.ipc_outputs.clone(), self.to_europa.clone());
         match server.at(&path, session.clone()).await {
             Ok(true) => {
                 let iface = server.interface(&path).await.unwrap();
@@ -167,10 +167,10 @@ impl Session {
 
         Session::closed(&ctxt).await.unwrap();
 
-        if let Err(err) = self.to_niri.send(ScreenCastToNiri::StopCast {
+        if let Err(err) = self.to_europa.send(ScreenCastToEuropa::StopCast {
             session_id: self.id,
         }) {
-            warn!("error sending StopCast to niri: {err:?}");
+            warn!("error sending StopCast to europa: {err:?}");
         }
 
         let streams = mem::take(&mut *self.streams.lock().unwrap());
@@ -216,7 +216,7 @@ impl Session {
             self.id,
             target,
             cursor_mode,
-            self.to_niri.clone(),
+            self.to_europa.clone(),
         );
         match server.at(&path, stream.clone()).await {
             Ok(true) => {
@@ -255,7 +255,7 @@ impl Session {
             self.id,
             target,
             cursor_mode,
-            self.to_niri.clone(),
+            self.to_europa.clone(),
         );
         match server.at(&path, stream.clone()).await {
             Ok(true) => {
@@ -307,11 +307,11 @@ impl Stream {
 impl ScreenCast {
     pub fn new(
         ipc_outputs: Arc<Mutex<IpcOutputMap>>,
-        to_niri: calloop::channel::Sender<ScreenCastToNiri>,
+        to_europa: calloop::channel::Sender<ScreenCastToEuropa>,
     ) -> Self {
         Self {
             ipc_outputs,
-            to_niri,
+            to_europa,
             sessions: Arc::new(Mutex::new(vec![])),
         }
     }
@@ -332,13 +332,13 @@ impl Session {
     pub fn new(
         id: CastSessionId,
         ipc_outputs: Arc<Mutex<IpcOutputMap>>,
-        to_niri: calloop::channel::Sender<ScreenCastToNiri>,
+        to_europa: calloop::channel::Sender<ScreenCastToEuropa>,
     ) -> Self {
         Self {
             id,
             ipc_outputs,
             streams: Arc::new(Mutex::new(vec![])),
-            to_niri,
+            to_europa,
             stopped: Arc::new(AtomicBool::new(false)),
         }
     }
@@ -346,7 +346,7 @@ impl Session {
 
 impl Drop for Session {
     fn drop(&mut self) {
-        let _ = self.to_niri.send(ScreenCastToNiri::StopCast {
+        let _ = self.to_europa.send(ScreenCastToEuropa::StopCast {
             session_id: self.id,
         });
     }
@@ -358,7 +358,7 @@ impl Stream {
         session_id: CastSessionId,
         target: StreamTarget,
         cursor_mode: CursorMode,
-        to_niri: calloop::channel::Sender<ScreenCastToNiri>,
+        to_europa: calloop::channel::Sender<ScreenCastToEuropa>,
     ) -> Self {
         Self {
             id,
@@ -366,7 +366,7 @@ impl Stream {
             target,
             cursor_mode,
             was_started: Arc::new(AtomicBool::new(false)),
-            to_niri,
+            to_europa,
         }
     }
 
@@ -375,7 +375,7 @@ impl Stream {
             return;
         }
 
-        let msg = ScreenCastToNiri::StartCast {
+        let msg = ScreenCastToEuropa::StartCast {
             session_id: self.session_id,
             stream_id: self.id,
             target: self.target.make_id(),
@@ -383,8 +383,8 @@ impl Stream {
             signal_ctx: ctxt,
         };
 
-        if let Err(err) = self.to_niri.send(msg) {
-            warn!("error sending StartCast to niri: {err:?}");
+        if let Err(err) = self.to_europa.send(msg) {
+            warn!("error sending StartCast to europa: {err:?}");
         }
     }
 }

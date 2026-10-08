@@ -1,6 +1,6 @@
 # This flake file is community maintained
 {
-  description = "Niri: A scrollable-tiling Wayland compositor.";
+  description = "Europa: A scrollable-tiling Wayland compositor.";
 
   inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixpkgs-unstable";
 
@@ -11,7 +11,7 @@
     }:
     let
       revision = self.shortRev or self.dirtyShortRev or "unknown";
-      niri-package =
+      europa-package =
         {
           lib,
           cairo,
@@ -36,15 +36,15 @@
         }:
 
         rustPlatform.buildRustPackage {
-          pname = "niri";
+          pname = "europa";
           version = revision;
 
           src = lib.fileset.toSource {
             root = ./.;
             fileset = lib.fileset.unions [
-              ./niri-config
-              ./niri-ipc
-              ./niri-visual-tests
+              ./europa-config
+              ./europa-ipc
+              ./europa-visual-tests
               ./resources
               ./src
               ./Cargo.toml
@@ -54,9 +54,9 @@
           };
 
           postPatch = ''
-            patchShebangs resources/niri-session
-            substituteInPlace resources/niri.service \
-              --replace-fail 'ExecStart=niri' "ExecStart=$out/bin/niri"
+            patchShebangs resources/europa-session
+            substituteInPlace resources/europa.service \
+              --replace-fail 'ExecStart=europa' "ExecStart=$out/bin/europa"
           '';
 
           cargoLock = {
@@ -100,7 +100,7 @@
 
           # ever since this commit:
           # https://github.com/niri-wm/niri/commit/771ea1e81557ffe7af9cbdbec161601575b64d81
-          # niri now runs an actual instance of the real compositor (with a mock backend) during tests
+          # europa now runs an actual instance of the real compositor (with a mock backend) during tests
           # and thus creates a real socket file in the runtime dir.
           # this is fine for our build, we just need to make sure it has a directory to write to.
           preCheck = ''
@@ -115,18 +115,18 @@
 
           postInstall =
             ''
-              installShellCompletion --cmd niri \
-                --bash <($out/bin/niri completions bash) \
-                --fish <($out/bin/niri completions fish) \
-                --nushell <($out/bin/niri completions nushell) \
-                --zsh <($out/bin/niri completions zsh)
+              installShellCompletion --cmd europa \
+                --bash <($out/bin/europa completions bash) \
+                --fish <($out/bin/europa completions fish) \
+                --nushell <($out/bin/europa completions nushell) \
+                --zsh <($out/bin/europa completions zsh)
 
-              install -Dm644 resources/niri.desktop -t $out/share/wayland-sessions
-              install -Dm644 resources/niri-portals.conf -t $out/share/xdg-desktop-portal
+              install -Dm644 resources/europa.desktop -t $out/share/wayland-sessions
+              install -Dm644 resources/europa-portals.conf -t $out/share/xdg-desktop-portal
             ''
             + lib.optionalString withSystemd ''
-              install -Dm755 resources/niri-session $out/bin/niri-session
-              install -Dm644 resources/niri{.service,-shutdown.target} -t $out/lib/systemd/user
+              install -Dm755 resources/europa-session $out/bin/europa-session
+              install -Dm644 resources/europa{.service,-shutdown.target} -t $out/lib/systemd/user
             '';
 
           env = {
@@ -140,18 +140,18 @@
                 "-Wl,--pop-state"
               ]
             );
-            NIRI_BUILD_COMMIT = revision;
+            EUROPA_BUILD_COMMIT = revision;
           };
 
           passthru = {
-            providedSessions = [ "niri" ];
+            providedSessions = [ "europa" ];
           };
 
           meta = {
             description = "Scrollable-tiling Wayland compositor";
             homepage = "https://github.com/niri-wm/niri";
             license = lib.licenses.gpl3Only;
-            mainProgram = "niri";
+            mainProgram = "europa";
             platforms = lib.platforms.linux;
           };
         };
@@ -166,7 +166,7 @@
     {
       checks = forAllSystems (system: {
         # We use the debug build here to save a bit of time
-        inherit (self.packages.${system}) niri-debug;
+        inherit (self.packages.${system}) europa-debug;
       });
 
       devShells = forAllSystems (
@@ -174,7 +174,7 @@
         let
           pkgs = nixpkgsFor.${system};
           rustfmt' = pkgs.rustfmt.override { asNightly = true; };
-          inherit (self.packages.${system}) niri;
+          inherit (self.packages.${system}) europa;
         in
         {
           default = pkgs.mkShell {
@@ -191,11 +191,11 @@
             nativeBuildInputs = [
               pkgs.rustPlatform.bindgenHook
               pkgs.pkg-config
-              pkgs.wrapGAppsHook4 # For `niri-visual-tests`
+              pkgs.wrapGAppsHook4 # For `europa-visual-tests`
             ];
 
-            buildInputs = niri.buildInputs ++ [
-              pkgs.libadwaita # For `niri-visual-tests`
+            buildInputs = europa.buildInputs ++ [
+              pkgs.libadwaita # For `europa-visual-tests`
             ];
 
             env = {
@@ -204,7 +204,7 @@
               # in the package expression
               #
               # This should only be set with `RUSTFLAGS="$RUSTFLAGS -C your-flags"`
-              RUSTFLAGS = niri.RUSTFLAGS;
+              RUSTFLAGS = europa.RUSTFLAGS;
             };
           };
         }
@@ -215,17 +215,17 @@
       packages = forAllSystems (
         system:
         let
-          niri = nixpkgsFor.${system}.callPackage niri-package { };
+          europa = nixpkgsFor.${system}.callPackage europa-package { };
         in
         {
-          inherit niri;
+          inherit europa;
 
           # NOTE: This is for development purposes only
           #
           # It is primarily to help with quickly iterating on
           # changes made to the above expression - though it is
-          # also not stripped in order to better debug niri itself
-          niri-debug = niri.overrideAttrs (
+          # also not stripped in order to better debug europa itself
+          europa-debug = europa.overrideAttrs (
             newAttrs: oldAttrs: {
               pname = oldAttrs.pname + "-debug";
 
@@ -236,12 +236,12 @@
             }
           );
 
-          default = niri;
+          default = europa;
         }
       );
 
       overlays.default = final: _: {
-        niri = final.callPackage niri-package { };
+        europa = final.callPackage europa-package { };
       };
     };
 }

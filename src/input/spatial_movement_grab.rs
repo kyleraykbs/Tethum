@@ -12,7 +12,7 @@ use smithay::output::Output;
 use smithay::utils::{Logical, Point, SERIAL_COUNTER};
 
 use crate::layout::workspace::WorkspaceId;
-use crate::niri::State;
+use crate::europa::State;
 
 pub struct SpatialMovementGrab {
     start_data: PointerGrabStartData<State>,
@@ -79,7 +79,7 @@ impl SpatialMovementGrab {
             .unwrap_or(self.new_location - self.last_location);
         self.last_location = self.new_location;
 
-        let layout = &mut data.niri.layout;
+        let layout = &mut data.europa.layout;
         let res = match self.gesture {
             GestureState::Recognizing => {
                 let c = self.new_location - self.start_data.location;
@@ -117,7 +117,7 @@ impl SpatialMovementGrab {
 
         if let Some(output) = res {
             if let Some(output) = output {
-                data.niri.queue_redraw(&output);
+                data.europa.queue_redraw(&output);
             }
             true
         } else {
@@ -126,7 +126,7 @@ impl SpatialMovementGrab {
     }
 
     fn on_ungrab(&mut self, state: &mut State) {
-        let layout = &mut state.niri.layout;
+        let layout = &mut state.europa.layout;
         let res = match self.gesture {
             GestureState::Recognizing => None,
             GestureState::ViewOffset => layout.view_offset_gesture_end(Some(false)),
@@ -134,11 +134,11 @@ impl SpatialMovementGrab {
         };
 
         if let Some(output) = res {
-            state.niri.queue_redraw(&output);
+            state.europa.queue_redraw(&output);
         }
 
         state
-            .niri
+            .europa
             .cursor_manager
             .set_cursor_image(CursorImageStatus::default_named());
     }

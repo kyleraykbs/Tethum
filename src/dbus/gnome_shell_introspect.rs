@@ -7,15 +7,15 @@ use zbus::{fdo, interface};
 use super::{request_name, Start};
 
 pub struct Introspect {
-    to_niri: calloop::channel::Sender<IntrospectToNiri>,
-    from_niri: async_channel::Receiver<NiriToIntrospect>,
+    to_europa: calloop::channel::Sender<IntrospectToEuropa>,
+    from_europa: async_channel::Receiver<EuropaToIntrospect>,
 }
 
-pub enum IntrospectToNiri {
+pub enum IntrospectToEuropa {
     GetWindows,
 }
 
-pub enum NiriToIntrospect {
+pub enum EuropaToIntrospect {
     Windows(HashMap<u64, WindowProperties>),
 }
 
@@ -36,15 +36,15 @@ pub struct WindowProperties {
 #[interface(name = "org.gnome.Shell.Introspect")]
 impl Introspect {
     async fn get_windows(&self) -> fdo::Result<HashMap<u64, WindowProperties>> {
-        if let Err(err) = self.to_niri.send(IntrospectToNiri::GetWindows) {
-            warn!("error sending message to niri: {err:?}");
+        if let Err(err) = self.to_europa.send(IntrospectToEuropa::GetWindows) {
+            warn!("error sending message to europa: {err:?}");
             return Err(fdo::Error::Failed("internal error".to_owned()));
         }
 
-        match self.from_niri.recv().await {
-            Ok(NiriToIntrospect::Windows(windows)) => Ok(windows),
+        match self.from_europa.recv().await {
+            Ok(EuropaToIntrospect::Windows(windows)) => Ok(windows),
             Err(err) => {
-                warn!("error receiving message from niri: {err:?}");
+                warn!("error receiving message from europa: {err:?}");
                 Err(fdo::Error::Failed("internal error".to_owned()))
             }
         }
@@ -58,10 +58,10 @@ impl Introspect {
 
 impl Introspect {
     pub fn new(
-        to_niri: calloop::channel::Sender<IntrospectToNiri>,
-        from_niri: async_channel::Receiver<NiriToIntrospect>,
+        to_europa: calloop::channel::Sender<IntrospectToEuropa>,
+        from_europa: async_channel::Receiver<EuropaToIntrospect>,
     ) -> Self {
-        Self { to_niri, from_niri }
+        Self { to_europa, from_europa }
     }
 }
 

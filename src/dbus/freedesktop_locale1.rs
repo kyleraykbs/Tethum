@@ -1,14 +1,14 @@
 use futures_util::StreamExt;
-use niri_config::Xkb;
+use europa_config::Xkb;
 use zbus::names::InterfaceName;
 use zbus::{fdo, zvariant};
 
-pub enum Locale1ToNiri {
+pub enum Locale1ToEuropa {
     XkbChanged(Xkb),
 }
 
 pub fn start(
-    to_niri: calloop::channel::Sender<Locale1ToNiri>,
+    to_europa: calloop::channel::Sender<Locale1ToEuropa>,
 ) -> anyhow::Result<zbus::blocking::Connection> {
     let conn = zbus::blocking::Connection::system()?;
 
@@ -69,8 +69,8 @@ pub fn start(
         };
 
         // Send the initial properties.
-        if let Err(err) = to_niri.send(Locale1ToNiri::XkbChanged(xkb.clone())) {
-            warn!("error sending message to niri: {err:?}");
+        if let Err(err) = to_europa.send(Locale1ToEuropa::XkbChanged(xkb.clone())) {
+            warn!("error sending message to europa: {err:?}");
             return;
         };
 
@@ -127,8 +127,8 @@ pub fn start(
                 continue;
             }
 
-            if let Err(err) = to_niri.send(Locale1ToNiri::XkbChanged(xkb.clone())) {
-                warn!("error sending message to niri: {err:?}");
+            if let Err(err) = to_europa.send(Locale1ToEuropa::XkbChanged(xkb.clone())) {
+                warn!("error sending message to europa: {err:?}");
                 return;
             };
         }

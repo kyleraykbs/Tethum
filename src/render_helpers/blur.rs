@@ -28,8 +28,8 @@ pub struct BlurOptions {
     pub offset: f64,
 }
 
-impl From<niri_config::Blur> for BlurOptions {
-    fn from(config: niri_config::Blur) -> Self {
+impl From<europa_config::Blur> for BlurOptions {
+    fn from(config: europa_config::Blur) -> Self {
         Self {
             passes: config.passes,
             offset: config.offset,

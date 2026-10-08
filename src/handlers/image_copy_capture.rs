@@ -29,7 +29,7 @@ use smithay::wayland::shm;
 use wayland_backend::server::Credentials;
 
 use crate::cursor::{RenderCursor, XCursor};
-use crate::niri::{Niri, State};
+use crate::europa::{Europa, State};
 use crate::utils::{get_credentials_for_client, CastSessionId, CastStreamId};
 
 /// Output capture session.
@@ -139,20 +139,20 @@ pub fn output_capture_constraints(
 }
 
 /// Buffer constraints for capturing the cursor of an output. Argb8888 since it has alpha.
-pub fn cursor_capture_constraints(niri: &Niri, output: &Output) -> BufferConstraints {
+pub fn cursor_capture_constraints(europa: &Europa, output: &Output) -> BufferConstraints {
     BufferConstraints {
-        size: cursor_capture_size(niri, output),
+        size: cursor_capture_size(europa, output),
         shm: vec![wl_shm::Format::Argb8888],
         dma: None,
     }
 }
 
 /// Size the cursor renders at on this output.
-fn cursor_capture_size(niri: &Niri, output: &Output) -> Size<i32, BufferCoords> {
+fn cursor_capture_size(europa: &Europa, output: &Output) -> Size<i32, BufferCoords> {
     let int_scale = output.current_scale().integer_scale();
     let scale = Scale::from(output.current_scale().fractional_scale());
 
-    let size: Size<i32, Physical> = match niri.cursor_manager.get_render_cursor(int_scale) {
+    let size: Size<i32, Physical> = match europa.cursor_manager.get_render_cursor(int_scale) {
         RenderCursor::Hidden => Size::from((0, 0)),
         RenderCursor::Surface { surface, .. } => {
             let bbox = smithay::desktop::utils::bbox_from_surface_tree(&surface, (0, 0));
@@ -165,7 +165,7 @@ fn cursor_capture_size(niri: &Niri, output: &Output) -> Size<i32, BufferCoords> 
         } => {
             // All frames are the same size since CursorManager::load_xcursor()
             // picks one size and rejects frames which differ.
-            let (_idx, frame) = cursor.frame(niri.start_time.elapsed().as_millis() as u32);
+            let (_idx, frame) = cursor.frame(europa.start_time.elapsed().as_millis() as u32);
             // The image is loaded at the integer scale but drawn at the fractional one, so it
             // ends up smaller than its own buffer whenever the two differ.
             let logical = Size::<f64, Logical>::from((
@@ -179,7 +179,7 @@ fn cursor_capture_size(niri: &Niri, output: &Output) -> Size<i32, BufferCoords> 
     // Fall back to the nominal cursor size when the cursor is currently hidden or has no
     // buffer, so that the session always has valid constraints.
     if size.is_empty() {
-        let fallback = i32::from(niri.config.borrow().cursor.xcursor_size) * int_scale;
+        let fallback = i32::from(europa.config.borrow().cursor.xcursor_size) * int_scale;
         return Size::from((fallback, fallback));
     }
 
@@ -187,11 +187,11 @@ fn cursor_capture_size(niri: &Niri, output: &Output) -> Size<i32, BufferCoords> 
 }
 
 /// Cursor hotspot in capture buffer coordinates.
-pub fn cursor_capture_hotspot(niri: &Niri, output: &Output) -> Point<i32, BufferCoords> {
+pub fn cursor_capture_hotspot(europa: &Europa, output: &Output) -> Point<i32, BufferCoords> {
     let int_scale = output.current_scale().integer_scale();
     let scale = Scale::from(output.current_scale().fractional_scale());
 
-    let hotspot: Point<i32, Physical> = match niri.cursor_manager.get_render_cursor(int_scale) {
+    let hotspot: Point<i32, Physical> = match europa.cursor_manager.get_render_cursor(int_scale) {
         RenderCursor::Hidden => Point::from((0, 0)),
         RenderCursor::Surface { surface, hotspot } => {
             // The tree is shifted to put its bounding box at the origin in
@@ -206,7 +206,7 @@ pub fn cursor_capture_hotspot(niri: &Niri, output: &Output) -> Point<i32, Buffer
             cursor,
             ..
         } => {
-            let (_idx, frame) = cursor.frame(niri.start_time.elapsed().as_millis() as u32);
+            let (_idx, frame) = cursor.frame(europa.start_time.elapsed().as_millis() as u32);
             // Same rescaling as in cursor_capture_size().
             XCursor::hotspot(frame)
                 .to_logical(buffer_scale)
@@ -282,7 +282,7 @@ impl ImageCaptureSourceHandler for State {}
 
 impl OutputCaptureSourceHandler for State {
     fn output_capture_source_state(&mut self) -> &mut OutputCaptureSourceState {
-        &mut self.niri.output_capture_source_state
+        &mut self.europa.output_capture_source_state
     }
 
     fn output_source_created(&mut self, source: ImageCaptureSource, output: &Output) {
@@ -292,12 +292,12 @@ impl OutputCaptureSourceHandler for State {
 
 impl ImageCopyCaptureHandler for State {
     fn image_copy_capture_state(&mut self) -> &mut ImageCopyCaptureState {
-        &mut self.niri.image_copy_capture_state
+        &mut self.europa.image_copy_capture_state
     }
 
     fn capture_constraints(&mut self, source: &ImageCaptureSource) -> Option<BufferConstraints> {
         let output = source_output(source)?;
-        if !self.niri.output_state.contains_key(&output) {
+        if !self.europa.output_state.contains_key(&output) {
             return None;
         }
 
@@ -315,19 +315,19 @@ impl ImageCopyCaptureHandler for State {
         _pointer: &WlPointer,
     ) -> Option<BufferConstraints> {
         let output = source_output(source)?;
-        if !self.niri.output_state.contains_key(&output) {
+        if !self.europa.output_state.contains_key(&output) {
             return None;
         }
 
-        Some(cursor_capture_constraints(&self.niri, &output))
+        Some(cursor_capture_constraints(&self.europa, &output))
     }
 
     fn new_session(&mut self, session: Session) {
         // Will be updated with the output properties before capture.
         let damage_tracker = OutputDamageTracker::new((0, 0), 1.0, Transform::Normal);
         let session_id = source_session_id(&session.source());
-        let credentials = session_credentials(&self.niri.display_handle, session.client());
-        self.niri.image_copy_sessions.push(ImageCopySession {
+        let credentials = session_credentials(&self.europa.display_handle, session.client());
+        self.europa.image_copy_sessions.push(ImageCopySession {
             session,
             damage_tracker,
             pending_frame: None,
@@ -341,8 +341,8 @@ impl ImageCopyCaptureHandler for State {
         // Will be updated with the output properties before capture.
         let damage_tracker = OutputDamageTracker::new((0, 0), 1.0, Transform::Normal);
         let session_id = source_session_id(&session.source());
-        let credentials = session_credentials(&self.niri.display_handle, session.client());
-        self.niri
+        let credentials = session_credentials(&self.europa.display_handle, session.client());
+        self.europa
             .image_copy_cursor_sessions
             .push(ImageCopyCursorSession {
                 session,
@@ -353,12 +353,12 @@ impl ImageCopyCaptureHandler for State {
                 credentials,
             });
         // Send the initial cursor position and hotspot.
-        self.niri.refresh_image_copy_cursor_sessions();
+        self.europa.refresh_image_copy_cursor_sessions();
     }
 
     fn frame(&mut self, session: &SessionRef, frame: Frame) {
         let Some(s) = self
-            .niri
+            .europa
             .image_copy_sessions
             .iter_mut()
             .find(|s| s.session == *session)
@@ -382,15 +382,15 @@ impl ImageCopyCaptureHandler for State {
         // The frame is captured on the next redraw with damage.
         if let Some(output) = source_output(&session.source()) {
             // The output may be gone already (the global lingers).
-            if self.niri.output_exists(&output) {
-                self.niri.queue_redraw(&output);
+            if self.europa.output_exists(&output) {
+                self.europa.queue_redraw(&output);
             }
         }
     }
 
     fn cursor_frame(&mut self, session: &CursorSessionRef, frame: Frame) {
         let Some(s) = self
-            .niri
+            .europa
             .image_copy_cursor_sessions
             .iter_mut()
             .find(|s| s.session == *session)
@@ -410,19 +410,19 @@ impl ImageCopyCaptureHandler for State {
         // The frame is captured on the next redraw when the cursor image changes.
         if let Some(output) = source_output(&session.source()) {
             // The output may be gone already (the global lingers).
-            if self.niri.output_exists(&output) {
-                self.niri.queue_redraw(&output);
+            if self.europa.output_exists(&output) {
+                self.europa.queue_redraw(&output);
             }
         }
     }
 
     fn frame_aborted(&mut self, frame: FrameRef) {
-        for s in &mut self.niri.image_copy_sessions {
+        for s in &mut self.europa.image_copy_sessions {
             if s.pending_frame.as_deref() == Some(&frame) {
                 s.pending_frame = None;
             }
         }
-        for s in &mut self.niri.image_copy_cursor_sessions {
+        for s in &mut self.europa.image_copy_cursor_sessions {
             if s.pending_frame.as_deref() == Some(&frame) {
                 s.pending_frame = None;
             }
@@ -430,7 +430,7 @@ impl ImageCopyCaptureHandler for State {
     }
 
     fn session_destroyed(&mut self, session: SessionRef) {
-        let sessions = &mut self.niri.image_copy_sessions;
+        let sessions = &mut self.europa.image_copy_sessions;
         if let Some(idx) = sessions.iter().position(|s| s.session == session) {
             let s = sessions.remove(idx);
             if let Some(frame) = s.pending_frame {
@@ -438,14 +438,14 @@ impl ImageCopyCaptureHandler for State {
                 frame.fail(CaptureFailureReason::Stopped);
             }
         }
-        self.niri.image_copy_capture_state.cleanup();
+        self.europa.image_copy_capture_state.cleanup();
     }
 
     fn cursor_session_destroyed(&mut self, session: CursorSessionRef) {
         // FIXME: this doesn't get called by smithay when the underlying
         // ext_image_copy_capture_session_v1 is destroyed, only when the
         // ext_image_copy_capture_cursor_session_v1 is destroyed
-        let sessions = &mut self.niri.image_copy_cursor_sessions;
+        let sessions = &mut self.europa.image_copy_cursor_sessions;
         if let Some(idx) = sessions.iter().position(|s| s.session == session) {
             let s = sessions.remove(idx);
             if let Some(frame) = s.pending_frame {
@@ -453,6 +453,6 @@ impl ImageCopyCaptureHandler for State {
                 frame.fail(CaptureFailureReason::Stopped);
             }
         }
-        self.niri.image_copy_capture_state.cleanup();
+        self.europa.image_copy_capture_state.cleanup();
     }
 }

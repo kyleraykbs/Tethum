@@ -1,0 +1,8 @@
+# Terminology
+
+- europa → the compositor itself (renamed from niri; fork of niri-wm/niri)
+- europa-config / europa-ipc / europa-visual-tests → Rust workspace crates (were niri-*)
+- niri → ONLY in preserved upstream URLs (github.com/niri-wm, niri-wm.github.io, matrix room, copr, niri-flake links); never a current-code reference
+- ocean → 2D infinite plane where windows live (design concept, see DECISIONS.md)
+- camera → a monitor's viewport rectangle over the ocean (per-output pan + zoom)
+- soft zoom → rejected in favor of nearest-neighbor (sharp pixel) scaling

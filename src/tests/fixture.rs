@@ -5,12 +5,12 @@ use std::time::Duration;
 
 use calloop::generic::Generic;
 use calloop::{EventLoop, Interest, LoopHandle, Mode, PostAction};
-use niri_config::Config;
+use europa_config::Config;
 use smithay::output::Output;
 
 use super::client::{Client, ClientId};
 use super::server::Server;
-use crate::niri::{NewClient, Niri};
+use crate::europa::{NewClient, Europa};
 
 pub struct Fixture {
     pub event_loop: EventLoop<'static, State>,
@@ -60,44 +60,44 @@ impl Fixture {
             .unwrap();
     }
 
-    pub fn niri_state(&mut self) -> &mut crate::niri::State {
+    pub fn europa_state(&mut self) -> &mut crate::europa::State {
         &mut self.state.server.state
     }
 
-    pub fn niri(&mut self) -> &mut Niri {
-        &mut self.niri_state().niri
+    pub fn europa(&mut self) -> &mut Europa {
+        &mut self.europa_state().europa
     }
 
-    pub fn niri_output(&self, n: u8) -> Output {
-        let niri = &self.state.server.state.niri;
+    pub fn europa_output(&self, n: u8) -> Output {
+        let europa = &self.state.server.state.europa;
         let idx = usize::from(n - 1);
-        let output = niri.global_space.outputs().nth(idx).unwrap();
+        let output = europa.global_space.outputs().nth(idx).unwrap();
         output.clone()
     }
 
-    pub fn niri_focus_output(&mut self, n: u8) {
-        let niri = &mut self.state.server.state.niri;
+    pub fn europa_focus_output(&mut self, n: u8) {
+        let europa = &mut self.state.server.state.europa;
         let idx = usize::from(n - 1);
-        let output = niri.global_space.outputs().nth(idx).unwrap();
-        niri.layout.focus_output(output);
+        let output = europa.global_space.outputs().nth(idx).unwrap();
+        europa.layout.focus_output(output);
     }
 
-    pub fn niri_complete_animations(&mut self) {
-        let niri = self.niri();
-        niri.clock.set_complete_instantly(true);
-        niri.advance_animations();
-        niri.clock.set_complete_instantly(false);
+    pub fn europa_complete_animations(&mut self) {
+        let europa = self.europa();
+        europa.clock.set_complete_instantly(true);
+        europa.advance_animations();
+        europa.clock.set_complete_instantly(false);
     }
 
     pub fn add_output(&mut self, n: u8, size: (u16, u16)) {
-        let state = self.niri_state();
-        let niri = &mut state.niri;
-        state.backend.headless().add_output(niri, n, size);
+        let state = self.europa_state();
+        let europa = &mut state.europa;
+        state.backend.headless().add_output(europa, n, size);
     }
 
     pub fn add_client(&mut self) -> ClientId {
         let (sock1, sock2) = UnixStream::pair().unwrap();
-        self.niri().insert_client(NewClient {
+        self.europa().insert_client(NewClient {
             client: sock1,
             restricted: false,
             credentials_unknown: false,
@@ -137,7 +137,7 @@ impl Fixture {
     /// For some reason, when running tests on many threads at once, a single roundtrip is
     /// sometimes not sufficient to get the configure events to the client.
     ///
-    /// I suspect that this is because these configure events are sent from the niri loop callback,
+    /// I suspect that this is because these configure events are sent from the europa loop callback,
     /// so they arrive after the sync done event and don't get processed in that client dispatch
     /// cycle. I'm not sure why this would be dependent on multithreading. But if this is indeed
     /// the issue, then a double roundtrip fixes it.

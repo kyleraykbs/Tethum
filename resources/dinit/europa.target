@@ -1,0 +1,6 @@
+type           = internal
+restart        = false
+depends-on:    europa
+waits-for.d:   $XDG_CONFIG_HOME/dinit.d/europa.d/
+waits-for.d:   $HOME/.config/dinit.d/europa.d/
+waits-for.d:   /etc/dinit.d/user/europa.d/
