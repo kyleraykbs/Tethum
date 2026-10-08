@@ -4440,3 +4440,59 @@ fn islands_are_placed_and_moved_in_the_ocean() {
     let dragged = layout.island_ocean_rect(second).unwrap().loc;
     assert_eq!(dragged, snapped + Point::from((200., 200.)));
 }
+
+/// P10: a window drawn through another monitor's camera can be resized there.
+///
+/// Islands are shared, so every camera draws the same island; resize edges follow the camera
+/// that is looking at the window, not the one that owns it.
+#[test]
+fn resize_edges_work_through_another_camera() {
+    use crate::utils::ResizeEdge;
+
+    let mut layout = check_ops([
+        Op::AddOutput(1),
+        Op::AddOutput(2),
+        Op::AddWindow {
+            params: TestWindowParams::new(1),
+        },
+    ]);
+
+    let output1 = layout.outputs().find(|o| o.name() == "output1").unwrap().clone();
+    let output2 = layout.outputs().find(|o| o.name() == "output2").unwrap().clone();
+
+    // The window lives in the shared island; find its geometry as camera 1 sees it.
+    let (id, tile_pos, tile_size) = {
+        let ws = layout.active_workspace().unwrap();
+        ws.tiles_with_render_positions()
+            .map(|(tile, pos, _)| (tile.window().id().clone(), pos, tile.tile_size()))
+            .next()
+            .unwrap()
+    };
+
+    let mon1 = layout.monitor_for_output(&output1).unwrap();
+    let island_geo = {
+        let island = layout.ocean().iter().next().unwrap();
+        mon1.island_output_geo(layout.ocean(), island)
+    };
+
+    // The window's right edge, in camera 1's output coordinates.
+    let edge = island_geo.loc + tile_pos + Point::from((tile_size.w - 2., tile_size.h / 2.));
+    let edges = layout.resize_edges_under(&output1, edge);
+    assert!(
+        edges.is_some_and(|edges| edges.contains(ResizeEdge::RIGHT)),
+        "camera 1 must offer the resize edge it draws, got {edges:?}",
+    );
+
+    // Camera 2 sees the same island, so it offers the same edge.
+    let mon2 = layout.monitor_for_output(&output2).unwrap();
+    let island_geo2 = {
+        let island = layout.ocean().iter().next().unwrap();
+        mon2.island_output_geo(layout.ocean(), island)
+    };
+    let edge2 = island_geo2.loc + tile_pos + Point::from((tile_size.w - 2., tile_size.h / 2.));
+    assert!(layout.resize_edges_under(&output2, edge2).is_some());
+
+    // Resizing through camera 1's coordinates reaches the same window.
+    assert!(layout.interactive_resize_begin(id, ResizeEdge::RIGHT));
+    layout.interactive_resize_end(&id);
+}
