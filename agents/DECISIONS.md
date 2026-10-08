@@ -182,3 +182,23 @@
   it creates an island centred on the pointer (`add_island_at`) and inserts the tile into it, otherwise it
   inserts into the island under the pointer. Drag-out-to-free (P4) is superseded by this.
 - Reversible: yes
+
+## [2026-10-08] Screencasts are cameras (spec, not yet implemented)
+- Decision (user): **screencasts are cameras** on the ocean, like monitors. Each active cast gets its
+  own camera (home + pan + zoom); the box titled **"screencast N"** *is* that camera's handle, and
+  dragging its title pans the cast's camera — so the remote viewer's picture changes as you drag.
+  The box stays anchored to the camera, not to the ocean.
+- Scope: **every active cast** (output and window captures) gets a camera/box, **plus a standalone
+  action** to create a cast-camera without a client requesting one (place a live view of a region on
+  the ocean on purpose).
+- Content: the box shows the **live captured content** (a mirror of the stream). It must be
+  interactive: clicks go through to what the box shows, so you can act on the ocean content visible
+  in it.
+- Sequencing (user): finish P9's red tests first, then build this, then the rest of P10.
+- Implementation sketch: casts live in `src/casts.rs` (`CastTarget` = output or window); a
+  cast-camera needs a `Camera` (reuse `ocean::Camera`), a render path that renders the ocean through
+  that camera instead of a monitor's (`Europa::render` is already camera-based — a virtual camera
+  needs a `Monitor`-shaped render target or a parameterised render), a title-bar element on the
+  ocean that hit-tests as a drag handle, and pointer forwarding from the box into the cast camera's
+  ocean coordinates.
+- Reversible: yes

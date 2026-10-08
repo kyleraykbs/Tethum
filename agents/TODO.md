@@ -27,6 +27,12 @@ nearest-neighbour sampling for zoom.
 - [ ] Rewrite `tests/floating.rs` (and the red fullscreen/window-opening tests) against free windows
 - [ ] Fix the 10 red compositor tests listed in DECISIONS (they encode the pre-shared-island model)
 
+### P11 — Screencasts are cameras (spec in DECISIONS.md)
+- [ ] A camera per active cast (home + pan + zoom), created for every cast
+- [ ] Box titled "screencast N" anchored to that camera, with a draggable title bar that pans it
+- [ ] Live captured content in the box; clicks go through to what it shows
+- [ ] Standalone action to create a cast-camera without a client
+
 ### P10 — The rest of the deferred list
 - [ ] Window buffers follow the active camera's scale; other cameras sample nearest
 - [ ] Camera IPC: pan/zoom/home in `msg outputs` plus a `msg camera` command
