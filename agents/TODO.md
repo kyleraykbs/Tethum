@@ -25,6 +25,34 @@ nearest-neighbour sampling for zoom.
 - [ ] Delete the per-island floating layer (`layout/floating.rs` + workspace integration); port presets,
       min/max sizing and rule-driven sizes into `FreeSpace`
 - [ ] Rewrite `tests/floating.rs` (and the red fullscreen/window-opening tests) against free windows
+      Status: 185 pass / 27 fail. Groups, in the order to take them:
+      1. Bounds-only fullscreen/maximize snapshots: DONE (9c59c80). The *later* snapshots in those
+         same tests still differ: expected `[Activated]` (still free), we end in the island's strip
+         (`[Activated, Fullscreen]`, scrolling bounds) - the unfullscreen/float sequence needs a look.
+      2. State semantics (3): `floating_doesnt_store_{fullscreen,maximized}_size` expect niri's
+         0x0 "client picks" and we send e.g. `936 x 1048` - `FreeSpace::set_window_maximized` falls back
+         to `request_tile_size(view_size)` when it has no remembered size, which *forces* a size the
+         client never asked for. The decision ("keep its current size") means falling back to the
+         client's own size (niri's 0x0 configure) instead.
+         `unmaximize_to_same_size_same_bounds_floating` keeps `Maximized` after unmaximize - likely a
+         real bug in the free unmaximize path (state not cleared).
+      3. Rule min/max (1): `floating_respects_non_fixed_min_max_rule` - the open-floating/rule sizing
+         path ignores the rule's min/max (got 300x1048, want 200x100).
+      4. "No configure" cluster (7): `resize_in_steps`, `resize_to_different_size`,
+         `resize_to_different_then_same`, `state_change_doesnt_break_use_window_size`,
+         `moving_across_workspaces_doesnt_cancel_resize`,
+         `interactive_move_restores_floating_size_when_set_to_floating`, `unfocus_preserves_current_size`.
+         Traced: these drop activation (`europa_focus_output(2)`) to bypass niri's size-only throttling
+         (`ConfigureIntent::Throttled` in `window/mapped.rs::configure_intent`). A free window stays
+         active as long as the *active camera* shows it, so the state change never happens and nothing is
+         sent. In the test fixture the outputs have no islands yet, so every camera has the same default
+         home and *all* cameras see the same region - the free window is therefore active from every
+         output, which is why focusing another output does nothing. Rewrite these tests to drop
+         activation the free-window way (focus a second free window, or an island window, so
+         `free_space.active_window_id` clears), or bypass throttling by acking the previous configure /
+         `disable-resize-throttling`.
+      5. Free windows' windowed fullscreen (2) - not wired.
+      6. `window_opening::target_output_and_workspaces` - workspace->output targeting; update or delete.
 - [ ] Fix the 10 red compositor tests listed in DECISIONS (they encode the pre-shared-island model)
 
 ### P11 — Screencasts are cameras (spec in DECISIONS.md)
