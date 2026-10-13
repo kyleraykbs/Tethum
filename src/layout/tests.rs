@@ -3866,6 +3866,50 @@ fn camera_pan_shifts_render_geometry() {
     assert_eq!(before, after_reset);
 }
 
+/// The camera-pan grab asks for `-delta / zoom`, which must move the ocean by exactly the
+/// pointer's on-screen delta - i.e. the content tracks the pointer at any zoom.
+#[test]
+fn camera_drag_pan_tracks_pointer_at_any_zoom() {
+    for zoom in [1., 1.25, 2.] {
+        let ops = [
+            Op::AddOutput(1),
+            Op::AddWindow {
+                params: TestWindowParams::new(1),
+            },
+        ];
+
+        let mut layout = check_ops(ops);
+        let output = layout.outputs().next().unwrap().clone();
+
+        if zoom != 1. {
+            assert!(layout.zoom_camera(&output, zoom));
+        }
+
+        // A point on the ocean in view units, and where it lands on screen before the drag.
+        let point = Point::from((200., 100.));
+        let camera = layout.monitor_for_output(&output).unwrap().camera;
+        let before = camera.view_to_output(point);
+
+        let pointer_delta: Point<f64, Logical> = Point::from((100., 50.));
+        let zoom_now = layout.camera_zoom(&output).unwrap();
+        let pan = Point::from((
+            -pointer_delta.x / zoom_now,
+            -pointer_delta.y / zoom_now,
+        ));
+        assert!(layout.pan_camera(&output, pan), "pan must reach the monitor");
+
+        let camera = layout.monitor_for_output(&output).unwrap().camera;
+        let after = camera.view_to_output(point);
+
+        // Physical pixel rounding adds at most 1px, same as the pan test above.
+        let moved = after - before;
+        assert!(
+            (moved.x - pointer_delta.x).abs() <= 1.001 && (moved.y - pointer_delta.y).abs() <= 1.001,
+            "at zoom {zoom}, expected the ocean to move by {pointer_delta:?}, got {moved:?}",
+        );
+    }
+}
+
 /// P7: islands are shared ocean objects, so every camera draws the same island, and a
 /// monitor joining later starts out looking at it.
 #[test]

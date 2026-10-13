@@ -83,7 +83,7 @@ impl CameraPanGrab {
 impl PointerGrab<State> for CameraPanGrab {
     fn motion(
         &mut self,
-        data: &mut State,
+        _data: &mut State,
         _handle: &mut PointerInnerHandle<'_, State>,
         _focus: Option<(
             smithay::reexports::wayland_server::protocol::wl_surface::WlSurface,
