@@ -202,3 +202,21 @@
   ocean that hit-tests as a drag handle, and pointer forwarding from the box into the cast camera's
   ocean coordinates.
 - Reversible: yes
+
+## [2026-10-13] Camera pan by drag (Mod+middle), wheel zoom (user request)
+- Decision (user): Mod+middle-click-drag pans the camera; Mod+wheel zooms. Implemented as a built-in
+  pointer grab (`input/camera_pan_grab.rs`) rather than a bind, since binds fire on click, not drag.
+  The grab starts on Mod+Middle press *after* the bind lookup, so a config can still bind Mod+MouseMiddle.
+- Math: per-frame motion is divided by the camera's zoom and negated before `pan_camera`, so the ocean
+  tracks the pointer at any zoom (`view_to_output` maps `pos - pan` scaled by `zoom`).
+- The user's binds live in the mycelion system flake (`config/tags/programs/desktopEnvironments/europa.nix`
+  + the `kyle` user module), not in the shipped default config.
+- Reversible: yes
+
+## [2026-10-13] mycelion integration: europa as a tag
+- Decision: europa enters the user's system as `tags.europa` (nixos module imports `europa.nixosModules.europa`
+  + the overlay; home module enables `programs.europa` with monitors from `mycelib.getCurrentSystem`),
+  enabled in the `kyle` user. The nixos module sets `services.displayManager.sessionPackages`, which is what
+  puts "europa" in ly's session list. Input is `path:/home/kyle/projects/europa` until the repo is pushed.
+- Why: mirrors the existing `niri` tag exactly, so both compositors coexist as sessions.
+- Reversible: yes

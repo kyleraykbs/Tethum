@@ -43,6 +43,7 @@ use touch_overview_grab::TouchOverviewGrab;
 use self::move_grab::MoveGrab;
 use self::pick_color_grab::PickColorGrab;
 use self::pick_window_grab::PickWindowGrab;
+use self::camera_pan_grab::CameraPanGrab;
 use self::island_grab::IslandGrab;
 use self::resize_grab::ResizeGrab;
 use self::spatial_movement_grab::SpatialMovementGrab;
@@ -57,6 +58,7 @@ use crate::utils::spawning::{spawn, spawn_sh};
 use crate::utils::{center, get_monotonic_time, CastSessionId, ResizeEdge};
 
 pub mod backend_ext;
+pub mod camera_pan_grab;
 pub mod click_grab;
 pub mod move_grab;
 pub mod pick_color_grab;
@@ -2940,6 +2942,31 @@ impl State {
             // We received an event for the regular pointer, so show it now.
             self.europa.pointer_visibility = PointerVisibility::Visible;
             self.europa.tablet_cursor_location = None;
+
+            // Mod + middle drag pans the camera of the output under the pointer. Checked
+            // after the bind lookup above, so an explicit bind on Mod+MouseMiddle still wins.
+            if button == Some(MouseButton::Middle) && mod_down && !pointer.is_grabbed() {
+                let location = pointer.current_location();
+                let Some((output, _)) = self.europa.output_under(location) else {
+                    return;
+                };
+
+                let start_data = PointerGrabStartData {
+                    focus: None,
+                    button: button_code,
+                    location,
+                };
+                let start_data = AnyStartData::Pointer(start_data);
+                let grab = CameraPanGrab::new(start_data, output.clone());
+                pointer.set_grab(self, grab, serial, Focus::Clear);
+                self.europa
+                    .cursor_manager
+                    .set_cursor_image(CursorImageStatus::Named(CursorIcon::Grabbing));
+
+                // FIXME: granular.
+                self.europa.queue_redraw_all();
+                return;
+            }
 
             let is_overview_open = self.europa.layout.is_overview_open();
 

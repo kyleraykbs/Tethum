@@ -2752,6 +2752,15 @@ impl<W: LayoutElement> Layout<W> {
         true
     }
 
+    /// The zoom of the camera of the monitor showing `output`.
+    ///
+    /// Returns `None` if there's no such monitor.
+    pub fn camera_zoom(&self, output: &Output) -> Option<f64> {
+        self.monitor_set
+            .monitor_for_output(output)
+            .map(|mon| mon.camera.zoom)
+    }
+
     /// Zooms the camera of the monitor showing `output` by `factor`.
     ///
     /// Returns `false` if there's no such monitor.
