@@ -779,6 +779,38 @@ impl<W: LayoutElement> Monitor<W> {
         }
     }
 
+    /// Drops island ids this monitor still lists but the ocean no longer has.
+    ///
+    /// Islands are shared between monitors, but the empty-island cleanups above only remove
+    /// the island from the cleaning monitor's own view order. Everything that walks
+    /// `island_ids` would then trip over a dangling id, so a view order is reconciled
+    /// against the ocean (the source of truth) before it is used. Returns whether the
+    /// monitor was left with no island at all, which the caller has to fix up.
+    pub fn prune_islands_missing_from(&mut self, ocean: &Ocean<W>) -> bool {
+        for idx in (0..self.island_ids.len()).rev() {
+            if ocean.workspace(self.island_ids[idx]).is_some() {
+                continue;
+            }
+
+            self.island_ids.remove(idx);
+            if idx < self.active_workspace_idx {
+                self.active_workspace_idx -= 1;
+            }
+
+            if let Some(switch) = &mut self.workspace_switch {
+                if idx as f64 <= switch.target_idx() {
+                    switch.offset(-1);
+                }
+            }
+        }
+
+        self.active_workspace_idx = self
+            .active_workspace_idx
+            .min(self.island_ids.len().saturating_sub(1));
+
+        self.island_ids.is_empty()
+    }
+
     pub fn unname_workspace(&mut self, ocean: &mut Ocean<W>, id: WorkspaceId) -> bool {
         let Some(idx) = self.idx_of_ws(id) else {
             return false;

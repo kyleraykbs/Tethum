@@ -32,6 +32,44 @@ fn set_up_with_config(config: Config) -> (Fixture, ClientId, WlSurface) {
     (f, id, surface)
 }
 
+/// Drops the Activated state of the focused free window.
+///
+/// A free window belongs to no monitor, so focusing another output does nothing to it: what
+/// activates it is the active camera showing it, so pan that camera away.
+fn unfocus_free_window(f: &mut Fixture) {
+    let output = f
+        .europa()
+        .layout
+        .active_monitor_ref()
+        .unwrap()
+        .output()
+        .clone();
+
+    f.europa()
+        .layout
+        .pan_camera(&output, Point::from((0., -1_000_000.)));
+}
+
+/// Brings the Activated state back by panning the active camera onto the free window.
+fn refocus_free_window(f: &mut Fixture) {
+    let (output, pan) = {
+        let layout = &f.europa().layout;
+        let mon = layout.active_monitor_ref().unwrap();
+        let view = mon.ocean_view_rect(layout.ocean());
+        let win_pos = layout
+            .ocean()
+            .free()
+            .tiles_with_positions()
+            .next()
+            .unwrap()
+            .1;
+
+        (mon.output().clone(), win_pos - view.loc)
+    };
+
+    f.europa().layout.pan_camera(&output, pan);
+}
+
 #[test]
 fn unfocus_preserves_current_size() {
     let (mut f, id, surface) = set_up();
@@ -68,8 +106,24 @@ fn unfocus_preserves_current_size() {
     window.ack_last_and_commit();
     f.roundtrip(id);
 
-    // Focus the first output which should add back the Activated state.
-    f.europa_focus_output(1);
+    // Pan the active camera onto the free window, which should add back the Activated state.
+    // (Focusing an output or switching islands would not: free windows belong to no monitor,
+    // so what activates them is the active camera showing them.)
+    {
+        let layout = &f.europa().layout;
+        let mon = layout.active_monitor_ref().unwrap();
+        let output = mon.output().clone();
+        let view = mon.ocean_view_rect(layout.ocean());
+        let win_pos = layout
+            .ocean()
+            .free()
+            .tiles_with_positions()
+            .next()
+            .unwrap()
+            .1;
+
+        f.europa().layout.pan_camera(&output, win_pos - view.loc);
+    }
 
     f.double_roundtrip(id);
 
@@ -100,8 +154,8 @@ fn resize_to_different_size() {
         @"size: 500 × 100, bounds: 1920 × 1080, states: [Activated]"
     );
 
-    // Focus a different output which should drop the Activated state.
-    f.europa_focus_output(2);
+    // Drop the Activated state (and with it, force a configure).
+    unfocus_free_window(&mut f);
     f.double_roundtrip(id);
     // This should request the new size since the window hasn't committed yet.
     assert_snapshot!(
@@ -113,8 +167,8 @@ fn resize_to_different_size() {
     let window = f.client(id).window(&surface);
     window.ack_last();
     f.roundtrip(id);
-    // Add the activated state.
-    f.europa_focus_output(1);
+    // Bring the Activated state back.
+    refocus_free_window(&mut f);
     f.double_roundtrip(id);
     // This should request the new size since the window hasn't committed yet.
     assert_snapshot!(
@@ -134,7 +188,7 @@ fn resize_to_different_size() {
     );
 
     // Drop the Activated state.
-    f.europa_focus_output(2);
+    unfocus_free_window(&mut f);
     f.double_roundtrip(id);
     // This should request the current window size rather than keep requesting 500 × 100.
     assert_snapshot!(
@@ -256,7 +310,7 @@ fn resize_to_different_then_same() {
     f.europa().layout.set_column_width(SizeChange::SetFixed(500));
 
     // And also drop the Activated state to have some pending change.
-    f.europa_focus_output(2);
+    unfocus_free_window(&mut f);
 
     f.double_roundtrip(id);
 
@@ -274,7 +328,7 @@ fn resize_to_different_then_same() {
     f.roundtrip(id);
 
     // And also add the Activated state to have some pending change.
-    f.europa_focus_output(1);
+    refocus_free_window(&mut f);
 
     f.double_roundtrip(id);
 
@@ -358,7 +412,7 @@ fn moving_across_workspaces_doesnt_cancel_resize() {
     // from one floating layout and add into a different one, potentially causing a size request.
     f.europa().layout.move_to_workspace_down(true);
     // Drop the Activated state to force a configure.
-    f.europa_focus_output(2);
+    unfocus_free_window(&mut f);
     f.double_roundtrip(id);
 
     // This should request the new size again (500 × 200) since the window hasn't responded to it.
@@ -373,9 +427,9 @@ fn moving_across_workspaces_doesnt_cancel_resize() {
     window.ack_last_and_commit();
     f.roundtrip(id);
 
-    // Focus, adding Activated, and move to workspace down, causing removing and adding to a
-    // floating layout.
-    f.europa_focus_output(1);
+    // Add Activated, and move to workspace down, causing removing and adding to a
+    // free window.
+    refocus_free_window(&mut f);
     f.europa().layout.move_to_workspace_down(true);
     f.double_roundtrip(id);
 
@@ -600,7 +654,7 @@ fn resize_in_steps() {
     // Request a size change now that the previous one is pending-but-not-acked.
     f.europa().layout.set_column_width(SizeChange::SetFixed(600));
     // Drop Activated to work around resize throttling.
-    f.europa_focus_output(2);
+    unfocus_free_window(&mut f);
     f.double_roundtrip(id);
 
     // This should request the new size (600 × 500) once.
@@ -631,7 +685,7 @@ fn resize_in_steps() {
         .layout
         .set_window_height(Some(&window), SizeChange::SetFixed(600));
     // Add Activated to work around resize throttling.
-    f.europa_focus_output(1);
+    refocus_free_window(&mut f);
     f.double_roundtrip(id);
 
     // This should request the latest sizes (600 × 600).
@@ -667,7 +721,7 @@ fn state_change_doesnt_break_use_window_size() {
     let serial = window.configures_received.last().unwrap().0;
 
     // Request a state change by dropping Activated.
-    f.europa_focus_output(2);
+    unfocus_free_window(&mut f);
     f.double_roundtrip(id);
 
     // This should request the new size (500 × 100).
@@ -698,7 +752,7 @@ fn state_change_doesnt_break_use_window_size() {
         .layout
         .set_window_height(Some(&window), SizeChange::SetFixed(600));
     // Add Activated state to force a configure.
-    f.europa_focus_output(1);
+    refocus_free_window(&mut f);
     f.double_roundtrip(id);
 
     // This should already request the current width (300 × 600) rather than the pending previous
@@ -993,10 +1047,11 @@ fn unfullscreen_to_floating_doesnt_send_extra_configure() {
     window.unset_fullscreen();
     f.double_roundtrip(id);
 
-    // This should configure only once and not twice.
+    // This should configure only once and not twice. The window keeps its own size: no
+    // resizing it to a floating default on the way out of fullscreen.
     assert_snapshot!(
         f.client(id).window(&surface).format_recent_configures(),
-        @"size: 936 × 1048, bounds: 1920 × 1080, states: [Activated]"
+        @"size: 100 × 100, bounds: 1920 × 1080, states: [Activated]"
     );
 }
 
@@ -1020,10 +1075,11 @@ fn unmaximize_to_floating_doesnt_send_extra_configure() {
     window.unset_maximized();
     f.double_roundtrip(id);
 
-    // This should configure only once and not twice.
+    // This should configure only once and not twice. The window keeps its own size: no
+    // resizing it to a floating default on the way out of fullscreen.
     assert_snapshot!(
         f.client(id).window(&surface).format_recent_configures(),
-        @"size: 936 × 1048, bounds: 1920 × 1080, states: [Activated]"
+        @"size: 100 × 100, bounds: 1920 × 1080, states: [Activated]"
     );
 }
 
@@ -1054,8 +1110,10 @@ fn unfullscreen_to_same_size_floating() {
         @"size: 1920 × 1080, bounds: 1920 × 1080, states: [Activated, Fullscreen]"
     );
 
-    // Unfullscreen into floating.
-    f.europa().layout.toggle_window_floating(None);
+    // Unfullscreen: the window is free, so it keeps its own size. (Toggling floating would
+    // re-attach it to an island instead.)
+    let window = f.client(id).window(&surface);
+    window.unset_fullscreen();
     f.double_roundtrip(id);
 
     // We should see a configure with the same size and no Fullscreen state.
@@ -1092,8 +1150,10 @@ fn unmaximize_to_same_size_floating() {
         @"size: 1920 × 1080, bounds: 1920 × 1080, states: [Activated, Maximized]"
     );
 
-    // Unmaximize into floating.
-    f.europa().layout.toggle_window_floating(None);
+    // Unmaximize: the window is free, so it keeps its own size. (Toggling floating would
+    // re-attach it to an island instead.)
+    let window = f.client(id).window(&surface);
+    window.unset_maximized();
     f.double_roundtrip(id);
 
     // We should see a configure with the same size and no maximized state.
@@ -1238,8 +1298,10 @@ layout {
         @"size: 1920 × 1080, bounds: 1920 × 1080, states: [Activated, Fullscreen]"
     );
 
-    // Unfullscreen into floating.
-    f.europa().layout.toggle_window_floating(None);
+    // Unfullscreen: the window is free, so it keeps its own size. (Toggling floating would
+    // re-attach it to an island instead.)
+    let window = f.client(id).window(&surface);
+    window.unset_fullscreen();
     f.double_roundtrip(id);
 
     // We should see a configure with the same size and no Fullscreen state.
@@ -1282,8 +1344,10 @@ layout {
         @"size: 1920 × 1080, bounds: 1920 × 1080, states: [Activated, Maximized]"
     );
 
-    // Unmaximize into floating.
-    f.europa().layout.toggle_window_floating(None);
+    // Unmaximize: the window is free, so it keeps its own size. (Toggling floating would
+    // re-attach it to an island instead.)
+    let window = f.client(id).window(&surface);
+    window.unset_maximized();
     f.double_roundtrip(id);
 
     // We should see a configure with the same size and no Maximized state.

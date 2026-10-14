@@ -239,6 +239,10 @@ impl LayoutElement for TestWindow {
         self.0.pending_sizing_mode.get()
     }
 
+    fn size_request_idle(&self) -> bool {
+        true
+    }
+
     fn requested_size(&self) -> Option<Size<i32, Logical>> {
         self.0.requested_size.get()
     }

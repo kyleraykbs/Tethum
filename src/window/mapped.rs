@@ -1218,6 +1218,10 @@ impl LayoutElement for Mapped {
         self.ignore_opacity_window_rule
     }
 
+    fn size_request_idle(&self) -> bool {
+        self.request_size_once.is_none() && self.interactive_resize.is_none()
+    }
+
     fn requested_size(&self) -> Option<Size<i32, Logical>> {
         self.toplevel().with_pending_state(|state| state.size)
     }

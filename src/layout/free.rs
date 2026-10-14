@@ -31,7 +31,7 @@ use crate::utils::{
 use crate::window::ResolvedWindowRules;
 use europa_ipc::SizeChange;
 use europa_config::RelativeTo;
-use super::{ConfigureIntent, HitType, InteractiveResizeData, LayoutElement, Options};
+use super::{ConfigureIntent, HitType, InteractiveResizeData, LayoutElement, Options, SizingMode};
 
 /// Windows placed at ocean coordinates, outside any island's tiling strip.
 #[derive(Debug)]
@@ -401,6 +401,15 @@ impl<W: LayoutElement> FreeSpace<W> {
             let border_config = self.options.layout.border.merged_with(&win.rules().border);
             let bounds = compute_free_toplevel_bounds(border_config, view_size);
             win.set_bounds(bounds);
+
+            // Free windows keep their own size. Only nudge while nothing else has a size
+            // request in flight: the nudge clears any stale tile size from when the window was
+            // in an island and leaves the window sizing itself, after which this stops firing.
+            if win.size_request_idle() {
+                if let Some(size) = win.expected_size() {
+                    win.request_size_once(size, false);
+                }
+            }
 
             // If transactions are disabled, also disable combined throttling, for more
             // intuitive behavior.
@@ -949,7 +958,10 @@ impl<W: LayoutElement> FreeSpace<W> {
         }
 
         if value {
-            let restore = (tile.tile_size().to_i32_round(), *pos);
+            // Free windows keep their own size, so remember the size the window has now rather
+            // than a tile size: the tile size is what the layout would impose, which is not
+            // what the window comes back to.
+            let restore = (tile.window().size(), *pos);
             self.fullscreen_restore.push((id.clone(), restore));
 
             *pos = view_origin;
@@ -965,7 +977,10 @@ impl<W: LayoutElement> FreeSpace<W> {
                 *pos = pos2;
                 tile.request_tile_size(size.to_f64(), animate, transaction);
             } else {
-                tile.request_tile_size(view_size, animate, transaction);
+                // Nothing was remembered: hand sizing back to the window itself instead of
+                // forcing a view-sized configure on it.
+                let size = tile.window().size();
+                tile.request_tile_size(size.to_f64(), animate, transaction);
             }
         }
     }

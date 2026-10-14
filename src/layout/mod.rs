@@ -369,6 +369,13 @@ pub trait LayoutElement {
         self.request_size(size, SizingMode::Normal, animate, None);
     }
 
+    /// Whether the element is idle size-wise: no size request of ours is outstanding, and
+    /// there is no interactive resize in flight.
+    ///
+    /// Free windows use this to decide whether to hand sizing back to the window itself.
+    fn size_request_idle(&self) -> bool;
+
+
     fn min_size(&self) -> Size<i32, Logical>;
     fn max_size(&self) -> Size<i32, Logical>;
     fn is_wl_surface(&self, wl_surface: &WlSurface) -> bool;
@@ -2177,7 +2184,49 @@ impl<W: LayoutElement> Layout<W> {
         }
     }
 
+    /// Reconciles every monitor's view order against the ocean.
+    ///
+    /// Islands are shared, so a monitor that cleans up an empty one leaves its id dangling in
+    /// the other monitors' view orders. Everything that walks islands has to tolerate that, so
+    /// this runs before such walks, and repopulates a monitor that is left with no island.
+    pub fn prune_dangling_islands(&mut self) {
+        let mut needs_island = Vec::new();
+
+        {
+            let Layout {
+                ocean, monitor_set, ..
+            } = self;
+
+            match monitor_set {
+                MonitorSet::Normal { monitors, .. } => {
+                    for (idx, mon) in monitors.iter_mut().enumerate() {
+                        if mon.prune_islands_missing_from(ocean) {
+                            needs_island.push(idx);
+                        }
+                    }
+                }
+                MonitorSet::NoOutputs { island_ids, .. } => {
+                    island_ids.retain(|id| ocean.workspace(*id).is_some());
+                }
+            }
+        }
+
+        for idx in needs_island {
+            let Layout {
+                ocean, monitor_set, ..
+            } = self;
+
+            let MonitorSet::Normal { monitors, .. } = monitor_set else {
+                break;
+            };
+
+            monitors[idx].add_workspace_bottom(ocean);
+        }
+    }
+
     pub fn with_windows_mut(&mut self, mut f: impl FnMut(&mut W, Option<&Output>)) {
+        self.prune_dangling_islands();
+
         if let Some(InteractiveMoveState::Moving(move_)) = &mut self.interactive_move {
             f(move_.tile.window_mut(), Some(&move_.output));
         }
@@ -2578,6 +2627,15 @@ impl<W: LayoutElement> Layout<W> {
 
             let window_ref = tile.window();
             let width = ws.resolve_scrolling_width(window_ref, None);
+            let mut tile = tile;
+
+            // Remember the size the window had while free, so freeing it again restores it
+            // instead of the island's tile size. Only when there is one: a window that came
+            // free straight out of fullscreen/maximize never had a size of its own to keep.
+            if tile.floating_window_size.is_some() {
+                tile.floating_window_size = Some(tile.window().size());
+            }
+
             ws.add_tile(
                 tile,
                 WorkspaceAddWindowTarget::Auto,
@@ -2607,7 +2665,13 @@ impl<W: LayoutElement> Layout<W> {
                     let tile_pos = ws
                         .tiles_with_render_positions()
                         .find_map(|(tile, pos, visible)| {
-                            (tile.window().id() == &id).then_some((pos, visible))
+                            (tile.window().id() == &id).then_some((
+                                pos,
+                                visible,
+                                // Read before the unfullscreen below: the floating-size rule
+                                // needs to know the window was fullscreen/maximized.
+                                !tile.window().pending_sizing_mode().is_normal(),
+                            ))
                         });
 
                     found = Some((island_id, tile_pos));
@@ -2622,6 +2686,7 @@ impl<W: LayoutElement> Layout<W> {
         let Some((island_id, tile_pos)) = found else {
             return false;
         };
+        let was_fullscreen_or_maximized = tile_pos.map(|(_, _, special)| special).unwrap_or(false);
 
         // Unset fullscreen/maximize first so the tile comes back to a normal size.
         {
@@ -2640,7 +2705,7 @@ impl<W: LayoutElement> Layout<W> {
 
         // The tile's island-local render position becomes its ocean position, so the window
         // does not move on screen when it is freed.
-        let tile_offset = tile_pos.map(|(pos, _)| pos).unwrap_or_default();
+        let tile_offset = tile_pos.map(|(pos, _, _)| pos).unwrap_or_default();
 
         let removed = self
             .ocean
@@ -2660,6 +2725,38 @@ impl<W: LayoutElement> Layout<W> {
                 mon.options.clone(),
             );
         }
+
+        // Restore the size the window had the last time it was free, if any. Without one, a
+        // window that was fullscreen or maximized asks for (0, 0) (the window picks), and a
+        // tiled window keeps its current size. This is niri's floating-size rule, which used to
+        // live in the per-island floating layer.
+        let floating_size = tile.floating_window_size;
+        let requested_size = {
+            let win = tile.window_mut();
+            let mut size = if was_fullscreen_or_maximized {
+                // Fullscreen/maximized with no remembered size: let the window pick.
+                floating_size.unwrap_or_default()
+            } else {
+                floating_size.unwrap_or_else(|| win.expected_size().unwrap_or_default())
+            };
+
+            // A window rule can fix min/max size; apply it to the size we restore.
+            let min_size = win.min_size();
+            let max_size = win.max_size();
+            size.w = ensure_min_max_size_maybe_zero(size.w, min_size.w, max_size.w);
+            size.h = ensure_min_max_size_maybe_zero(size.h, min_size.h, max_size.h);
+
+            win.request_size_once(size, false);
+            size
+        };
+
+        // Remember the size for the next time the window is freed; fullscreen/maximized windows
+        // have nothing of their own to remember.
+        tile.floating_window_size = if was_fullscreen_or_maximized {
+            None
+        } else {
+            tile.window().expected_size().or(Some(requested_size))
+        };
 
         let pos = island_origin + tile_offset;
         self.ocean.free_mut().add_tile(tile, pos, true);
@@ -6522,6 +6619,9 @@ impl<W: LayoutElement> Layout<W> {
     }
 
     pub fn refresh(&mut self, is_active: bool) {
+        // Shared islands: view orders can hold ids the ocean dropped during cleanup.
+        self.prune_dangling_islands();
+
         let _span = tracy_client::span!("Layout::refresh");
 
         self.is_active = is_active;
