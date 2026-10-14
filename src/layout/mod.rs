@@ -5338,10 +5338,25 @@ impl<W: LayoutElement> Layout<W> {
 
         // Free windows are dragged in ocean coordinates instead of being inserted anywhere.
         if self.ocean.free().has_window(&window_id) {
+            if self.monitor_for_output(output).is_none() {
+                return false;
+            }
+
+            // Dragging a fullscreen or maximized window takes it out of that state and restores
+            // the size it had before, like niri's floating layer did on the way out.
+            let mode = self
+                .windows()
+                .find(|(_, win)| win.id() == &window_id)
+                .map(|(_, win)| win.pending_sizing_mode());
+            match mode {
+                Some(mode) if mode.is_fullscreen() => self.set_fullscreen(&window_id, false),
+                Some(mode) if mode.is_maximized() => self.set_maximized(&window_id, false),
+                _ => (),
+            }
+
             let Some(mon) = self.monitor_for_output(output) else {
                 return false;
             };
-
             let pointer_ocean = mon.output_to_ocean(&self.ocean, start_pos_within_output);
             let Some(pos) = self.ocean.free().position(&window_id) else {
                 return false;
