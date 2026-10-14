@@ -25,23 +25,26 @@ nearest-neighbour sampling for zoom.
 - [ ] Delete the per-island floating layer (`layout/floating.rs` + workspace integration); port presets,
       min/max sizing and rule-driven sizes into `FreeSpace`
 - [ ] Rewrite `tests/floating.rs` (and the red fullscreen/window-opening tests) against free windows
-      Status: 203 pass / 7 fail in the floating+fullscreen families (186/27 when this pass started).
-      Done: the activation/throttling workarounds now pan the camera instead of focusing an output
-      (`unfocus_free_window`/`refocus_free_window`), free windows keep their own size (the size sync in
-      `FreeSpace::refresh` plus niri's floating-size rule ported into `toggle_window_free`), maximize
-      remembers the window's size, the rule min/max is applied when freeing, and monitors prune
-      dangling island ids after a shared island is cleaned up.
+      Status: 208 pass / 2 fail (186/27 when this pass started).
+      Done: free windows keep their own size (size sync in `FreeSpace::refresh` + niri's
+      floating-size rule ported into `toggle_window_free`), maximize remembers the window's size,
+      the rule min/max is applied when freeing, dragging a fullscreen/maximized free window
+      unfullscreens it, a free drag leaves the size alone, islands are pruned globally after a
+      shared island is cleaned up, windowed-fullscreen toggling is idempotent under shared islands
+      (it used to flip twice and cancel itself), and the activation/throttling workarounds now pan
+      the camera (`unfocus_free_window`/`refocus_free_window`).
       Left:
-      - `interactive_move_{unfullscreen,unmaximize}_to_floating_restores_size`: the interactive move
-        that unfullscreens into the free window sends no configure at all (throttled), while niri
-        sends the remembered size.
-      - `resize_during_interactive_move_propagates_to_floating`: the window ends up in the island's
-        strip (300 x 1048, scrolling bounds) instead of free at 300 x 300.
-      - `unmaximize_to_same_size_windowed_fullscreen_floating` plus `fullscreen::windowed_fullscreen`
-        and `windowed_fullscreen_chain`: windowed fullscreen does not keep its Fullscreen state (the
-        first two are the free-window wiring, the third is a tiled window).
-      - `window_opening::target_output_and_workspaces`: a window opens on ws-1/headless-1 where the
-        test expects ws-2/headless-2 (workspace->output targeting under shared islands).### P11 — Screencasts are cameras (spec in DECISIONS.md)
+      - `unmaximize_to_same_size_windowed_fullscreen_floating`: windowed fullscreen on a *free*
+        window sends no configure at all (the free path does not apply the state change).
+      - `window_opening::target_output_and_workspaces`: with shared islands, a window whose rule
+        says `open-on-output "headless-2"` lands on headless-1 (at the right island, wrong output
+        association). This is a design question, not a snapshot update - every monitor views every
+        island, so "the output a workspace opens on" needs an answer. Do not bless the snapshots
+        until that answer exists; `INSTA_UPDATE=always` on this test rewrites 124 of them.
+      - Related wart found on the way: `with_windows`/`with_windows_mut`/`windows()` walk islands
+        once per monitor that views them, so any mutation inside those walks is applied once per
+        viewer. Only windowed fullscreen was fixed (by resolving the value up front); the walks
+        themselves should skip islands already visited.### P11 — Screencasts are cameras (spec in DECISIONS.md)
 - [ ] A camera per active cast (home + pan + zoom), created for every cast
 - [ ] Box titled "screencast N" anchored to that camera, with a draggable title bar that pans it
 - [ ] Live captured content in the box; clicks go through to what it shows
