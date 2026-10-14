@@ -31,7 +31,7 @@ use crate::utils::{
 use crate::window::ResolvedWindowRules;
 use europa_ipc::SizeChange;
 use europa_config::RelativeTo;
-use super::{ConfigureIntent, HitType, InteractiveResizeData, LayoutElement, Options, SizingMode};
+use super::{ConfigureIntent, HitType, InteractiveResizeData, LayoutElement, Options};
 
 /// Windows placed at ocean coordinates, outside any island's tiling strip.
 #[derive(Debug)]
