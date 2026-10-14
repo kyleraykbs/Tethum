@@ -220,3 +220,25 @@
   puts "europa" in ly's session list. Input is `path:/home/kyle/projects/europa` until the repo is pushed.
 - Why: mirrors the existing `niri` tag exactly, so both compositors coexist as sessions.
 - Reversible: yes
+
+## [2026-10-13] Free windows size themselves; islands are pruned globally
+- Decision: a free window keeps its own size. `FreeSpace::refresh` hands sizing back to the window
+  (`request_size_once(expected_size())`) whenever no size request of ours is outstanding and no
+  interactive resize is in flight (`LayoutElement::size_request_idle`), so a state-change configure
+  carries the window's real size rather than a stale tile size. `toggle_window_free` ports niri's
+  floating-size rule: freeing restores the remembered size, or (0, 0) for a window that came out of
+  fullscreen/maximize, or its current size otherwise, clamped by the rule's min/max; attaching
+  remembers the free size, and only when one existed. `set_window_maximized` remembers the window's
+  own size instead of `tile_size()`.
+- Decision: islands are shared, so removing an empty one is global. `Monitor::clean_up_workspaces`
+  and friends only remove it from their own view order, leaving dangling ids in every other
+  monitor's list, which panicked in `with_windows_mut`. `Layout::prune_dangling_islands` reconciles
+  view orders against the ocean (the source of truth) before they are walked, and repopulates a
+  monitor that is left with no island.
+- Test consequence: activation for free windows follows the camera, not the output, so the niri-era
+  "focus another output" activation tricks became camera pans
+  (`unfocus_free_window`/`refocus_free_window` in `tests/floating.rs`), and `toggle-window-floating`
+  can no longer stand in for "unfullscreen into floating" (it re-attaches to an island).
+- Why: without these the free-window model both forced sizes it had no business forcing and crashed
+  on multi-monitor island cleanup.
+- Reversible: yes
