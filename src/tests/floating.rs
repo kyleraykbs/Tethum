@@ -1238,19 +1238,7 @@ fn unmaximize_to_same_size_windowed_fullscreen_floating() {
     // Enable windowed-fullscreen.
     f.europa().layout.toggle_windowed_fullscreen(&window_id);
     f.double_roundtrip(id);
-
     // The windowed-fullscreen configure.
-    assert_snapshot!(
-        f.client(id).window(&surface).format_recent_configures(),
-        @"size: 1920 × 1080, bounds: 1920 × 1080, states: [Activated, Fullscreen]"
-    );
-
-    // "Go back to windowed-fullscreen floating": the window is already free, so there is
-    // nothing to toggle. (Toggling floating now re-attaches it to an island, which is what the
-    // 1888 x 1048 bounds below would be.) The configure that matters is the next one, which
-    // drops the Fullscreen state.
-    f.double_roundtrip(id);
-
     assert_snapshot!(
         f.client(id).window(&surface).format_recent_configures(),
         @"size: 1920 × 1080, bounds: 1920 × 1080, states: [Activated, Fullscreen]"
@@ -1260,10 +1248,12 @@ fn unmaximize_to_same_size_windowed_fullscreen_floating() {
     f.europa().layout.toggle_windowed_fullscreen(&window_id);
     f.double_roundtrip(id);
 
-    // Should send configure dropping the Fullscreen state.
+    // Should send configure dropping the Fullscreen state. It goes back to Maximized, which is
+    // what it was before: niri's version of this test relied on the floating toggle to
+    // unmaximize it, and free windows are never unmaximized by toggling floating.
     assert_snapshot!(
         f.client(id).window(&surface).format_recent_configures(),
-        @"size: 1920 × 1080, bounds: 1920 × 1080, states: [Activated]"
+        @"size: 1920 × 1080, bounds: 1920 × 1080, states: [Activated, Maximized]"
     );
 }
 
