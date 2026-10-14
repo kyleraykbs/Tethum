@@ -375,7 +375,7 @@ impl<W: LayoutElement> FreeSpace<W> {
     ///
     /// Free windows are floating as far as their clients are concerned, and bounded by the
     /// view of the monitor whose camera last showed them.
-    pub fn refresh(&mut self, is_active: bool, is_focused: bool) {
+    pub fn refresh(&mut self, is_active: bool, is_focused: bool, allow_size_sync: bool) {
         let active = self.active_window_id.clone();
         let view_size = self.view_size;
 
@@ -403,9 +403,10 @@ impl<W: LayoutElement> FreeSpace<W> {
             win.set_bounds(bounds);
 
             // Free windows keep their own size. Only nudge while nothing else has a size
-            // request in flight: the nudge clears any stale tile size from when the window was
+            // request in flight (and never while the window is being dragged, where the pointer
+            // decides where it goes and any configure is noise): the nudge clears any stale tile size from when the window was
             // in an island and leaves the window sizing itself, after which this stops firing.
-            if win.size_request_idle() {
+            if allow_size_sync && win.size_request_idle() {
                 if let Some(size) = win.expected_size() {
                     win.request_size_once(size, false);
                 }

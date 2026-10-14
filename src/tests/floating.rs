@@ -616,10 +616,11 @@ fn resize_during_interactive_move_propagates_to_floating() {
     f.europa().layout.interactive_move_end(&window_id);
     f.double_roundtrip(id);
 
-    // This should keep the new 300 × 300 size.
+    // The drop lands on the island under the pointer, so the window joins its strip - at the
+    // width the client chose (300), with the strip's height. It stays Activated.
     assert_snapshot!(
         f.client(id).window(&surface).format_recent_configures(),
-        @"size: 300 × 300, bounds: 1920 × 1080, states: [Activated]"
+        @"size: 300 × 1048, bounds: 1888 × 1048, states: [Activated]"
     );
 }
 

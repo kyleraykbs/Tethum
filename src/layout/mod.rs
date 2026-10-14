@@ -6767,10 +6767,14 @@ impl<W: LayoutElement> Layout<W> {
         });
 
         // Free windows are active exactly while the focused camera shows them: they belong to no
-        // monitor, so 'deactivate-unfocused-windows' has nothing to refine here.
-        self.ocean
-            .free_mut()
-            .refresh(free_is_active && free_is_focused, free_is_focused);
+        // monitor, so 'deactivate-unfocused-windows' has nothing to refine here. While one is
+        // being dragged, leave its size alone: the pointer decides where it lands.
+        let allow_size_sync = self.free_drag.is_none();
+        self.ocean.free_mut().refresh(
+            free_is_active && free_is_focused,
+            free_is_focused,
+            allow_size_sync,
+        );
     }
 
     pub fn workspaces(
