@@ -1245,11 +1245,12 @@ fn unmaximize_to_same_size_windowed_fullscreen_floating() {
         @"size: 1920 × 1080, bounds: 1920 × 1080, states: [Activated, Fullscreen]"
     );
 
-    // Go back to windowed-fullscreen floating.
-    f.europa().layout.toggle_window_floating(None);
+    // "Go back to windowed-fullscreen floating": the window is already free, so there is
+    // nothing to toggle. (Toggling floating now re-attaches it to an island, which is what the
+    // 1888 x 1048 bounds below would be.) The configure that matters is the next one, which
+    // drops the Fullscreen state.
     f.double_roundtrip(id);
 
-    // Should send configure because the bounds have changed.
     assert_snapshot!(
         f.client(id).window(&surface).format_recent_configures(),
         @"size: 1920 × 1080, bounds: 1920 × 1080, states: [Activated, Fullscreen]"

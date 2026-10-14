@@ -5063,10 +5063,18 @@ impl<W: LayoutElement> Layout<W> {
             }
         }
 
-        // This will switch is_pending_fullscreen() to false right away.
+        // Resolve the target value up front rather than toggling inside the walk: islands are
+        // shared, so the same window is visited once per monitor that views its island, and a
+        // toggle would flip it back. `request_windowed_fullscreen` is a no-op when unchanged.
+        let value = !self
+            .windows()
+            .find(|(_, win)| win.id() == id)
+            .map(|(_, win)| win.is_pending_windowed_fullscreen())
+            .unwrap_or(false);
+
         self.with_windows_mut(|window, _| {
             if window.id() == id {
-                window.request_windowed_fullscreen(!window.is_pending_windowed_fullscreen());
+                window.request_windowed_fullscreen(value);
             }
         });
     }
