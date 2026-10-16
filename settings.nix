@@ -575,6 +575,13 @@
         bottom-left = required types.float;
       });
 
+      background-effect-rule = nullable (record {
+        xray = nullable types.bool;
+        blur = nullable types.bool;
+        noise = nullable float-or-int;
+        saturation = nullable float-or-int;
+      });
+
       shadow-descriptions =
         let
           css-box-shadow =
@@ -1267,6 +1274,43 @@
                 Whether to prefer server-side decorations (SSD) over client-side decorations (CSD).
               '';
             };
+          }
+
+          {
+            blur =
+              section {
+                enable = optional types.bool true // {
+                  description = ''
+                    Whether to blur what is drawn behind windows and layer surfaces. When false, the config gets `off`.
+                  '';
+                };
+                passes = optional types.int 3 // {
+                  description = ''
+                    How many downsample/upsample passes the blur takes. More passes spread it further and cost more GPU time.
+                  '';
+                };
+                offset = optional float-or-int 3.0 // {
+                  description = ''
+                    How far the blur spreads per pass, in logical pixels.
+                  '';
+                };
+                noise = optional float-or-int 0.02 // {
+                  description = ''
+                    Dithering applied to the blur, to hide banding in smooth gradients.
+                  '';
+                };
+                saturation = optional float-or-int 1.5 // {
+                  description = ''
+                    Saturation of the blurred background. Above 1.0 boosts the colour behind the blur.
+                  '';
+                };
+              }
+              // {
+                description = ''
+                  Blur for the background behind windows and layer surfaces, and the per-surface
+                  knobs of the same effect.
+                '';
+              };
           }
 
           {
@@ -2713,6 +2757,11 @@
                         Set ${link-opt (subopts options.window-rules).clip-to-geometry} to true to clip the window to its visual geometry, i.e. apply the corner radius to the window surface itself.
                       '';
                     };
+                    background-effect = background-effect-rule // {
+                      description = ''
+                        Background effect for this surface: whether to blur behind it, and whether to see through (xray). Unset means "when the surface asks for it".
+                      '';
+                    };
 
                     clip-to-geometry = nullable types.bool // {
                       description = ''
@@ -2930,6 +2979,11 @@
                     geometry-corner-radius = geometry-corner-radius-rule // {
                       description = ''
                         The corner radii of the surface decorations (shadow) in logical pixels.
+                      '';
+                    };
+                    background-effect = background-effect-rule // {
+                      description = ''
+                        Background effect for this surface: whether to blur behind it, and whether to see through (xray). Unset means "when the surface asks for it".
                       '';
                     };
                   }
@@ -3409,6 +3463,13 @@
         );
 
         opt-props = lib.filterAttrs (lib.const (value: value != null));
+        background-effect-rule = map' plain' (cfg: [
+          (nullable leaf "xray" cfg.xray)
+          (nullable leaf "blur" cfg.blur)
+          (nullable leaf "noise" cfg.noise)
+          (nullable leaf "saturation" cfg.saturation)
+        ]);
+
         border-rule = map' plain' (cfg: [
           (flag' "on" (cfg.enable == true))
           (flag' "off" (cfg.enable == false))
@@ -3586,6 +3647,14 @@
         (leaf "screenshot-path" cfg.screenshot-path)
         (flag' "prefer-no-csd" cfg.prefer-no-csd)
 
+        (plain' "blur" [
+          (flag' "off" (!cfg.blur.enable))
+          (leaf "passes" cfg.blur.passes)
+          (leaf "offset" cfg.blur.offset)
+          (leaf "noise" cfg.blur.noise)
+          (leaf "saturation" cfg.blur.saturation)
+        ])
+
         (plain' "overview" [
           (nullable leaf "zoom" cfg.overview.zoom)
           (nullable leaf "backdrop-color" cfg.overview.backdrop-color)
@@ -3687,6 +3756,7 @@
             (nullable leaf "open-focused" cfg.open-focused)
             (nullable leaf "draw-border-with-background" cfg.draw-border-with-background)
             (nullable (map' leaf corner-radius) "geometry-corner-radius" cfg.geometry-corner-radius)
+            (background-effect-rule "background-effect" cfg.background-effect)
             (nullable leaf "clip-to-geometry" cfg.clip-to-geometry)
             (border-rule "border" cfg.border)
             (border-rule "focus-ring" cfg.focus-ring)
@@ -3713,6 +3783,7 @@
             (nullable leaf "block-out-from" cfg.block-out-from)
             (shadow-rule "shadow" cfg.shadow)
             (nullable (map' leaf corner-radius) "geometry-corner-radius" cfg.geometry-corner-radius)
+            (background-effect-rule "background-effect" cfg.background-effect)
             (nullable leaf "place-within-backdrop" cfg.place-within-backdrop)
             (nullable leaf "baba-is-float" cfg.baba-is-float)
           ])
