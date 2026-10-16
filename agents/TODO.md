@@ -20,31 +20,38 @@ nearest-neighbour sampling for zoom.
 - [x] Dropping on an existing island still inserts into it
 
 ### P9 — Floating means free. NEXT
-- [ ] `open-floating` rules open free ocean windows at their rule position/size
-- [ ] `toggle-window-floating` becomes the free toggle
+- [x] `open-floating` rules open free ocean windows at their rule position/size
+- [x] `toggle-window-floating` becomes the free toggle
 - [ ] Delete the per-island floating layer (`layout/floating.rs` + workspace integration); port presets,
       min/max sizing and rule-driven sizes into `FreeSpace`
 - [ ] Rewrite `tests/floating.rs` (and the red fullscreen/window-opening tests) against free windows
-      Status: 208 pass / 2 fail (186/27 when this pass started).
-      Done: free windows keep their own size (size sync in `FreeSpace::refresh` + niri's
-      floating-size rule ported into `toggle_window_free`), maximize remembers the window's size,
-      the rule min/max is applied when freeing, dragging a fullscreen/maximized free window
-      unfullscreens it, a free drag leaves the size alone, islands are pruned globally after a
+      Status: 209 pass / 1 fail (186/27 when this pass started). Everything in this section is
+      done except the last item below; the fixes are: free windows keep their own size (size sync
+      in `FreeSpace::refresh` + niri's floating-size rule ported into `toggle_window_free`),
+      maximize remembers the window's size, the rule min/max is applied when freeing, dragging a
+      fullscreen/maximized free window unfullscreens it, a free drag leaves the size alone, a
+      dropped free window joins the island under the pointer, islands are pruned globally after a
       shared island is cleaned up, windowed-fullscreen toggling is idempotent under shared islands
-      (it used to flip twice and cancel itself), and the activation/throttling workarounds now pan
-      the camera (`unfocus_free_window`/`refocus_free_window`).
-      Left:
-      - `unmaximize_to_same_size_windowed_fullscreen_floating`: windowed fullscreen on a *free*
-        window sends no configure at all (the free path does not apply the state change).
-      - `window_opening::target_output_and_workspaces`: with shared islands, a window whose rule
-        says `open-on-output "headless-2"` lands on headless-1 (at the right island, wrong output
-        association). This is a design question, not a snapshot update - every monitor views every
-        island, so "the output a workspace opens on" needs an answer. Do not bless the snapshots
-        until that answer exists; `INSTA_UPDATE=always` on this test rewrites 124 of them.
-      - Related wart found on the way: `with_windows`/`with_windows_mut`/`windows()` walk islands
-        once per monitor that views them, so any mutation inside those walks is applied once per
-        viewer. Only windowed fullscreen was fixed (by resolving the value up front); the walks
-        themselves should skip islands already visited.### P11 — Screencasts are cameras (spec in DECISIONS.md)
+      (it used to flip twice and cancel itself), and the activation/throttling workarounds pan the
+      camera (`unfocus_free_window`/`refocus_free_window`).
+      Left (one, and it needs a decision):
+      - `window_opening::target_output_and_workspaces`: a window whose rule says
+        `open-on-output "headless-2"` still lands on headless-1. The test's `final monitor` field
+        is the first monitor in `Layout::workspaces()` that lists the island holding the window,
+        which is iteration order once islands are shared - so the field needs an ownership model
+        before it can be re-pinned. `Workspace::find_preferred_output` (returns the output index
+        matching the workspace's `original_outputs`) is the helper that expresses "the island
+        belongs to the output it was configured for", and it has been dead since the P7 rewrite.
+        Options: wire it back into targeting; open on the monitor whose camera is active at map
+        time; or keep per-monitor island stacks for targeting while rendering shared islands.
+        Do not bless the snapshots until that is chosen; `INSTA_UPDATE=always` on this test
+        rewrites 124 of them.
+      - Related wart, worth a pass of its own: `with_windows`/`with_windows_mut`/`windows()` walk
+        islands once per monitor that views them, so any mutation inside those walks is applied
+        once per viewer. Only windowed fullscreen was fixed (by resolving the value up front);
+        the walks should skip islands already visited.
+
+### P11 — Screencasts are cameras (spec in DECISIONS.md)
 - [ ] A camera per active cast (home + pan + zoom), created for every cast
 - [ ] Box titled "screencast N" anchored to that camera, with a draggable title bar that pans it
 - [ ] Live captured content in the box; clicks go through to what it shows
@@ -53,8 +60,8 @@ nearest-neighbour sampling for zoom.
 ### P10 — The rest of the deferred list
 - [ ] Window buffers follow the active camera's scale; other cameras sample nearest
 - [ ] Camera IPC: pan/zoom/home in `msg outputs` plus a `msg camera` command
-- [ ] Resize windows wherever they are drawn (foreign/free through any camera)
-- [ ] Free-window close animation
+- [x] Resize windows wherever they are drawn (foreign/free through any camera)
+- [x] Free-window close animation
 
 ## 2. Flake/nix
 - [ ] install docs regen hooks once CLI work settles
