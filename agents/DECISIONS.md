@@ -221,6 +221,13 @@
 - Why: mirrors the existing `niri` tag exactly, so both compositors coexist as sessions.
 - Reversible: yes
 
+## [2026-10-16] Camera polish and live overlay boundary
+- Decision: camera-only layout changes must force backend presentation. Redraw scheduling alone is insufficient because Winit/DRM damage trackers compare client render-element commits; a transparent compositor-owned element now increments its commit whenever a redraw is queued.
+- Decision: camera drags retain the output captured at press time, and free-drag edge panning updates the camera before converting pointer coordinates to ocean coordinates. This prevents monitor-boundary jumps and stale snap/drop positions.
+- Decision: visual coverage uses deterministic layout tests for camera pan/zoom, inverse transforms, independent monitor cameras, free dragging, snapping, and island attachment. The current GTK visual harness is static and has no pointer injection, so it cannot honestly claim live pointer coverage.
+- Blocked design: monitor camera overlays and screencast camera boxes need an ocean render object, labels, capture composition, hit-testing, and pointer forwarding. A cosmetic rectangle would not satisfy the requested behavior; choose live compositor mini-views versus client-visible capture windows before implementation.
+- Reversible: yes
+
 ## [2026-10-13] Free windows size themselves; islands are pruned globally
 - Decision: a free window keeps its own size. `FreeSpace::refresh` hands sizing back to the window
   (`request_size_once(expected_size())`) whenever no size request of ours is outstanding and no
