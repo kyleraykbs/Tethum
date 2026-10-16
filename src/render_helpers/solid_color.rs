@@ -77,6 +77,10 @@ impl SolidColorBuffer {
     pub fn size(&self) -> Size<f64, Logical> {
         self.size
     }
+    /// Invalidates damage tracking without changing visible geometry or color.
+    pub fn damage(&mut self) {
+        self.commit.increment();
+    }
 }
 
 impl SolidColorRenderElement {

@@ -503,6 +503,9 @@ pub struct OutputState {
     /// Solid color buffer for the backdrop that we use instead of clearing to avoid damage
     /// tracking issues and make screenshots easier.
     pub backdrop_buffer: SolidColorBuffer,
+    /// Transparent compositor-owned element whose commit invalidates damage tracking when
+    /// layout-only state changes, such as camera pan/zoom, without a client commit.
+    pub redraw_damage_buffer: SolidColorBuffer,
     pub xray: Xray,
     pub lock_render_state: LockRenderState,
     pub lock_surface: Option<LockSurface>,
@@ -3031,6 +3034,7 @@ impl Europa {
             vblank_throttle: VBlankThrottle::new(self.event_loop.clone(), name.connector.clone()),
             frame_callback_sequence: 0,
             backdrop_buffer: SolidColorBuffer::new(size, backdrop_color),
+            redraw_damage_buffer: SolidColorBuffer::new(size, Color32F::from([0., 0., 0., 0.])),
             xray: Xray::new(),
             lock_render_state,
             lock_surface: None,
@@ -3820,6 +3824,7 @@ impl Europa {
     /// Schedules an immediate redraw on all outputs if one is not already scheduled.
     pub fn queue_redraw_all(&mut self) {
         for state in self.output_state.values_mut() {
+            state.redraw_damage_buffer.damage();
             state.redraw_state = mem::take(&mut state.redraw_state).queue_redraw();
         }
     }
@@ -3827,6 +3832,7 @@ impl Europa {
     /// Schedules an immediate redraw if one is not already scheduled.
     pub fn queue_redraw(&mut self, output: &Output) {
         let state = self.output_state.get_mut(output).unwrap();
+        state.redraw_damage_buffer.damage();
         state.redraw_state = mem::take(&mut state.redraw_state).queue_redraw();
     }
 
@@ -4443,6 +4449,15 @@ impl Europa {
             Kind::Unspecified,
         )
         .into();
+        push(
+            SolidColorRenderElement::from_buffer(
+                &state.redraw_damage_buffer,
+                (0., 0.),
+                0.,
+                Kind::Unspecified,
+            )
+            .into(),
+        );
 
         // If the screenshot UI is open, draw it.
         if self.screenshot_ui.is_open() {

@@ -5448,6 +5448,10 @@ impl<W: LayoutElement> Layout<W> {
                 drag.output = output.clone();
             }
 
+            // Edge-panning changes the camera transform. Apply it before converting the pointer
+            // to ocean coordinates, otherwise the window jumps back or snaps to a stale island.
+            self.pan_camera_for_drag(&output, pointer_pos_within_output, delta);
+
             // Free drags use the absolute pointer position: the window stays pinned to the
             // cursor, and snapping pulls it into alignment with nearby edges.
             let pointer_ocean = match self.monitor_for_output(&output) {
@@ -5463,8 +5467,6 @@ impl<W: LayoutElement> Layout<W> {
             let (snapped, guides) = self.snap_free_position_with_guides(window, pos);
             self.free_snap = Some(guides);
             self.ocean.free_mut().move_to(window, snapped, false);
-
-            self.pan_camera_for_drag(&output, pointer_pos_within_output, delta);
 
             return true;
         }

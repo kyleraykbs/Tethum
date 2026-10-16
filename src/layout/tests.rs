@@ -3850,6 +3850,43 @@ fn camera_drag_pan_tracks_pointer_at_any_zoom() {
     }
 }
 
+/// Each monitor owns an independent camera over the shared ocean.
+#[test]
+fn cameras_pan_and_zoom_independently_across_monitors() {
+    let mut layout = check_ops([
+        Op::AddOutput(1),
+        Op::AddOutput(2),
+        Op::AddWindow {
+            params: TestWindowParams::new(1),
+        },
+    ]);
+
+    let output1 = layout.outputs().find(|o| o.name() == "output1").unwrap().clone();
+    let output2 = layout.outputs().find(|o| o.name() == "output2").unwrap().clone();
+    let island = layout.ocean().iter().next().unwrap().id();
+
+    assert!(layout.pan_camera(&output1, Point::from((240., -80.))));
+    assert!(layout.zoom_camera(&output2, 2.));
+
+    let camera1 = layout.monitor_for_output(&output1).unwrap().camera;
+    let camera2 = layout.monitor_for_output(&output2).unwrap().camera;
+    assert_eq!(camera1.pan, Point::from((240., -80.)));
+    assert_eq!(camera1.zoom, 1.);
+    assert_eq!(camera2.pan, Point::from((0., 0.)));
+    assert_eq!(camera2.zoom, 2.);
+
+    // Both cameras still see the same shared island, but through different transforms.
+    let geo1 = layout
+        .monitor_for_output(&output1)
+        .unwrap()
+        .island_output_geo(layout.ocean(), layout.ocean().island(island).unwrap());
+    let geo2 = layout
+        .monitor_for_output(&output2)
+        .unwrap()
+        .island_output_geo(layout.ocean(), layout.ocean().island(island).unwrap());
+    assert_ne!(geo1, geo2, "camera transforms must remain output-local and independent");
+}
+
 /// P7: islands are shared ocean objects, so every camera draws the same island, and a
 /// monitor joining later starts out looking at it.
 #[test]
