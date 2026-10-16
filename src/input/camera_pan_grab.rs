@@ -53,9 +53,13 @@ impl CameraPanGrab {
     }
 
     fn on_frame(&mut self, data: &mut State) -> bool {
-        let Some((_, pos_within_output)) = data.europa.output_under(self.new_location) else {
-            return true;
+        // Keep using the output captured at press time. Looking up the output under the current
+        // pointer breaks as soon as a drag crosses an output gap or monitor boundary, then applies
+        // coordinates from one camera to another.
+        let Some(output_geo) = data.europa.global_space.output_geometry(&self.output) else {
+            return false;
         };
+        let pos_within_output = self.new_location - output_geo.loc.to_f64();
 
         let Some(last_pos) = self.last_pos else {
             self.last_pos = Some(pos_within_output);
