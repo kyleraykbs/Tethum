@@ -117,3 +117,17 @@ Remaining diffs observed for this group (start here next pass):
   1215 target_output snapshots deleted with the test rewrite, not re-blessed.
 - Stash discipline: `git stash push --include-untracked` grabs debug edits too; the
   `.pending-snap` files insta leaves behind break `stash pop` — delete them first.
+
+## Nested-session gotchas (2026-10-18)
+- **The winit backend defaults the mod key to Alt.** niri's `Backend::mod_key` returns
+  `input.mod-key-nested` if set, else `Alt` when `input.mod-key` is not Alt, else `Super`; a TTY
+  session uses `input.mod-key` (Super by default). So inside a nested europa "Mod" is Alt, while
+  the host niri session's Mod is Super. Nested test: press **Alt+Return** to spawn a terminal
+  inside europa, Alt+arrows to move focus, **Alt+middle to pan the camera**.
+- **A host niri owns Super + mouse before clients see it**: hardcoded Mod+MMB (workspace-view
+  pan), Mod+LMB (move window), Mod+RMB (resize). Super+mouse can therefore never reach a nested
+  europa; use Alt (see above) or test on a TTY.
+- **Free windows have no output**, so any `if let Some(output) = output { queue_redraw(...) }`
+  in the handlers silently skips them; use `Europa::queue_redraw_for_window` /
+  `State::queue_redraw_for_popup`. Symptom: a client commits (typing, progress) but the screen
+  only updates when the camera moves.

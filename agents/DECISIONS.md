@@ -283,3 +283,18 @@
 - Tests: `src/tests/binds.rs` `inhibiting_by_rule`, `inhibiting_by_toggle`; docs in the wiki
   (Window-Rules `inhibit-shortcuts`, Key-Bindings toggle section).
 - Reversible: yes — drop the fallback branch to return to upstream semantics.
+
+## [2026-10-18] Free-window commits repaint every camera that shows the window
+- Decision: `Europa::queue_redraw_for_window(window)` queues a redraw on every monitor whose
+  `ocean_view_rect` overlaps the window's `render_rectangle` (plus the MRU output). The commit
+  paths (mapped, unmapped, subtree, popup) fall back to it when `find_window_and_output` /
+  `output_for_popup` return no output; `State::queue_redraw_for_popup` resolves a popup's root
+  surface to its window first, and the unmapped path repaints all outputs since close animations
+  live on the ocean.
+- Why: in the ocean model every window is free, so `find_window_and_output` returns
+  `(window, None)` and every output-guarded `queue_redraw` in the commit path was skipped:
+  typing in a terminal did not repaint until something else redrew (camera pan/zoom use
+  `queue_redraw_all`).
+- Verified live nested (dev build, typing repaints immediately); no unit test — the redraw
+  plumbing has no compositor-level harness in the suite.
+- Reversible: yes

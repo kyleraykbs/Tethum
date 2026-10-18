@@ -945,9 +945,7 @@ impl XdgShellHandler for State {
     }
 
     fn popup_destroyed(&mut self, surface: PopupSurface) {
-        if let Some(output) = self.output_for_popup(&PopupKind::Xdg(surface)) {
-            self.europa.queue_redraw(&output.clone());
-        }
+        self.queue_redraw_for_popup(&PopupKind::Xdg(surface));
     }
 
     fn app_id_changed(&mut self, toplevel: ToplevelSurface) {
@@ -1278,6 +1276,27 @@ impl State {
     pub fn output_for_popup(&self, popup: &PopupKind) -> Option<&Output> {
         let root = find_popup_root_surface(popup).ok()?;
         self.europa.output_for_root(&root)
+    }
+
+    /// Queues a redraw on the cameras that show the popup's toplevel.
+    ///
+    /// Popups of free windows belong to no output: resolve the parent window and repaint the
+    /// cameras that show it instead of skipping the redraw.
+    pub fn queue_redraw_for_popup(&mut self, popup: &PopupKind) {
+        if let Some(output) = self.output_for_popup(popup).cloned() {
+            self.europa.queue_redraw(&output);
+            return;
+        }
+
+        let window = find_popup_root_surface(popup)
+            .ok()
+            .and_then(|root| self.europa.layout.find_window_and_output(&root))
+            .map(|(mapped, _)| mapped.window.clone());
+
+        match window {
+            Some(window) => self.europa.queue_redraw_for_window(&window),
+            None => self.europa.queue_redraw_all(),
+        }
     }
 
     pub fn unconstrain_popup(&self, popup: &PopupKind) {

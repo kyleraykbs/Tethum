@@ -3821,6 +3821,31 @@ impl Europa {
         state.redraw_state = mem::take(&mut state.redraw_state).queue_redraw();
     }
 
+    /// Schedules a redraw on every camera that currently sees the free window.
+    ///
+    /// Free windows belong to no output: a client commit must repaint whichever monitors are
+    /// looking at the window. A window that is no longer on the ocean repaints everything, so
+    /// closing animations and removals are never left on screen.
+    pub fn queue_redraw_for_window(&mut self, window: &Window) {
+        let Some(rect) = self.layout.ocean().free().render_rectangle(window) else {
+            self.queue_redraw_all();
+            return;
+        };
+
+        let mut outputs = Vec::new();
+        for mon in self.layout.monitors() {
+            if mon.ocean_view_rect(self.layout.ocean()).overlaps(rect) {
+                outputs.push(mon.output().clone());
+            }
+        }
+
+        for output in outputs {
+            self.queue_redraw(&output);
+        }
+
+        self.queue_redraw_mru_output();
+    }
+
     pub fn redraw_queued_outputs(&mut self, backend: &mut Backend) {
         let _span = tracy_client::span!("Europa::redraw_queued_outputs");
 

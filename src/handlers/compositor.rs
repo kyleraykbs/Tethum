@@ -312,9 +312,13 @@ impl CompositorHandler for State {
                     let unmapped = Unmapped::new(window);
                     self.europa.unmapped_windows.insert(surface.clone(), unmapped);
 
-                    if let Some(output) = output {
-                        self.europa.queue_redraw(&output);
-                        self.europa.queue_redraw_mru_output();
+                    match output {
+                        Some(output) => {
+                            self.europa.queue_redraw(&output);
+                            self.europa.queue_redraw_mru_output();
+                        }
+                        // The close animation lives on the ocean: repaint every camera.
+                        None => self.europa.queue_redraw_all(),
                     }
                     return;
                 }
@@ -360,9 +364,13 @@ impl CompositorHandler for State {
                 // Popup placement depends on window size which might have changed.
                 self.update_reactive_popups(&window);
 
-                if let Some(output) = output {
-                    self.europa.queue_redraw(&output);
-                    self.europa.queue_redraw_mru_output();
+                match output {
+                    Some(output) => {
+                        self.europa.queue_redraw(&output);
+                        self.europa.queue_redraw_mru_output();
+                    }
+                    // Free windows belong to no output: repaint the cameras that show this one.
+                    None => self.europa.queue_redraw_for_window(&window),
                 }
                 return;
             }
@@ -378,23 +386,25 @@ impl CompositorHandler for State {
         if let Some((mapped, output)) = root_window_output {
             let window = mapped.window.clone();
             let output = output.cloned();
+            let id = mapped.id();
             window.on_commit();
             self.europa
                 .window_mru_ui
-                .update_window(&self.europa.layout, mapped.id());
+                .update_window(&self.europa.layout, id);
             self.europa.layout.update_window(&window, None);
-            if let Some(output) = output {
-                self.europa.queue_redraw(&output);
-                self.europa.queue_redraw_mru_output();
+            match output {
+                Some(output) => {
+                    self.europa.queue_redraw(&output);
+                    self.europa.queue_redraw_mru_output();
+                }
+                None => self.europa.queue_redraw_for_window(&window),
             }
             return;
         }
 
         // This might be a popup unsync subsurface.
         if let Some(popup) = self.europa.popups.find_popup(&root_surface) {
-            if let Some(output) = self.output_for_popup(&popup) {
-                self.europa.queue_redraw(&output.clone());
-            }
+            self.queue_redraw_for_popup(&popup);
             return;
         }
 
