@@ -1,0 +1,8 @@
+---
+source: src/tests/window_opening.rs
+expression: snapshot
+---
+open-on-output: Some("1")
+initial configure:
+size: 1280 × 720, bounds: 1280 × 720, states: [Fullscreen]
+open pos: Point<smithay::utils::geometry::Logical> { x: 0.0, y: 0.0 }

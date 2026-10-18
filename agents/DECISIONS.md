@@ -249,3 +249,24 @@
 - Why: without these the free-window model both forced sizes it had no business forcing and crashed
   on multi-monitor island cleanup.
 - Reversible: yes
+
+## [2026-10-18] Ocean-first free canvas: islands deleted
+- Decision: the ocean holds ONLY free windows (`Ocean { free: FreeSpace }`); islands,
+  workspaces, columns, strips, placements, view orders, insert hints, island drags, and the
+  workspace/column/floating action surface are gone. `Monitor` is a camera (output + pan/zoom)
+  plus overview/options. Every window opens free at a rule-derived ocean position anchored to
+  the target camera's view; open-on-output selects the anchoring camera.
+- Throttle semantics: a client is settled when its committed geometry matches the last sent
+  size, not only when its ack names it (0 × 0 "you pick" opens left ack=0 × 0 stale forever).
+  Implemented in `Mapped::configure_intent`; the geometry read stays outside the surface-state
+  lock (nesting it deadlocks: `geometry()` re-locks the same surface state).
+- Toggle (`toggle-window-floating/free`) drops fullscreen/maximize, otherwise re-requests the
+  clamped expected size, skipping when already settled (a dangling same-size request throttles
+  later resizes). Unfullscreen/unmaximize with no remembered free size asks 0 × 0.
+- Strip modules (`scrolling.rs`, `workspace.rs`, `floating.rs`) still compile for their remaining
+  external users (protocols, a11y, screenshots) but are unreachable from layout; orphaned items
+  marked `allow(dead_code)` for later deletion, not silently kept.
+- Suite: 102 lib + 19 config + ipc tests green; 225 file snapshots re-blessed to free-model sizes
+  (bounds=view, 0 × 0 picks, 1 × 1 minimums); 1215 workspace-targeting snapshots deleted with the
+  rewritten `target_output` test.
+- Reversible: yes (large revert to ca559df)

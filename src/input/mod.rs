@@ -44,7 +44,6 @@ use self::move_grab::MoveGrab;
 use self::pick_color_grab::PickColorGrab;
 use self::pick_window_grab::PickWindowGrab;
 use self::camera_pan_grab::CameraPanGrab;
-use self::island_grab::IslandGrab;
 use self::resize_grab::ResizeGrab;
 use self::spatial_movement_grab::SpatialMovementGrab;
 #[cfg(feature = "dbus")]
@@ -63,7 +62,6 @@ pub mod click_grab;
 pub mod move_grab;
 pub mod pick_color_grab;
 pub mod pick_window_grab;
-pub mod island_grab;
 pub mod resize_grab;
 pub mod scroll_swipe_gesture;
 pub mod scroll_tracker;
@@ -700,15 +698,8 @@ impl State {
         }
     }
 
-    /// Pans the active output's camera by a fraction of its view size.
-    ///
-    /// `dx`/`dy` are in view-fraction units, e.g. `(-1., 0.)` pans one step left.
-    /// Moves the active island by a tenth of the view in the given direction.
-    fn move_active_island(&mut self, dx: f64, dy: f64) {
-        if self.europa.layout.move_active_island(Point::from((dx, dy))) {
-            // FIXME: granular
-            self.europa.queue_redraw_all();
-        }
+    /// Free canvas: no islands exist; island moves are no-ops.
+    fn move_active_island(&mut self, _dx: f64, _dy: f64) {
     }
 
     fn pan_camera(&mut self, dx: f64, dy: f64) {
@@ -1253,12 +1244,8 @@ impl State {
                     }
                 }
             }
-            Action::NewIsland => {
-                if self.europa.layout.new_island() {
-                    // FIXME: granular
-                    self.europa.queue_redraw_all();
-                }
-            }
+            // Free canvas: no islands exist.
+            Action::NewIsland => {}
             Action::MoveIslandLeft => self.move_active_island(-1., 0.),
             Action::MoveIslandRight => self.move_active_island(1., 0.),
             Action::MoveIslandUp => self.move_active_island(0., -1.),
@@ -1557,38 +1544,34 @@ impl State {
                 // FIXME: granular
                 self.europa.queue_redraw_all();
             }
+            // Free canvas: no workspaces exist to switch between.
             Action::FocusWorkspaceDown => {
-                self.europa.layout.switch_workspace_down();
                 self.maybe_warp_cursor_to_focus();
                 self.europa.layer_shell_on_demand_focus = None;
                 // FIXME: granular
                 self.europa.queue_redraw_all();
             }
+            // Free canvas: no workspaces exist to switch between.
             Action::FocusWorkspaceDownUnderMouse => {
                 if let Some(output) = self.europa.output_under_cursor() {
-                    if let Some(mon) = self.europa.layout.monitor_for_output_mut(&output) {
-                        mon.switch_workspace_down();
-                        self.maybe_warp_cursor_to_focus();
-                        self.europa.layer_shell_on_demand_focus = None;
-                        self.europa.queue_redraw(&output);
-                    }
+                    self.maybe_warp_cursor_to_focus();
+                    self.europa.layer_shell_on_demand_focus = None;
+                    self.europa.queue_redraw(&output);
                 }
             }
+            // Free canvas: no workspaces exist to switch between.
             Action::FocusWorkspaceUp => {
-                self.europa.layout.switch_workspace_up();
                 self.maybe_warp_cursor_to_focus();
                 self.europa.layer_shell_on_demand_focus = None;
                 // FIXME: granular
                 self.europa.queue_redraw_all();
             }
+            // Free canvas: no workspaces exist to switch between.
             Action::FocusWorkspaceUpUnderMouse => {
                 if let Some(output) = self.europa.output_under_cursor() {
-                    if let Some(mon) = self.europa.layout.monitor_for_output_mut(&output) {
-                        mon.switch_workspace_up();
-                        self.maybe_warp_cursor_to_focus();
-                        self.europa.layer_shell_on_demand_focus = None;
-                        self.europa.queue_redraw(&output);
-                    }
+                    self.maybe_warp_cursor_to_focus();
+                    self.europa.layer_shell_on_demand_focus = None;
+                    self.europa.queue_redraw(&output);
                 }
             }
             Action::FocusWorkspace(reference) => {
@@ -2998,44 +2981,6 @@ impl State {
                 }
             }
 
-            if button == Some(MouseButton::Middle) && !pointer.is_grabbed() && mod_down {
-                let output_ws = if is_overview_open {
-                    self.europa.workspace_under_cursor(true)
-                } else {
-                    // We don't want to accidentally "catch" the wrong workspace during
-                    // animations.
-                    self.europa.output_under_cursor().and_then(|output| {
-                        let mon = self.europa.layout.monitor_for_output(&output)?;
-                        Some((output, mon.active_workspace_ref(self.europa.layout.ocean())))
-                    })
-                };
-
-                if let Some((output, ws)) = output_ws {
-                    let ws_id = ws.id();
-
-                    self.europa.layout.focus_output(&output);
-
-                    let location = pointer.current_location();
-                    let start_data = PointerGrabStartData {
-                        focus: None,
-                        button: button_code,
-                        location,
-                    };
-                    let grab = SpatialMovementGrab::new(start_data, output, ws_id, false);
-                    pointer.set_grab(self, grab, serial, Focus::Clear);
-                    self.europa
-                        .cursor_manager
-                        .set_cursor_image(CursorImageStatus::Named(CursorIcon::AllScroll));
-
-                    // FIXME: granular.
-                    self.europa.queue_redraw_all();
-
-                    // Don't activate the window under the cursor to avoid unnecessary
-                    // scrolling when e.g. Mod+MMB clicking on a partially off-screen window.
-                    return;
-                }
-            }
-
             if let Some(mapped) = self.europa.window_under_cursor() {
                 let window = mapped.window.clone();
 
@@ -3160,43 +3105,7 @@ impl State {
                 // FIXME: granular.
                 self.europa.queue_redraw_all();
             } else if let Some(output) = self.europa.output_under_cursor() {
-                // Mod-dragging an island's background moves the whole island over the ocean.
-                if mod_down && !is_overview_open {
-                    let pos = self.europa.seat.get_pointer().unwrap().current_location();
-                    let Some((_, pos_within_output)) = self.europa.output_under(pos) else {
-                        return;
-                    };
-                    let island_id = self
-                        .europa
-                        .layout
-                        .island_at(self.europa.layout.output_to_ocean(&output, pos_within_output));
-
-                    if let Some(island_id) = island_id {
-                        if self
-                            .europa
-                            .layout
-                            .island_drag_begin(island_id, &output, pos_within_output)
-                        {
-                            let location = pointer.current_location();
-                            let start_data = PointerGrabStartData {
-                                focus: None,
-                                button: button_code,
-                                location,
-                            };
-                            let start_data = AnyStartData::Pointer(start_data);
-                            let grab = IslandGrab::new(start_data);
-                            pointer.set_grab(self, grab, serial, Focus::Clear);
-                            self.europa
-                                .cursor_manager
-                                .set_cursor_image(CursorImageStatus::Named(CursorIcon::Grabbing));
-
-                            // FIXME: granular.
-                            self.europa.queue_redraw_all();
-                            return;
-                        }
-                    }
-                }
-
+                // Free canvas: no islands exist to drag.
                 self.europa.layout.focus_output(&output);
 
                 // FIXME: granular.
@@ -4183,30 +4092,9 @@ impl State {
             if cx * cx + cy * cy >= 16. * 16. {
                 self.europa.gesture_swipe_3f_cumulative = None;
 
-                if let Some(output) = self.europa.output_under_cursor() {
-                    if cx.abs() > cy.abs() {
-                        let output_ws = if is_overview_open {
-                            self.europa.workspace_under_cursor(true)
-                        } else {
-                            // We don't want to accidentally "catch" the wrong workspace during
-                            // animations.
-                            self.europa.output_under_cursor().and_then(|output| {
-                                let mon = self.europa.layout.monitor_for_output(&output)?;
-                                Some((output, mon.active_workspace_ref(self.europa.layout.ocean())))
-                            })
-                        };
-
-                        if let Some((output, ws)) = output_ws {
-                            let ws_idx = self.europa.layout.find_workspace_by_id(ws.id()).unwrap().0;
-                            self.europa
-                                .layout
-                                .view_offset_gesture_begin(&output, Some(ws_idx), true);
-                        }
-                    } else {
-                        self.europa
-                            .layout
-                            .workspace_switch_gesture_begin(&output, true);
-                    }
+                // Free canvas: no workspaces exist to scroll or switch between.
+                if is_overview_open {
+                    self.europa.layout.close_overview();
                 }
             }
         }

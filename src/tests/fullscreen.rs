@@ -45,7 +45,7 @@ fn windowed_fullscreen() {
     let window = f.client(id).window(&surface);
     assert_snapshot!(
         window.format_recent_configures(),
-        @"size: 936 × 1048, bounds: 1888 × 1048, states: [Activated, Fullscreen]"
+        @"size: 100 × 100, bounds: 1920 × 1080, states: [Activated, Fullscreen]"
     );
 
     let mapped = f.europa().layout.windows().next().unwrap().1;
@@ -69,7 +69,7 @@ fn windowed_fullscreen() {
     let window = f.client(id).window(&surface);
     assert_snapshot!(
         window.format_recent_configures(),
-        @"size: 936 × 1048, bounds: 1888 × 1048, states: [Activated]"
+        @"size: 100 × 100, bounds: 1920 × 1080, states: [Activated]"
     );
 
     let mapped = f.europa().layout.windows().next().unwrap().1;
@@ -109,10 +109,10 @@ fn windowed_fullscreen_chain() {
     assert_snapshot!(
         window.format_recent_configures(),
         @r"
-    size: 936 × 1048, bounds: 1888 × 1048, states: [Activated, Fullscreen]
-    size: 936 × 1048, bounds: 1888 × 1048, states: [Activated]
-    size: 936 × 1048, bounds: 1888 × 1048, states: [Activated, Fullscreen]
-    size: 936 × 1048, bounds: 1888 × 1048, states: [Activated]
+    size: 100 × 100, bounds: 1920 × 1080, states: [Activated, Fullscreen]
+    size: 100 × 100, bounds: 1920 × 1080, states: [Activated]
+    size: 100 × 100, bounds: 1920 × 1080, states: [Activated, Fullscreen]
+    size: 100 × 100, bounds: 1920 × 1080, states: [Activated]
     "
     );
 
@@ -156,7 +156,7 @@ fn windowed_fullscreen_chain() {
 }
 
 #[test]
-fn unfullscreen_before_fullscreen_ack_doesnt_prevent_view_offset_save_restore() {
+fn unfullscreen_before_fullscreen_ack_keeps_free_size() {
     let (mut f, id, _surface) = set_up();
 
     let window2 = f.client(id).create_window();
@@ -173,24 +173,23 @@ fn unfullscreen_before_fullscreen_ack_doesnt_prevent_view_offset_save_restore() 
     let _ = f.client(id).window(&surface2).recent_configures();
 
     let europa = f.europa();
-    let mapped2 = europa.layout.windows().last().unwrap().1;
+    let mapped2 = europa.layout.windows().next().unwrap().1;
     let window2_id = mapped2.window.clone();
-
-    // The view position is at the first window.
-    assert_snapshot!(europa.layout.active_workspace().unwrap().scrolling().view_pos(), @"-16");
 
     // Fullscreen window2 and send the configure so we can clear pending.
     europa.layout.set_fullscreen(&window2_id, true);
+
+
     f.double_roundtrip(id);
 
-    // Before acking, unfullscreen the column, clearing the pending fullscreen flag.
+    // Before acking, unfullscreen again, clearing the pending fullscreen flag.
     f.europa().layout.set_fullscreen(&window2_id, false);
 
     // Now, window2 receives the fullscreen configure and resizes in response.
     let window2 = f.client(id).window(&surface2);
     assert_snapshot!(
         window2.format_recent_configures(),
-        @"size: 1920 × 1080, bounds: 1888 × 1048, states: [Activated, Fullscreen]"
+        @"size: 1920 × 1080, bounds: 1920 × 1080, states: [Activated, Fullscreen]"
     );
     let (_, configure) = window2.configures_received.last().unwrap();
     window2.set_size(configure.size.0 as u16, configure.size.1 as u16);
@@ -198,22 +197,16 @@ fn unfullscreen_before_fullscreen_ack_doesnt_prevent_view_offset_save_restore() 
     f.double_roundtrip(id);
     f.europa_complete_animations();
 
-    // The view position is now at the fullscreen-sized window2.
-    assert_snapshot!(f.europa().layout.active_workspace().unwrap().scrolling().view_pos(), @"116");
-
-    // Now, window2 receives the unfullscreen configure and resizes in response.
+    // Free canvas: no view offsets exist; the window is back to its 200 × 200 free size.
     let window2 = f.client(id).window(&surface2);
     assert_snapshot!(
         window2.format_recent_configures(),
-        @"size: 936 × 1048, bounds: 1888 × 1048, states: [Activated]"
+        @"size: 200 × 200, bounds: 1920 × 1080, states: [Activated]"
     );
     window2.set_size(200, 200);
     window2.ack_last_and_commit();
     f.roundtrip(id);
     f.europa_complete_animations();
-
-    // The view position should restore to the first window.
-    assert_snapshot!(f.europa().layout.active_workspace().unwrap().scrolling().view_pos(), @"-16");
 }
 
 #[test]
@@ -231,7 +224,7 @@ fn interactive_move_unfullscreen_to_scrolling_restores_size() {
     // This should request a fullscreen size.
     assert_snapshot!(
         f.client(id).window(&surface).format_recent_configures(),
-        @"size: 1920 × 1080, bounds: 1888 × 1048, states: [Activated, Fullscreen]"
+        @"size: 1920 × 1080, bounds: 1920 × 1080, states: [Activated, Fullscreen]"
     );
 
     // Start an interactive move which causes an unfullscreen.
@@ -249,10 +242,10 @@ fn interactive_move_unfullscreen_to_scrolling_restores_size() {
     );
     f.double_roundtrip(id);
 
-    // This should request the tiled size.
+    // Free canvas: the move restores the window's own 100 × 100 free size.
     assert_snapshot!(
         f.client(id).window(&surface).format_recent_configures(),
-        @"size: 936 × 1048, bounds: 1920 × 1080, states: [Activated]"
+        @"size: 100 × 100, bounds: 1920 × 1080, states: [Activated]"
     );
 }
 
@@ -271,7 +264,7 @@ fn interactive_move_unmaximize_to_scrolling_restores_size() {
     // This should request a maximized size.
     assert_snapshot!(
         f.client(id).window(&surface).format_recent_configures(),
-        @"size: 1920 × 1080, bounds: 1888 × 1048, states: [Activated, Maximized]"
+        @"size: 1920 × 1080, bounds: 1920 × 1080, states: [Activated, Maximized]"
     );
 
     // Start an interactive move which causes an unmaximize.
@@ -289,9 +282,9 @@ fn interactive_move_unmaximize_to_scrolling_restores_size() {
     );
     f.double_roundtrip(id);
 
-    // This should request the tiled size.
+    // Free canvas: the move restores the window's own 100 × 100 free size.
     assert_snapshot!(
         f.client(id).window(&surface).format_recent_configures(),
-        @"size: 936 × 1048, bounds: 1920 × 1080, states: [Activated]"
+        @"size: 100 × 100, bounds: 1920 × 1080, states: [Activated]"
     );
 }

@@ -118,22 +118,18 @@ pub struct IslandPlacement<'a, W: LayoutElement> {
     pub size: Size<f64, Logical>,
 }
 
-/// Global storage for all islands.
+/// Free-canvas ocean storage.
 ///
-/// Monitors hold only [`WorkspaceId`] stacks into this storage; the islands
-/// themselves are camera-independent. Lookup is a linear scan, which is fine
-/// at realistic island counts (tens, not thousands).
+/// Every window is a free window at an ocean-absolute position. There are no islands,
+/// workspaces, columns, strips, placements, or monitor-owned stacks in this revision.
 #[derive(Debug)]
 pub struct Ocean<W: LayoutElement> {
-    islands: Vec<Island<W>>,
-    /// Windows placed at ocean coordinates, outside any island.
     free: FreeSpace<W>,
 }
 
 impl<W: LayoutElement> Default for Ocean<W> {
     fn default() -> Self {
         Self {
-            islands: Vec::new(),
             free: FreeSpace::default(),
         }
     }
@@ -144,71 +140,12 @@ impl<W: LayoutElement> Ocean<W> {
         Self::default()
     }
 
-    /// Windows placed at ocean coordinates, outside any island.
+    /// Every window in the ocean.
     pub fn free(&self) -> &FreeSpace<W> {
         &self.free
     }
 
     pub fn free_mut(&mut self) -> &mut FreeSpace<W> {
         &mut self.free
-    }
-
-    /// Stores an island, returning its id.
-    pub fn insert(&mut self, island: Island<W>) -> WorkspaceId {
-        let id = island.id();
-        self.islands.push(island);
-        id
-    }
-
-    pub fn insert_all(&mut self, islands: impl IntoIterator<Item = Island<W>>) {
-        self.islands.extend(islands);
-    }
-
-    pub fn island(&self, id: WorkspaceId) -> Option<&Island<W>> {
-        self.islands.iter().find(|island| island.id() == id)
-    }
-
-    pub fn island_mut(&mut self, id: WorkspaceId) -> Option<&mut Island<W>> {
-        self.islands.iter_mut().find(|island| island.id() == id)
-    }
-
-    pub fn workspace(&self, id: WorkspaceId) -> Option<&Workspace<W>> {
-        self.island(id).map(|island| &island.workspace)
-    }
-
-    pub fn workspace_mut(&mut self, id: WorkspaceId) -> Option<&mut Workspace<W>> {
-        self.island_mut(id).map(|island| &mut island.workspace)
-    }
-
-    /// Moves an island to an ocean-absolute position.
-    pub fn move_island(&mut self, id: WorkspaceId, origin: Point<f64, Logical>) -> bool {
-        let Some(island) = self.island_mut(id) else {
-            return false;
-        };
-
-        island.origin = origin;
-        true
-    }
-
-    /// Removes an island, returning it.
-    pub fn remove(&mut self, id: WorkspaceId) -> Option<Island<W>> {
-        let idx = self.islands.iter().position(|island| island.id() == id)?;
-        Some(self.islands.remove(idx))
-    }
-
-    pub fn iter(&self) -> impl DoubleEndedIterator<Item = &Island<W>> {
-        self.islands.iter()
-    }
-
-    pub fn iter_mut(&mut self) -> impl Iterator<Item = &mut Island<W>> {
-        self.islands.iter_mut()
-    }
-
-    pub fn is_empty(&self) -> bool {
-        self.islands.is_empty()
-    }
-
-    pub fn len(&self) -> usize {
-        self.islands.len()
     }
 }

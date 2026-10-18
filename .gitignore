@@ -1,1 +1,4 @@
 /target
+
+# insta pending snapshot ledger (test residue)
+*.pending-snap

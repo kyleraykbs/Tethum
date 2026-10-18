@@ -11,7 +11,14 @@ use smithay::backend::renderer::gles::GlesRenderer;
 use smithay::utils::{Logical, Point, Rectangle, Scale, Serial, Size};
 
 use super::closing_window::{ClosingWindow, ClosingWindowRenderElement};
-use super::monitor::InsertPosition;
+/// Where a moved window would be inserted in the strip.
+#[allow(dead_code)] // Free-canvas cutover: strip insert machinery is unreachable.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum InsertPosition {
+    NewColumn(usize),
+    InColumn(usize, usize),
+    Floating,
+}
 use super::tab_indicator::{TabIndicator, TabIndicatorRenderElement, TabInfo};
 use super::tile::{Tile, TileRenderElement, TileRenderSnapshot};
 use super::workspace::{InteractiveResize, ResolvedSize};
@@ -833,6 +840,7 @@ impl<W: LayoutElement> ScrollingSpace<W> {
         }
     }
 
+    #[allow(dead_code)] // Free-canvas cutover: strip insert machinery is unreachable.
     pub(super) fn insert_position(&self, pos: Point<f64, Logical>) -> InsertPosition {
         if self.columns.is_empty() {
             return InsertPosition::NewColumn(0);
@@ -2478,6 +2486,7 @@ impl<W: LayoutElement> ScrollingSpace<W> {
             })
     }
 
+    #[allow(dead_code)] // Free-canvas cutover: strip insert machinery is unreachable.
     pub(super) fn insert_hint_area(
         &self,
         position: InsertPosition,

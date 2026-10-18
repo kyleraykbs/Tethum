@@ -22,8 +22,8 @@ use smithay::wayland::compositor::with_states;
 use smithay::wayland::shell::xdg::SurfaceCachedState;
 use smithay::reexports::wayland_protocols::xdg::shell::server::xdg_toplevel;
 
-use super::closing_window::{ClosingWindow, ClosingWindowRenderElement};
-use super::tile::{Tile, TileRenderSnapshot};
+use super::closing_window::ClosingWindow;
+use super::tile::Tile;
 use super::workspace::InteractiveResize;
 use crate::utils::{
     ensure_min_max_size, ensure_min_max_size_maybe_zero, send_scale_transform, ResizeEdge,
@@ -906,7 +906,6 @@ impl<W: LayoutElement> FreeSpace<W> {
         animate: bool,
         transaction: Option<crate::utils::transaction::Transaction>,
     ) {
-        let view_size = self.view_size;
         let Some((tile, pos)) = self.tiles.iter_mut().find(|(tile, _)| tile.window().id() == id)
         else {
             return;
@@ -934,7 +933,9 @@ impl<W: LayoutElement> FreeSpace<W> {
                 *pos = pos2;
                 tile.request_tile_size(size.to_f64(), animate, transaction);
             } else {
-                tile.request_tile_size(view_size, animate, transaction);
+                // No remembered size: the window opened straight into fullscreen and
+                // never had a free size of its own, so it picks its size (0 × 0).
+                tile.window_mut().request_size_once(Size::from((0, 0)), animate);
             }
         }
     }
@@ -978,10 +979,9 @@ impl<W: LayoutElement> FreeSpace<W> {
                 *pos = pos2;
                 tile.request_tile_size(size.to_f64(), animate, transaction);
             } else {
-                // Nothing was remembered: hand sizing back to the window itself instead of
-                // forcing a view-sized configure on it.
-                let size = tile.window().size();
-                tile.request_tile_size(size.to_f64(), animate, transaction);
+                // No remembered size: the window opened straight into maximize and
+                // never had a free size of its own, so it picks its size (0 × 0).
+                tile.window_mut().request_size_once(Size::from((0, 0)), animate);
             }
         }
     }

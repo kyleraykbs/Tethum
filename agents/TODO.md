@@ -1,12 +1,15 @@
 # TODO
 
-## 1. Ocean layout: islands + free windows
-Spec (locked): monitors are cameras on one shared ocean, one island by default; islands are shared
-ocean objects; drag-out makes an island, floating makes a free window; snap-don't-block; spatial focus;
-nearest-neighbour sampling for zoom.
+## 0. Ocean-first free canvas (2026-10-18). DONE (uncommitted, on top of ca559df)
+- Islands/workspaces/columns/strips/view orders deleted; `Ocean { free }` only; monitors are
+  cameras; every window opens free anchored to the target camera's view
+- Layout unit tests rewritten free-only (10 pass); compositor suite 102 pass; snapshots re-blessed
+- Throttle settled-check via committed geometry (lock-safe); toggle keeps clamped size, skips when
+  settled; unfullscreen/unmaximize without remembered size asks 0 × 0
+- Left: delete strip modules once protocols/a11y/screenshots stop using `Workspace`;
+  island/workspace/column/floating actions still in binds/IPC surface as no-ops/stubs;
+  `target_output` matrix replaced by 6 free snapshots; screencast cameras (P11) untouched
 
-### P1-P6. DONE (6d6e1c1, 575edc8, 4ed884d, 0a6cae4, f847f32, fff048b)
-### P7 — Shared islands, cameras on one space. DONE (uncommitted, see WIP commit)
 - [x] Islands are shared ocean objects with their own origins; per-monitor columns/stacks and the
       foreign-placement machinery removed
 - [x] One island by default, shared by every monitor's view order; `new-island`; islands join all orders

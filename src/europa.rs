@@ -3342,10 +3342,7 @@ impl Europa {
                         layers.layer_geometry(layer_surface).unwrap().loc.to_f64();
                     layer_pos_within_output += mapped.bob_offset();
 
-                    // Background and bottom layers move together with the workspaces.
-                    let mon = self.layout.monitor_for_output(output)?;
-                    let (_, geo) = mon.workspace_under(self.layout.ocean(), pos_within_output)?;
-                    layer_pos_within_output += geo.loc;
+                    // Free canvas: background and bottom layers are screen-fixed.
 
                     let surface_type = WindowSurfaceType::POPUP | WindowSurfaceType::SUBSURFACE;
                     layer_surface
@@ -3361,32 +3358,13 @@ impl Europa {
         false
     }
 
-    /// Returns the workspace under the position to be activated.
-    ///
-    /// The return value is an output and a workspace index on it.
+    /// Free canvas: no workspaces exist.
     pub fn workspace_under(
         &self,
-        extended_bounds: bool,
-        pos: Point<f64, Logical>,
+        _extended_bounds: bool,
+        _pos: Point<f64, Logical>,
     ) -> Option<(Output, &Workspace<Mapped>)> {
-        if self.exit_confirm_dialog.is_open() || self.is_locked() || self.screenshot_ui.is_open() {
-            return None;
-        }
-
-        let (output, pos_within_output) = self.output_under(pos)?;
-
-        if self.is_sticky_obscured_under(output, pos_within_output) {
-            return None;
-        }
-
-        if self.is_layout_obscured_under(output, pos_within_output) {
-            return None;
-        }
-
-        let ws = self
-            .layout
-            .workspace_under(extended_bounds, output, pos_within_output)?;
-        Some((output.clone(), ws))
+        None
     }
 
     pub fn workspace_under_cursor(
@@ -3504,14 +3482,7 @@ impl Europa {
                         layers.layer_geometry(layer_surface).unwrap().loc.to_f64();
                     layer_pos_within_output += mapped.bob_offset();
 
-                    // Background and bottom layers move together with the workspaces.
-                    if matches!(layer, Layer::Background | Layer::Bottom) {
-                        let mon = self.layout.monitor_for_output(output)?;
-                        let (_, geo) = mon.workspace_under(self.layout.ocean(), pos_within_output)?;
-                        layer_pos_within_output += geo.loc;
-                        // Don't need to deal with zoom here because in the overview background and
-                        // bottom layers don't receive input.
-                    }
+                    // Free canvas: background and bottom layers are screen-fixed.
 
                     let surface_type = if popup {
                         WindowSurfaceType::POPUP
@@ -4273,11 +4244,6 @@ impl Europa {
                 let size = transform.transform_size(mode.size);
 
                 state.xray.workspaces.clear();
-                let mon = self.layout.monitor_for_output(out).unwrap();
-                for (ws, geo) in mon.workspaces_with_render_geo(self.layout.ocean()) {
-                    let bg_color = ws.render_background().color();
-                    state.xray.workspaces.push((geo, bg_color));
-                }
                 state.xray.backdrop_color = state.backdrop_buffer.color();
                 let blur_options = BlurOptions::from(self.config.borrow().blur);
                 for buf in &state.xray.background {
@@ -4488,7 +4454,7 @@ impl Europa {
 
         // Get monitor elements.
         let mon = self.layout.monitor_for_output(output).unwrap();
-        let zoom = mon.overview_zoom();
+        let _zoom = mon.overview_zoom();
 
         // Get layer-shell elements.
         let layer_map = layer_map_for_output(output);
@@ -4558,11 +4524,7 @@ impl Europa {
             self.layout
                 .render_interactive_move_for_output(ctx.r(), output, &mut |elem| push(elem.into()));
 
-            mon.render_insert_hint_between_workspaces(ctx.renderer, &mut |elem| push(elem.into()));
-
-            mon.render_workspaces(self.layout.ocean(), ctx.r(), focus_ring, &mut |elem| push(elem.into()));
-
-            // Free windows are ocean-level, so this camera draws the ones it can see.
+            // Free canvas: no islands or insert hints; this camera draws free windows.
             mon.render_free_windows(
                 self.layout.ocean(),
                 self.layout.ocean().free(),
@@ -4593,10 +4555,7 @@ impl Europa {
             push_normal_from_layer!(Layer::Bottom);
             push_normal_from_layer!(Layer::Background);
 
-            // We don't expect more than one workspace when render_above_top_layer().
-            if let Some((ws, _geo)) = mon.workspaces_with_render_geo(self.layout.ocean()).next() {
-                push(ws.render_background().into());
-            }
+            // Free canvas: no workspace backgrounds exist.
         } else {
             push_popups_from_layer!(Layer::Top);
             push_normal_from_layer!(Layer::Top);
@@ -4604,25 +4563,9 @@ impl Europa {
             self.layout
                 .render_interactive_move_for_output(ctx.r(), output, &mut |elem| push(elem.into()));
 
-            mon.render_insert_hint_between_workspaces(ctx.renderer, &mut |elem| push(elem.into()));
+            // Free canvas: no islands; this camera draws free windows.
 
-            // Macro instead of closure to avoid borrowing push().
-            macro_rules! process {
-                ($geo:expr) => {{
-                    &mut |elem| {
-                        if let Some(elem) = scale_relocate_crop(elem, output_scale, zoom, $geo) {
-                            push(elem.into());
-                        }
-                    }
-                }};
-            }
-
-            for (ws, geo) in mon.workspaces_with_render_geo(self.layout.ocean()) {
-                let ns = Some(ws.id().get() as usize);
-                let xray_pos = XrayPos::new(geo.loc, zoom);
-                push_popups_from_layer!(Layer::Bottom, ns, xray_pos, process!(geo));
-                push_popups_from_layer!(Layer::Background, ns, xray_pos, process!(geo));
-            }
+            // Free canvas: no islands; this camera draws free windows.
 
             mon.render_workspaces(self.layout.ocean(), ctx.r(), focus_ring, &mut |elem| push(elem.into()));
 
@@ -4649,22 +4592,7 @@ impl Europa {
                 }
             }
 
-            for (ws, geo) in mon.workspaces_with_render_geo(self.layout.ocean()) {
-                // The render element namespace. This will be set to the workspace index for
-                // elements duplicated across workspaces (i.e. background and bottom layers) in
-                // order to have their non-xray framebuffer effects separated from each other.
-                //
-                // This doesn't have to correspond exactly to workspace id or idx, the only
-                // requirement is that there's only one framebuffer effect element with a given id +
-                // namespace on the frame at once. Id + namespace is used as the cache key in the
-                // damage tracker.
-                let ns = Some(ws.id().get() as usize);
-                let xray_pos = XrayPos::new(geo.loc, zoom);
-                push_normal_from_layer!(Layer::Bottom, ns, xray_pos, process!(geo));
-                push_normal_from_layer!(Layer::Background, ns, xray_pos, process!(geo));
-
-                process!(geo)(ws.render_background());
-            }
+            // Free canvas: no islands or workspace backgrounds exist.
         }
 
         mon.render_workspace_shadows(self.layout.ocean(), ctx.renderer, &mut |elem| push(elem.into()));
@@ -7176,6 +7104,7 @@ impl ClientData for ClientState {
     fn disconnected(&self, _client_id: ClientId, _reason: DisconnectReason) {}
 }
 
+#[allow(dead_code)] // Free-canvas cutover: island layer compositing is gone.
 fn scale_relocate_crop<E: Element>(
     elem: E,
     output_scale: Scale<f64>,

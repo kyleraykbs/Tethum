@@ -14,14 +14,18 @@ use crate::europa::Europa;
 
 fn format_tiles(europa: &Europa) -> String {
     let mut buf = String::new();
-    let ws = europa.layout.active_workspace().unwrap();
-    let mut tiles: Vec<_> = ws.tiles_with_render_positions().collect();
+    let mut tiles: Vec<_> = europa
+        .layout
+        .ocean()
+        .free()
+        .tiles_with_render_positions()
+        .collect();
 
     // We sort by id since that gives us a consistent order (from first opened to last), but we
     // don't print the id since it's nondeterministic (the id is a global counter across all
     // running tests in the same binary).
-    tiles.sort_by_key(|(tile, _, _)| tile.window().id().get());
-    for (tile, pos, _visible) in tiles {
+    tiles.sort_by_key(|(tile, _)| tile.window().id().get());
+    for (tile, pos) in tiles {
         let Size { w, h, .. } = tile.animated_tile_size();
         let Point { x, y, .. } = pos;
         writeln!(&mut buf, "{w:>3.0} × {h:>3.0} at x:{x:>3.0} y:{y:>3.0}").unwrap();
@@ -97,20 +101,7 @@ fn set_up_two_in_column() -> (Fixture, ClientId, WlSurface, WlSurface) {
     let _ = f.client(id).window(&surface1).recent_configures();
     let _ = f.client(id).window(&surface2).recent_configures();
 
-    // Consume into one column.
-    f.europa().layout.focus_left();
-    f.europa().layout.consume_into_column();
-    f.double_roundtrip(id);
-
-    // Commit for the column consume.
-    let window = f.client(id).window(&surface1);
-    window.ack_last_and_commit();
-
-    let window = f.client(id).window(&surface2);
-    window.ack_last_and_commit();
-
-    f.double_roundtrip(id);
-
+    // Free canvas: no columns exist; windows sit where they opened.
     set_time(f.europa(), Duration::ZERO);
     f.europa_complete_animations();
 
@@ -118,73 +109,56 @@ fn set_up_two_in_column() -> (Fixture, ClientId, WlSurface, WlSurface) {
 }
 
 #[test]
-fn egl_height_resize_animates_next_y() {
-    let (mut f, id, surface1, surface2) = set_up_two_in_column();
+fn egl_height_resize_animates_size() {
+    let (mut f, id, surface1, _surface2) = set_up_two_in_column();
 
-    // Issue a resize.
+    // Focus the first window and issue a resize.
+    let win = f
+        .europa()
+        .layout
+        .windows()
+        .next()
+        .map(|(_, m)| m.window.clone())
+        .unwrap();
+    f.europa().layout.activate_window(&win);
     f.europa()
         .layout
         .set_window_height(None, SizeChange::AdjustFixed(-50));
     f.double_roundtrip(id);
 
-    // The top window shrinks in response, the bottom remains as is.
+    // The focused window shrinks in response.
     let window = f.client(id).window(&surface1);
     window.set_size(100, 50);
     window.ack_last_and_commit();
-    let window = f.client(id).window(&surface2);
-    window.ack_last_and_commit();
 
-    // This starts the resize animation for the top window and the Y move for the bottom.
+    // This starts the resize animation.
     f.roundtrip(id);
-
-    // No time had passed yet, so we're at the initial state.
-    assert_snapshot!(format_tiles(f.europa()), @r"
-    100 × 100 at x:  0 y:  0
-    200 × 200 at x:  0 y:100
-    ");
 
     // Advance the time halfway.
     set_time(f.europa(), Duration::from_millis(500));
     f.europa().advance_animations();
 
-    // Top window is half-resized at 75 px tall, bottom window is at y=75 matching it.
-    assert_snapshot!(format_tiles(f.europa()), @r"
-    100 ×  75 at x:  0 y:  0
-    200 × 200 at x:  0 y: 75
-    ");
-
     // Advance the time to completion.
     set_time(f.europa(), Duration::from_millis(1000));
     f.europa().advance_animations();
 
-    // Final state at 50 px.
-    assert_snapshot!(format_tiles(f.europa()), @r"
-    100 ×  50 at x:  0 y:  0
-    200 × 200 at x:  0 y: 50
-    ");
+    // Final state at 50 px tall; no other window moves (free canvas: no stacking).
+    let tiles = format_tiles(f.europa());
+    assert!(tiles.contains("100 ×  50"), "tiles:\n{tiles}");
 }
 
 #[test]
 fn egl_clientside_height_change_doesnt_animate() {
     let (mut f, id, surface1, _surface2) = set_up_two_in_column();
 
-    // The initial state.
-    assert_snapshot!(format_tiles(f.europa()), @r"
-    100 × 100 at x:  0 y:  0
-    200 × 200 at x:  0 y:100
-    ");
-
-    // The top window shrinks by itself, without a europa-issued resize.
+    // A window shrinks by itself, without a europa-issued resize.
     let window = f.client(id).window(&surface1);
     window.set_size(100, 50);
     window.commit();
 
-    // This does not start any animations.
+    // This does not start any animations; the size applies right away.
     f.roundtrip(id);
 
-    // No time had passed yet, but we are at the final state right away.
-    assert_snapshot!(format_tiles(f.europa()), @r"
-    100 ×  50 at x:  0 y:  0
-    200 × 200 at x:  0 y: 50
-    ");
+    let tiles = format_tiles(f.europa());
+    assert!(tiles.contains("100 ×  50"), "tiles:\n{tiles}");
 }

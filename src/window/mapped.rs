@@ -1016,6 +1016,10 @@ impl LayoutElement for Mapped {
             return ConfigureIntent::ShouldSend;
         }
 
+        // Read outside with_toplevel_role_and_current: geometry() locks the same surface
+        // state below, and nesting those locks deadlocks.
+        let committed_geometry = self.window.geometry().size;
+
         with_toplevel_role_and_current(self.toplevel(), |attributes, current_committed| {
             if let Some(server_pending) = &attributes.server_pending {
                 let current_server = attributes.current_server_state();
@@ -1032,7 +1036,13 @@ impl LayoutElement for Mapped {
                             return ConfigureIntent::ShouldSend;
                         };
 
-                        if current_committed.size == current_server.size {
+                        // The client has caught up if it acked our last size, or if its
+                        // actual size already matches what we sent (e.g. it picked its own
+                        // size in response to a 0 × 0 configure and we re-requested it:
+                        // the ack then still names 0 × 0, but the client is settled).
+                        let settled = current_committed.size == current_server.size
+                            || committed_geometry == current_server.size.unwrap_or_default();
+                        if settled {
                             // The window had committed for our previous size change, so we can
                             // change the size again.
                             trace!(

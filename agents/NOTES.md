@@ -103,3 +103,17 @@ Remaining diffs observed for this group (start here next pass):
   also inconsistent. So our convention (bounds = view - border, i.e. >= size) is the sane one and
   those snapshots should be updated rather than the code changed. Same reasoning applies to the
   `*_same_size_same_bounds_*` / `*_windowed_fullscreen_*` variants.
+
+## Free-canvas cutover (2026-10-18)
+- Deadlock lesson: `Mapped::configure_intent` runs inside `with_toplevel_role_and_current`
+  (surface-state lock held). Calling `self.window.geometry()` in there re-locks the same
+  surface state via `with_states` and deadlocks (futex, ~0 CPU). Hoist geometry reads out.
+- Throttle lesson: acked-configure-size vs sent-size goes stale permanently on 0x0 opens
+  (client picks size, ack names 0x0). Settle also on committed-geometry == sent-size.
+- Test-hang signature: `roundtrip` spinning with ~0 CPU + futex = server-side deadlock, not
+  a configure storm (storm would burn CPU + fill sockets; strace shows it).
+- `recent_configures()` drains by cursor on call; an unconsumed iterator still advances it.
+- Snapshot blessing: INSTA_UPDATE=always on the test binary, then `git diff` the .snap files.
+  1215 target_output snapshots deleted with the test rewrite, not re-blessed.
+- Stash discipline: `git stash push --include-untracked` grabs debug edits too; the
+  `.pending-snap` files insta leaves behind break `stash pop` — delete them first.

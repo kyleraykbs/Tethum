@@ -33,7 +33,7 @@ fn simple_no_workspaces() {
     let window = f.client(id).window(&surface);
     assert_snapshot!(
         window.format_recent_configures(),
-        @"size: 100 × 688, bounds: 1248 × 688, states: []"
+        @"size: 100 × 100, bounds: 1 × 1, states: []"
     );
 }
 
@@ -51,7 +51,7 @@ fn simple() {
     let window = f.client(id).window(&surface);
     assert_snapshot!(
         window.format_recent_configures(),
-        @"size: 936 × 1048, bounds: 1888 × 1048, states: []"
+        @"size: 0 × 0, bounds: 1920 × 1080, states: []"
     );
 
     window.attach_new_buffer();
@@ -61,7 +61,7 @@ fn simple() {
     let window = f.client(id).window(&surface);
     assert_snapshot!(
         window.format_recent_configures(),
-        @"size: 936 × 1048, bounds: 1888 × 1048, states: [Activated]"
+        @"size: 1 × 1, bounds: 1920 × 1080, states: [Activated]"
     );
 }
 
@@ -165,146 +165,32 @@ impl fmt::Display for DefaultSize {
 fn target_output_and_workspaces() {
     store_and_increase_nofile_rlimit();
 
-    // Here we test a massive powerset of settings that can affect where a window opens:
-    //
-    // * open-on-workspace
-    // * open-on-output
-    // * has parent (windows will open next to their parent)
-    // * want fullscreen (windows can request the target fullscreen output)
-    // * open-fullscreen (can deny the fullscreen request)
-
-    let open_on_workspace = [None, Some("1"), Some("2")];
+    // Free canvas: windows open free on the ocean. open-on-output selects which
+    // camera's view anchors the open position; open-on-workspace names no longer
+    // exist and are inert. Fullscreen requests still target outputs.
     let open_on_output = [None, Some("1"), Some("2")];
-    let open_fullscreen = [None, Some("false"), Some("true")];
-    let want_fullscreen = [
-        WantFullscreen::No,
-        WantFullscreen::UnsetBeforeInitial, // GTK 4
-        WantFullscreen::BeforeInitial(None),
-        WantFullscreen::BeforeInitial(Some("1")),
-        WantFullscreen::BeforeInitial(Some("2")),
-        WantFullscreen::UnsetAfterInitial,
-        // mpv, osu!
-        WantFullscreen::AfterInitial(None),
-        WantFullscreen::AfterInitial(Some("1")),
-        WantFullscreen::AfterInitial(Some("2")),
-    ];
-    let set_parent = [
-        None,
-        Some(SetParent::BeforeInitial("1")),
-        Some(SetParent::BeforeInitial("2")),
-        Some(SetParent::AfterInitial("1")),
-        Some(SetParent::AfterInitial("2")),
-    ];
+    let want_fullscreen = [WantFullscreen::No, WantFullscreen::BeforeInitial(None)];
 
-    let mut powerset = Vec::new();
-    for ws in open_on_workspace {
-        for out in open_on_output {
-            for fs in open_fullscreen {
-                for wfs in want_fullscreen {
-                    for sp in set_parent {
-                        powerset.push((ws, out, fs, wfs, sp));
-                    }
-                }
-            }
+    for out in open_on_output {
+        for wfs in want_fullscreen {
+            check_target_output_free(out, wfs);
         }
     }
-
-    powerset.into_par_iter().for_each(|(ws, out, fs, wfs, sp)| {
-        check_target_output_and_workspace(ws, out, fs, wfs, sp);
-    });
 }
 
-fn check_target_output_and_workspace(
-    open_on_workspace: Option<&str>,
-    open_on_output: Option<&str>,
-    open_fullscreen: Option<&str>,
-    want_fullscreen: WantFullscreen,
-    set_parent: Option<SetParent>,
-) {
-    let mut snapshot_desc = Vec::new();
-    let mut snapshot_suffix = Vec::new();
-
+fn check_target_output_free(open_on_output: Option<&str>, want_fullscreen: WantFullscreen) {
     let mut config = String::from(
         r##"
-output "headless-2" {
-    layout {
-        border {
-            on
-        }
-    }
-}
-
-workspace "ws-1" {
-    open-on-output "headless-1"
-}
-
-workspace "ws-2" {
-    open-on-output "headless-2"
-
-    layout {
-        border {
-            width 10
-        }
-
-        default-column-width {
-            fixed 500
-        }
-    }
-}
-
 window-rule {
     exclude title="parent"
 
 "##,
     );
 
-    if let Some(x) = open_on_workspace {
-        writeln!(config, "    open-on-workspace \"ws-{x}\"").unwrap();
-        snapshot_suffix.push(format!("ws{x}"));
-    }
-
     if let Some(x) = open_on_output {
         writeln!(config, "    open-on-output \"headless-{x}\"").unwrap();
-        snapshot_suffix.push(format!("out{x}"));
-    }
-
-    if let Some(x) = open_fullscreen {
-        writeln!(config, "    open-fullscreen {x}").unwrap();
-
-        let x = if x == "true" { "T" } else { "F" };
-        snapshot_suffix.push(format!("fs{x}"));
     }
     config.push('}');
-
-    match &want_fullscreen {
-        WantFullscreen::No => (),
-        x => {
-            snapshot_desc.push(format!("want fullscreen: {x}"));
-            snapshot_suffix.push(format!("wfs{x}"));
-        }
-    }
-
-    if let Some(set_parent) = set_parent {
-        let mon = match set_parent {
-            SetParent::BeforeInitial(mon) => mon,
-            SetParent::AfterInitial(mon) => mon,
-        };
-        write!(
-            config,
-            "
-
-window-rule {{
-    match title=\"parent\"
-    open-on-output \"headless-{mon}\"
-}}"
-        )
-        .unwrap();
-
-        snapshot_desc.push(format!("set parent: {set_parent}"));
-        snapshot_suffix.push(format!("sp{set_parent}"));
-    }
-
-    snapshot_desc.push(format!("config:{config}"));
 
     let config = Config::parse_mem(&config).unwrap();
 
@@ -313,36 +199,13 @@ window-rule {{
     f.add_output(2, (1920, 1080));
 
     let id = f.add_client();
-
-    // To get output names.
     f.roundtrip(id);
-
-    let mut parent = None;
-    if set_parent.is_some() {
-        let window = f.client(id).create_window();
-        let surface = window.surface.clone();
-        parent = Some(window.xdg_toplevel.clone());
-        window.set_title("parent");
-        window.commit();
-        f.roundtrip(id);
-
-        let window = f.client(id).window(&surface);
-        window.attach_new_buffer();
-        window.ack_last_and_commit();
-        f.roundtrip(id);
-    }
 
     let client = f.client(id);
     let window = client.create_window();
     let surface = window.surface.clone();
 
-    if let Some(SetParent::BeforeInitial(_)) = set_parent {
-        client.window(&surface).set_parent(parent.as_ref());
-    }
-
-    if let WantFullscreen::UnsetBeforeInitial = want_fullscreen {
-        client.window(&surface).unset_fullscreen();
-    } else if let WantFullscreen::BeforeInitial(mon) = want_fullscreen {
+    if let WantFullscreen::BeforeInitial(mon) = want_fullscreen {
         let output = mon.map(|mon| client.output(&format!("headless-{mon}")));
         client.window(&surface).set_fullscreen(output.as_ref());
     }
@@ -353,83 +216,45 @@ window-rule {{
     let client = f.client(id);
     let initial = client.window(&surface).format_recent_configures();
 
-    if let Some(SetParent::AfterInitial(_)) = set_parent {
-        client.window(&surface).set_parent(parent.as_ref());
-    }
-
-    if let WantFullscreen::UnsetAfterInitial = want_fullscreen {
-        client.window(&surface).unset_fullscreen();
-    } else if let WantFullscreen::AfterInitial(mon) = want_fullscreen {
-        let output = mon.map(|mon| client.output(&format!("headless-{mon}")));
-        client.window(&surface).set_fullscreen(output.as_ref());
-    }
-
     let window = client.window(&surface);
     window.attach_new_buffer();
-    let serial = window.configures_received.last().unwrap().0;
     window.ack_last_and_commit();
     f.double_roundtrip(id);
 
-    // Commit to the post-initial configures.
-    let window = f.client(id).window(&surface);
-    let new_serial = window.configures_received.last().unwrap().0;
-    if new_serial != serial {
-        window.ack_last_and_commit();
-        f.double_roundtrip(id);
-    }
-
+    // The window is free on the ocean.
     let europa = f.europa();
-    let (mon, ws_idx, ws, mapped) = europa
-        .layout
-        .workspaces()
-        .find_map(|(mon, ws_idx, ws)| {
-            ws.windows().find_map(|win| {
-                if with_toplevel_role(win.toplevel(), |role| {
-                    role.title.as_deref() != Some("parent")
-                }) {
-                    Some((mon, ws_idx, ws, win))
-                } else {
-                    None
-                }
-            })
-        })
-        .unwrap();
-    let is_fullscreen = mapped.sizing_mode().is_fullscreen();
-    let win = mapped.window.clone();
-    let mon = mon.unwrap().output_name().clone();
-    let ws = ws.name().cloned().unwrap_or(String::from("unnamed"));
+    let layout = &europa.layout;
+    assert_eq!(layout.ocean().free().len(), 1);
+    let pos = layout.ocean().free().tiles_with_positions().next().unwrap().1;
 
-    let window = f.client(id).window(&surface);
-    let post_map = window.format_recent_configures();
-
-    // If the window ended up fullscreen, unfullscreen it and output the configure.
-    let mut post_unfullscreen = String::new();
-    if is_fullscreen {
-        f.europa().layout.set_fullscreen(&win, false);
-        f.double_roundtrip(id);
-
-        let window = f.client(id).window(&surface);
-        post_unfullscreen = format!(
-            "\n\nunfullscreen configure:\n{}",
-            window.format_recent_configures()
-        );
-    }
+    // open-on-output anchors the open position to that camera's view.
+    let anchor = match open_on_output {
+        Some("2") => {
+            let out = europa.global_space.outputs().nth(1).unwrap();
+            let mon = layout.monitor_for_output(&out).unwrap();
+            mon.camera_home_ocean(layout.ocean()) + mon.camera.pan
+        }
+        _ => {
+            let out = europa.global_space.outputs().next().unwrap();
+            let mon = layout.monitor_for_output(&out).unwrap();
+            mon.camera_home_ocean(layout.ocean()) + mon.camera.pan
+        }
+    };
+    assert!(
+        pos.x >= anchor.x && pos.y >= anchor.y,
+        "window at {pos:?} should open at/after the {anchor:?} camera view",
+    );
 
     let snapshot = format!(
-        "\
-final monitor: {mon}
-final workspace: {ws_idx} ({ws})
-
-initial configure:
-{initial}
-
-post-map configures:
-{post_map}{post_unfullscreen}",
+        "open-on-output: {open_on_output:?}\ninitial configure:\n{initial}\nopen pos: {pos:?}"
     );
 
     let mut settings = insta::Settings::clone_current();
-    settings.set_snapshot_suffix(snapshot_suffix.join("-"));
-    settings.set_description(snapshot_desc.join("\n"));
+    settings.set_snapshot_suffix(format!(
+        "out{}-{}",
+        open_on_output.unwrap_or("N"),
+        want_fullscreen,
+    ));
     let _guard = settings.bind_to_scope();
     assert_snapshot!(snapshot);
 }

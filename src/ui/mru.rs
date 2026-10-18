@@ -581,17 +581,14 @@ impl WindowMru {
 
         let config = europa.config.borrow().recent_windows.previews;
         let mut thumbnails = Vec::new();
-        for (mon, ws_idx, ws) in europa.layout.workspaces() {
-            let mon = mon.expect("an active output exists so all workspaces have a monitor");
-            let on_current_output = mon.output() == output;
-            let on_current_workspace = on_current_output && mon.active_workspace_idx() == ws_idx;
+        for (mon, mapped) in europa.layout.windows() {
+            let on_current_output = mon.is_none_or(|mon| mon.output() == output);
+            let on_current_workspace = on_current_output;
 
-            for mapped in ws.windows() {
-                let mut thumbnail = Thumbnail::from_mapped(mapped, europa.clock.clone(), config);
-                thumbnail.on_current_output = on_current_output;
-                thumbnail.on_current_workspace = on_current_workspace;
-                thumbnails.push(thumbnail);
-            }
+            let mut thumbnail = Thumbnail::from_mapped(mapped, europa.clock.clone(), config);
+            thumbnail.on_current_output = on_current_output;
+            thumbnail.on_current_workspace = on_current_workspace;
+            thumbnails.push(thumbnail);
         }
 
         thumbnails

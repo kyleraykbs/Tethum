@@ -34,7 +34,7 @@ fn create_window(f: &mut Fixture, id: ClientId, w: u16, h: u16) -> WlSurface {
 }
 
 #[test]
-fn column_resize_waits_for_both_windows() {
+fn free_windows_resize_independently() {
     let mut f = Fixture::new();
     f.add_output(1, (1920, 1080));
     let id = f.add_client();
@@ -46,60 +46,40 @@ fn column_resize_waits_for_both_windows() {
     let _ = f.client(id).window(&surface1).recent_configures();
     let _ = f.client(id).window(&surface2).recent_configures();
 
-    // Consume into one column.
+    // Free canvas: no columns exist, so consume is a no-op and sizes stay put.
     f.europa().layout.consume_or_expel_window_left(None);
     f.double_roundtrip(id);
 
-    // Commit for the column consume.
-    let window = f.client(id).window(&surface1);
     assert_snapshot!(
-        window.format_recent_configures(),
-        @"size: 936 × 516, bounds: 1888 × 1048, states: []"
+        f.client(id).window(&surface1).format_recent_configures(),
+        @""
     );
-    window.ack_last_and_commit();
-
-    let window = f.client(id).window(&surface2);
     assert_snapshot!(
-        window.format_recent_configures(),
-        @"size: 936 × 516, bounds: 1888 × 1048, states: [Activated]"
+        f.client(id).window(&surface2).format_recent_configures(),
+        @""
     );
-    window.ack_last_and_commit();
 
-    f.double_roundtrip(id);
-
-    // This should say 100 × 100 and 200 × 200.
+    // Newest window draws first.
     assert_snapshot!(format_window_sizes(f.europa()), @r"
-    100 × 100
     200 × 200
+    100 × 100
     ");
 
-    // Issue a resize.
+    // Issue a resize of the focused window.
     f.europa()
         .layout
-        .set_column_width(SizeChange::AdjustFixed(10));
+        .set_window_width(None, SizeChange::SetFixed(300));
     f.double_roundtrip(id);
 
-    // Commit window 1 in response to resize.
-    let window = f.client(id).window(&surface1);
-    window.set_size(300, 300);
-    window.ack_last_and_commit();
-    f.double_roundtrip(id);
-
-    // This should still say 100 × 100 as we're waiting in a transaction for the second window.
-    assert_snapshot!(format_window_sizes(f.europa()), @r"
-    100 × 100
-    200 × 200
-    ");
-
-    // Commit window 2 in response to resize.
+    // Commit window 2 (the focused one) in response to resize.
     let window = f.client(id).window(&surface2);
-    window.set_size(400, 400);
+    window.set_size(300, 200);
     window.ack_last_and_commit();
     f.double_roundtrip(id);
 
-    // This should say 300 × 300 and 400 × 400 as the transaction completed.
+    // Window 1 is untouched; window 2 took its size.
     assert_snapshot!(format_window_sizes(f.europa()), @r"
-    300 × 300
-    400 × 400
+    300 × 200
+    100 × 100
     ");
 }

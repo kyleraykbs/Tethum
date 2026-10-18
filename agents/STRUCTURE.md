@@ -16,12 +16,19 @@
 ## Resources
 - resources/europa{.desktop,.service,-session,-shutdown.target,-portals.conf}: session/systemd/portal glue; XDG_CURRENT_DESKTOP=europa; config at ~/.config/europa/config.kdl
 
-## Ocean (P1, 2026-10-07)
-- `src/layout/ocean.rs`: `Island { origin, workspace }`, `Ocean<W>` (owns all islands,
-  lookup by island id = workspace id), `Camera { origin, zoom }` (identity in P1).
-- `Layout.ocean` is the single island owner. `Monitor.island_ids` and
-  `MonitorSet::NoOutputs { island_ids }` are stacks of ids.
-- Monitor methods that touch island content take `ocean: &Ocean` / `&mut Ocean`;
-  Layout exposes `ocean()`, `monitor_and_ocean_mut()`, `monitors_and_ocean_mut()`.
-- `workspace_geos_with_ids()` yields (IslandId, geometry) because `&mut`-returning
-  iterators derived from a captured `&mut Ocean` are rejected by borrowck.
+## Ocean (free canvas, 2026-10-18; supersedes the island model below)
+- `src/layout/ocean.rs`: `Ocean<W>` owns only `FreeSpace<W>`; `Camera { pan, zoom }` is the
+  per-output viewport. No islands, workspaces, columns, strips, placements, or view orders.
+- `Layout.ocean` is the single window store. `Monitor` is output + scale + view size + camera +
+  overview progress + options. `MonitorSet::NoOutputs` is an empty marker.
+- Every window opens free at an ocean position from its rules, relative to the target
+  camera's view. `toggle-window-free`/`floating` keep size (clamped by rule min/max);
+  unfullscreen/unmaximize with no remembered size asks 0 × 0.
+- Cameras: pan/zoom/reset per output; Mod+middle drag pans, wheel zooms. Render, hit-test,
+  resize edges, snap guides and focus are all camera transforms over the free ocean.
+- Strip machinery (`scrolling.rs`, `workspace.rs`, `floating.rs`, island gestures/actions)
+  is compiled but unreachable; marked `allow(dead_code)` for later deletion.
+
+## Ocean (P1-P8 islands; historical)
+- Islands were shared ocean objects (`Island { origin, workspace }`) with per-monitor view
+  orders; superseded by the free canvas above.

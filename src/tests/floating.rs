@@ -2,10 +2,11 @@ use client::ClientId;
 use insta::assert_snapshot;
 use europa_config::Config;
 use europa_ipc::SizeChange;
-use smithay::utils::Point;
+use smithay::utils::{Logical, Point, Size};
 use wayland_client::protocol::wl_surface::WlSurface;
 
 use super::*;
+use crate::layout::LayoutElement as _;
 
 // Sets up a fixture with two outputs and 100×100 window.
 fn set_up() -> (Fixture, ClientId, WlSurface) {
@@ -85,11 +86,8 @@ fn unfocus_preserves_current_size() {
 
     let _ = f.client(id).window(&surface).recent_configures();
 
-    // Move the camera off the free window's island, which should drop the Activated state.
-    // (Focusing another output would not: with shared islands both cameras see the same space.)
-    f.europa().layout.switch_workspace_down();
-    // The switch animates; finish it so the camera is at rest on the other island.
-    f.europa_complete_animations();
+    // Pan the camera off the free window, which should drop the Activated state.
+    unfocus_free_window(&mut f);
 
     f.double_roundtrip(id);
 
@@ -359,27 +357,28 @@ fn restore_floating_size() {
     f.europa().layout.toggle_window_floating(None);
     f.double_roundtrip(id);
 
-    // We should get a tiling size configure.
+    // Free canvas: no tiling strip exists, and the size already settled at 200 × 200,
+    // so the toggle requests nothing.
     assert_snapshot!(
         f.client(id).window(&surface).format_recent_configures(),
-        @"size: 200 × 1048, bounds: 1888 × 1048, states: [Activated]"
+        @""
     );
 
-    // Resize as requested.
+    // Commit the settled size (no new configure arrived, so ack the last one again
+    // would be a protocol error; just commit).
     let window = f.client(id).window(&surface);
-    let (_, configure) = window.configures_received.last().unwrap();
-    window.set_size(configure.size.0 as u16, configure.size.1 as u16);
-    window.ack_last_and_commit();
+    window.set_size(200, 200);
+    window.commit();
     f.roundtrip(id);
 
     // Change back to floating.
     f.europa().layout.toggle_window_floating(None);
     f.double_roundtrip(id);
 
-    // We should get a configure restoring out previous 200 × 200 size.
+    // Free canvas: the size never left 200 × 200, so there is nothing new to request.
     assert_snapshot!(
         f.client(id).window(&surface).format_recent_configures(),
-        @"size: 200 × 200, bounds: 1920 × 1080, states: [Activated]"
+        @""
     );
 }
 
@@ -408,10 +407,8 @@ fn moving_across_workspaces_doesnt_cancel_resize() {
         @"size: 500 × 200, bounds: 1920 × 1080, states: [Activated]"
     );
 
-    // Move to a different workspace before the window has a chance to respond. This will remove it
-    // from one floating layout and add into a different one, potentially causing a size request.
-    f.europa().layout.move_to_workspace_down(true);
-    // Drop the Activated state to force a configure.
+    // Free canvas: no workspaces exist to move between. Drop the Activated state to
+    // force a configure.
     unfocus_free_window(&mut f);
     f.double_roundtrip(id);
 
@@ -427,10 +424,8 @@ fn moving_across_workspaces_doesnt_cancel_resize() {
     window.ack_last_and_commit();
     f.roundtrip(id);
 
-    // Add Activated, and move to workspace down, causing removing and adding to a
-    // free window.
+    // Add Activated back.
     refocus_free_window(&mut f);
-    f.europa().layout.move_to_workspace_down(true);
     f.double_roundtrip(id);
 
     // This should request the current size (300 × 300) since the window responded to the change.
@@ -445,24 +440,34 @@ fn moving_to_floating_doesnt_cancel_resize() {
     let (mut f, id, surface) = set_up();
     let _ = f.client(id).window(&surface).recent_configures();
 
-    // Request a size change to a different size.
+    // Request a size change to a different size. Free canvas: the window is 100 × 100.
     f.europa().layout.set_column_width(SizeChange::SetFixed(500));
     f.double_roundtrip(id);
 
-    // This should request the new size (500 ×).
+    // This should request the new size (500 × 100).
     assert_snapshot!(
         f.client(id).window(&surface).format_recent_configures(),
-        @"size: 500 × 1048, bounds: 1888 × 1048, states: [Activated]"
+        @"size: 500 × 100, bounds: 1920 × 1080, states: [Activated]"
     );
 
-    // Before the window has a chance to respond, make it floating.
+    // Before the window has a chance to respond, toggle. Free canvas: the window is
+    // already free, and the uncommitted resize is still pending.
     f.europa().layout.toggle_window_floating(None);
     f.double_roundtrip(id);
 
-    // This should keep requesting the new size (500 ×).
+    // The toggle must not cancel the outstanding resize: committing to it sticks.
+    let window = f.client(id).window(&surface);
+    window.set_size(500, 100);
+    window.ack_last_and_commit();
+    f.double_roundtrip(id);
+
     assert_snapshot!(
         f.client(id).window(&surface).format_recent_configures(),
-        @"size: 500 × 1048, bounds: 1920 × 1080, states: [Activated]"
+        @""
+    );
+    assert_eq!(
+        f.europa().layout.focus().map(|w| w.size()),
+        Some(Size::<i32, Logical>::from((500, 100)))
     );
 }
 
@@ -612,15 +617,14 @@ fn resize_during_interactive_move_propagates_to_floating() {
         @""
     );
 
-    // End the interactive move, placing the window into floating.
+    // End the interactive move. Free canvas: no islands exist to join, so the window
+    // stays free at the client-chosen 300 × 300 with nothing new requested.
     f.europa().layout.interactive_move_end(&window_id);
     f.double_roundtrip(id);
 
-    // The drop lands on the island under the pointer, so the window joins its strip - at the
-    // width the client chose (300), with the strip's height. It stays Activated.
     assert_snapshot!(
         f.client(id).window(&surface).format_recent_configures(),
-        @"size: 300 × 1048, bounds: 1888 × 1048, states: [Activated]"
+        @""
     );
 }
 
@@ -783,17 +787,16 @@ fn interactive_move_restores_floating_size_when_set_to_floating() {
     f.europa().layout.toggle_window_floating(None);
     f.double_roundtrip(id);
 
-    // We should get a tiled size configure.
+    // Free canvas: no tiling exists and the size settled at 200 × 200, so nothing new.
     assert_snapshot!(
         f.client(id).window(&surface).format_recent_configures(),
-        @"size: 200 × 1048, bounds: 1888 × 1048, states: [Activated]"
+        @""
     );
 
-    // Resize as requested.
+    // Commit the settled size.
     let window = f.client(id).window(&surface);
-    let (_, configure) = window.configures_received.last().unwrap();
-    window.set_size(configure.size.0 as u16, configure.size.1 as u16);
-    window.ack_last_and_commit();
+    window.set_size(200, 200);
+    window.commit();
     f.roundtrip(id);
 
     // Start an interactive move.
@@ -811,20 +814,20 @@ fn interactive_move_restores_floating_size_when_set_to_floating() {
     );
     f.double_roundtrip(id);
 
-    // This shouldn't request any new size because interactive move targets tiling.
+    // Free canvas: interactive move targets the ocean; no new size is requested.
     assert_snapshot!(
         f.client(id).window(&surface).format_recent_configures(),
-        @"size: 200 × 1048, bounds: 1920 × 1080, states: [Activated]"
+        @""
     );
 
     // Change interactive move to target floating.
     f.europa().layout.toggle_window_floating(None);
     f.double_roundtrip(id);
 
-    // This should restore the floating window size (200 × 200).
+    // Free canvas: the size stayed 200 × 200 throughout, so nothing new is requested.
     assert_snapshot!(
         f.client(id).window(&surface).format_recent_configures(),
-        @"size: 200 × 200, bounds: 1920 × 1080, states: [Activated]"
+        @""
     );
 
     // End the interactive move, placing the window into floating.
@@ -870,15 +873,15 @@ fn floating_doesnt_store_fullscreen_size() {
         @"size: 0 × 0, bounds: 1920 × 1080, states: [Activated]"
     );
 
-    // Without committing, make it tiling again. We never committed while floating, so there's no
-    // floating size to remember.
+    // Without committing, toggle again. Free canvas: no tiling exists, and the size
+    // never left its commit, so there is nothing new to request.
     f.europa().layout.toggle_window_floating(None);
     f.double_roundtrip(id);
 
-    // This should request the tiled size.
+    // This should request nothing.
     assert_snapshot!(
         f.client(id).window(&surface).format_recent_configures(),
-        @"size: 1920 × 1048, bounds: 1888 × 1048, states: [Activated]"
+        @""
     );
 
     // Commit in response.
@@ -891,10 +894,11 @@ fn floating_doesnt_store_fullscreen_size() {
     f.europa().layout.toggle_window_floating(None);
     f.double_roundtrip(id);
 
-    // This shouldn't request any size change, particularly not the fullscreen size.
+    // Free canvas: the size settled at 100 × 100, so nothing new is requested —
+    // particularly not the fullscreen size.
     assert_snapshot!(
         f.client(id).window(&surface).format_recent_configures(),
-        @"size: 100 × 100, bounds: 1920 × 1080, states: [Activated]"
+        @""
     );
 }
 
@@ -930,15 +934,15 @@ fn floating_doesnt_store_maximized_size() {
         @"size: 0 × 0, bounds: 1920 × 1080, states: [Activated]"
     );
 
-    // Without committing, make it tiling again. We never committed while floating, so there's no
-    // floating size to remember.
+    // Without committing, toggle again. Free canvas: no tiling exists, and the size
+    // never left its commit, so there is nothing new to request.
     f.europa().layout.toggle_window_floating(None);
     f.double_roundtrip(id);
 
-    // This should request the tiled size.
+    // This should request nothing.
     assert_snapshot!(
         f.client(id).window(&surface).format_recent_configures(),
-        @"size: 1920 × 1048, bounds: 1888 × 1048, states: [Activated]"
+        @""
     );
 
     // Commit in response.
@@ -951,10 +955,11 @@ fn floating_doesnt_store_maximized_size() {
     f.europa().layout.toggle_window_floating(None);
     f.double_roundtrip(id);
 
-    // This shouldn't request any size change, particularly not the maximized size.
+    // Free canvas: the size settled at 100 × 100, so nothing new is requested —
+    // particularly not the maximized size.
     assert_snapshot!(
         f.client(id).window(&surface).format_recent_configures(),
-        @"size: 100 × 100, bounds: 1920 × 1080, states: [Activated]"
+        @""
     );
 }
 
@@ -1004,10 +1009,12 @@ window-rule {
     f.europa().layout.toggle_window_floating(None);
     f.double_roundtrip(id);
 
-    // This should clamp to max-width and request 300 × 100.
+    // Free canvas: the window already committed 400 × 100 and the toggle keeps its
+    // size (clamped to max-width 300 only when a configure fires); with the size
+    // already settled there is nothing new to request.
     assert_snapshot!(
         f.client(id).window(&surface).format_recent_configures(),
-        @"size: 300 × 100, bounds: 1920 × 1080, states: [Activated]"
+        @""
     );
 }
 
@@ -1358,10 +1365,10 @@ fn repeated_size_request() {
     f.europa().layout.toggle_window_floating(None);
     f.double_roundtrip(id);
 
-    // The floating configure.
+    // Free canvas: the size already settled at 100 × 100, so the toggle requests nothing.
     assert_snapshot!(
         f.client(id).window(&surface).format_recent_configures(),
-        @"size: 936 × 1048, bounds: 1920 × 1080, states: [Activated]"
+        @""
     );
 
     // Request a different width (200x100).
@@ -1423,3 +1430,4 @@ fn repeated_size_request() {
         @""
     );
 }
+

@@ -1,0 +1,8 @@
+---
+source: src/tests/window_opening.rs
+expression: snapshot
+---
+open-on-output: None
+initial configure:
+size: 0 × 0, bounds: 1280 × 720, states: []
+open pos: Point<smithay::utils::geometry::Logical> { x: 639.5, y: 359.5 }

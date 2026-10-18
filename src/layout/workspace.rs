@@ -19,13 +19,13 @@ use smithay::wayland::shell::xdg::SurfaceCachedState;
 
 use super::floating::{FloatingSpace, FloatingSpaceRenderElement};
 use super::scrolling::{
-    Column, ColumnWidth, ScrollDirection, ScrollingSpace, ScrollingSpaceRenderElement,
+    Column, ColumnWidth, InsertPosition, ScrollDirection, ScrollingSpace,
+    ScrollingSpaceRenderElement,
 };
 use super::shadow::Shadow;
 use super::tile::{Tile, TileRenderSnapshot};
 use super::{
-    ActivateWindow, HitType, InsertPosition, InteractiveResizeData, LayoutElement, Options,
-    RemovedTile, SizeFrac,
+    ActivateWindow, HitType, InteractiveResizeData, LayoutElement, Options, RemovedTile, SizeFrac,
 };
 use crate::animation::Clock;
 use crate::layout::RenderLayer;
@@ -476,6 +476,7 @@ impl<W: LayoutElement> Workspace<W> {
         self.output.as_ref()
     }
 
+    #[allow(dead_code)] // Free-canvas cutover: strip machinery is unreachable.
     pub(super) fn find_preferred_output<'a>(
         &self,
         outputs: impl Iterator<Item = &'a Output> + Clone,
@@ -925,6 +926,7 @@ impl<W: LayoutElement> Workspace<W> {
         });
     }
 
+    #[allow(dead_code)] // Free-canvas cutover: strip machinery is unreachable.
     pub(super) fn resolve_scrolling_width(
         &self,
         window: &W,
@@ -1906,10 +1908,12 @@ impl<W: LayoutElement> Workspace<W> {
         }
     }
 
+    #[allow(dead_code)] // Free-canvas cutover: strip machinery is unreachable.
     pub(super) fn scrolling_insert_position(&self, pos: Point<f64, Logical>) -> InsertPosition {
         self.scrolling.insert_position(pos)
     }
 
+    #[allow(dead_code)] // Free-canvas cutover: strip machinery is unreachable.
     pub(super) fn insert_hint_area(
         &self,
         position: InsertPosition,

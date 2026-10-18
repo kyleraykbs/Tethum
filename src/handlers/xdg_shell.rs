@@ -518,11 +518,7 @@ impl XdgShellHandler for State {
                         .map(|(mon, _)| mon.output().clone());
                     let mon = mon.map(|(mon, _)| mon);
 
-                    let ws = mon
-                        .map(|mon| mon.active_workspace_ref(self.europa.layout.ocean()))
-                        .or_else(|| self.europa.layout.active_workspace());
-
-                    if let Some(ws) = ws {
+                    if mon.is_some() || self.europa.layout.active_monitor_ref().is_some() {
                         // If the window is pending fullscreen, then this will do nothing. But
                         // that's expected: the window remains fullscreen, and we simply remember
                         // that it is now pending maximized.
@@ -532,7 +528,15 @@ impl XdgShellHandler for State {
                                 state.states.set(xdg_toplevel::State::Maximized);
                             }
                         });
-                        ws.configure_new_window(&unmapped.window, None, None, false, rules);
+                        let output = mon.map(|mon| mon.output().clone());
+                        self.europa.layout.configure_new_window(
+                            &unmapped.window,
+                            None,
+                            None,
+                            false,
+                            rules,
+                            output.as_ref(),
+                        );
                     }
 
                     // We already sent the initial configure, so we need to reconfigure.
@@ -614,19 +618,7 @@ impl XdgShellHandler for State {
                         .map(|(mon, _)| mon.output().clone());
                     let mon = mon.map(|(mon, _)| mon);
 
-                    let ws = workspace_name
-                        .as_deref()
-                        .and_then(|name| {
-                            mon.map(|mon| {
-                                mon.find_named_workspace(self.europa.layout.ocean(), name)
-                            })
-                        })
-                        .unwrap_or_else(|| {
-                            mon.map(|mon| mon.active_workspace_ref(self.europa.layout.ocean()))
-                                .or_else(|| self.europa.layout.active_workspace())
-                        });
-
-                    if let Some(ws) = ws {
+                    if mon.is_some() || self.europa.layout.active_monitor_ref().is_some() {
                         // If the window is pending fullscreen, then this will do nothing since
                         // then the Maximized state is already unset. But that's expected: the
                         // window remains fullscreen, and we simply remember that it is no
@@ -649,12 +641,16 @@ impl XdgShellHandler for State {
                         } else {
                             *height
                         };
-                        ws.configure_new_window(
+                        let output = mon
+                            .map(|mon| mon.output().clone())
+                            .or_else(|| output.clone());
+                        self.europa.layout.configure_new_window(
                             &unmapped.window,
                             configure_width,
                             configure_height,
                             is_floating,
                             rules,
+                            output.as_ref(),
                         );
                     }
 
@@ -738,16 +734,20 @@ impl XdgShellHandler for State {
                         .map(|(mon, _)| mon.output().clone());
                     let mon = mon.map(|(mon, _)| mon);
 
-                    let ws = mon
-                        .map(|mon| mon.active_workspace_ref(self.europa.layout.ocean()))
-                        .or_else(|| self.europa.layout.active_workspace());
-
-                    if let Some(ws) = ws {
+                    if mon.is_some() || self.europa.layout.active_monitor_ref().is_some() {
                         toplevel.with_pending_state(|state| {
                             state.states.set(xdg_toplevel::State::Fullscreen);
                             state.states.unset(xdg_toplevel::State::Maximized);
                         });
-                        ws.configure_new_window(&unmapped.window, None, None, false, rules);
+                        let output = mon.map(|mon| mon.output().clone());
+                        self.europa.layout.configure_new_window(
+                            &unmapped.window,
+                            None,
+                            None,
+                            false,
+                            rules,
+                            output.as_ref(),
+                        );
                     }
 
                     // We already sent the initial configure, so we need to reconfigure.
@@ -829,19 +829,7 @@ impl XdgShellHandler for State {
                         .map(|(mon, _)| mon.output().clone());
                     let mon = mon.map(|(mon, _)| mon);
 
-                    let ws = workspace_name
-                        .as_deref()
-                        .and_then(|name| {
-                            mon.map(|mon| {
-                                mon.find_named_workspace(self.europa.layout.ocean(), name)
-                            })
-                        })
-                        .unwrap_or_else(|| {
-                            mon.map(|mon| mon.active_workspace_ref(self.europa.layout.ocean()))
-                                .or_else(|| self.europa.layout.active_workspace())
-                        });
-
-                    if let Some(ws) = ws {
+                    if mon.is_some() || self.europa.layout.active_monitor_ref().is_some() {
                         toplevel.with_pending_state(|state| {
                             state.states.unset(xdg_toplevel::State::Fullscreen);
 
@@ -863,12 +851,16 @@ impl XdgShellHandler for State {
                         } else {
                             *height
                         };
-                        ws.configure_new_window(
+                        let output = mon
+                            .map(|mon| mon.output().clone())
+                            .or_else(|| output.clone());
+                        self.europa.layout.configure_new_window(
                             &unmapped.window,
                             configure_width,
                             configure_height,
                             is_floating,
                             rules,
+                            output.as_ref(),
                         );
                     }
 
@@ -1172,21 +1164,11 @@ impl State {
         let is_floating = rules.compute_open_floating(toplevel);
 
         // Tell the surface the preferred size and bounds for its likely output.
-        let ws = rules
-            .open_on_workspace
-            .as_deref()
-            .and_then(|name| {
-                            mon.map(|mon| {
-                                mon.find_named_workspace(self.europa.layout.ocean(), name)
-                            })
-                        })
-            .unwrap_or_else(|| {
-                mon.map(|mon| mon.active_workspace_ref(self.europa.layout.ocean()))
-                    .or_else(|| self.europa.layout.active_workspace())
-            });
+        // Free canvas: no named workspaces; every window opens free.
+        let have_view = mon.is_some() || self.europa.layout.active_monitor_ref().is_some();
 
         let mut is_pending_maximized = false;
-        if let Some(ws) = ws {
+        if have_view {
             // Set a fullscreen and maximized state based on window request and window rule.
             is_pending_maximized = (*wants_maximized && rules.open_maximized_to_edges.is_none())
                 || rules.open_maximized_to_edges == Some(true);
@@ -1203,10 +1185,10 @@ impl State {
                 });
             }
 
-            width = ws.resolve_default_width(rules.default_width, false);
-            floating_width = ws.resolve_default_width(rules.default_width, true);
-            height = ws.resolve_default_height(rules.default_height, false);
-            floating_height = ws.resolve_default_height(rules.default_height, true);
+            width = self.europa.layout.resolve_default_width(rules.default_width, false);
+            floating_width = self.europa.layout.resolve_default_width(rules.default_width, true);
+            height = self.europa.layout.resolve_default_height(rules.default_height, false);
+            floating_height = self.europa.layout.resolve_default_height(rules.default_height, true);
 
             let configure_width = if is_floating {
                 floating_width
@@ -1216,12 +1198,16 @@ impl State {
                 width
             };
             let configure_height = if is_floating { floating_height } else { height };
-            ws.configure_new_window(
+            let output = mon
+                .map(|mon| mon.output().clone())
+                .or(output.clone());
+            self.europa.layout.configure_new_window(
                 window,
                 configure_width,
                 configure_height,
                 is_floating,
                 &rules,
+                output.as_ref(),
             );
         }
 
@@ -1237,7 +1223,7 @@ impl State {
             floating_height,
             is_full_width,
             output,
-            workspace_name: ws.and_then(|w| w.name().cloned()),
+            workspace_name: None,
             is_pending_maximized,
         };
 
