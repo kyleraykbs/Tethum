@@ -298,3 +298,14 @@
 - Verified live nested (dev build, typing repaints immediately); no unit test — the redraw
   plumbing has no compositor-level harness in the suite.
 - Reversible: yes
+
+## [2026-10-18] Camera drag forwards motion to the inner pointer handle
+- Decision: `CameraPanGrab::motion()` calls `handle.motion(data, None, event)`, and
+  `relative_motion()` calls `handle.relative_motion(data, None, event)` while accumulating
+  `relative_delta`, which `on_frame` prefers over the absolute delta — the same pattern niri's
+  `MoveGrab`/`SpatialMovementGrab` use (`None` focus keeps motion from reaching clients).
+- Why: the grab never forwarded to the handle, so the seat's pointer location stayed frozen at
+  the press point: the cursor locked in place and `on_pointer_motion`'s
+  `current_location() + delta` produced garbage absolute deltas, so the camera only jumped when
+  the final delta landed.
+- Reversible: yes

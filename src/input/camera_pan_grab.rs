@@ -29,6 +29,10 @@ pub struct CameraPanGrab {
     /// Pointer position within the output at the last frame, for the per-frame delta.
     /// `None` until the first frame, so the drag starts without a jump.
     last_pos: Option<Point<f64, Logical>>,
+
+    /// Accumulated relative motion since the last frame. Relative motion takes precedence over
+    /// the absolute delta, like niri's other grabs.
+    relative_delta: Option<Point<f64, Logical>>,
 }
 
 impl CameraPanGrab {
@@ -40,6 +44,7 @@ impl CameraPanGrab {
             output,
             new_location: location,
             last_pos: None,
+            relative_delta: None,
         }
     }
 
@@ -65,7 +70,12 @@ impl CameraPanGrab {
             self.last_pos = Some(pos_within_output);
             return true;
         };
-        let delta = pos_within_output - last_pos;
+        // Relative motion takes precedence: it is exact even when a pointer constraint keeps the
+        // seat's location from following the events.
+        let delta = match self.relative_delta.take() {
+            Some(delta) => delta,
+            None => pos_within_output - last_pos,
+        };
         self.last_pos = Some(pos_within_output);
 
         let Some(zoom) = data.europa.layout.camera_zoom(&self.output) else {
@@ -87,28 +97,37 @@ impl CameraPanGrab {
 impl PointerGrab<State> for CameraPanGrab {
     fn motion(
         &mut self,
-        _data: &mut State,
-        _handle: &mut PointerInnerHandle<'_, State>,
+        data: &mut State,
+        handle: &mut PointerInnerHandle<'_, State>,
         _focus: Option<(
             smithay::reexports::wayland_server::protocol::wl_surface::WlSurface,
             Point<f64, Logical>,
         )>,
         event: &MotionEvent,
     ) {
+        // While the grab is active, no client has pointer focus, but the pointer itself must keep
+        // following the mouse: `handle.motion` with a `None` focus updates the seat's location
+        // (which is what gets rendered and fed back to us as `event.location`) without sending
+        // motion to any client. Skipping it freezes the cursor and leaves the deltas stale.
+        handle.motion(data, None, event);
+
         self.new_location = event.location;
     }
 
     fn relative_motion(
         &mut self,
-        _data: &mut State,
-        _handle: &mut PointerInnerHandle<'_, State>,
+        data: &mut State,
+        handle: &mut PointerInnerHandle<'_, State>,
         _focus: Option<(
             smithay::reexports::wayland_server::protocol::wl_surface::WlSurface,
             Point<f64, Logical>,
         )>,
         event: &RelativeMotionEvent,
     ) {
-        self.new_location += event.delta;
+        // While the grab is active, no client has pointer focus.
+        handle.relative_motion(data, None, event);
+
+        *self.relative_delta.get_or_insert_default() += event.delta;
     }
 
     fn button(

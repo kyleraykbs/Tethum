@@ -118,6 +118,12 @@ Remaining diffs observed for this group (start here next pass):
 - Stash discipline: `git stash push --include-untracked` grabs debug edits too; the
   `.pending-snap` files insta leaves behind break `stash pop` — delete them first.
 
+## Pointer grabs must forward to the inner handle (2026-10-18)
+- A `PointerGrab` that does not call `handle.motion(data, None, event)` leaves the seat's pointer
+  location frozen at the press point: the cursor stops following the mouse and
+  `on_pointer_motion`'s `current_location() + delta` yields garbage deltas (the camera only
+  jumped on the last delta). `None` focus keeps motion off clients. See the camera grab fix.
+
 ## Nested-session gotchas (2026-10-18)
 - **The winit backend defaults the mod key to Alt.** niri's `Backend::mod_key` returns
   `input.mod-key-nested` if set, else `Alt` when `input.mod-key` is not Alt, else `Super`; a TTY
