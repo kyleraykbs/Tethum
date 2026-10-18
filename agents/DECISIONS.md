@@ -270,3 +270,16 @@
   (bounds=view, 0 × 0 picks, 1 × 1 minimums); 1215 workspace-targeting snapshots deleted with the
   rewritten `target_output` test.
 - Reversible: yes (large revert to ca559df)
+
+## [2026-10-18] inhibit-shortcuts window rule + universal toggle-keyboard-shortcuts-inhibit
+- Ported niri's rule-based shortcut inhibitor: `window-rule { inhibit-shortcuts true }` →
+  `ResolvedWindowRules::compute` → `is_inhibiting_shortcuts`; the user's toggle-off lives in
+  `rule_inhibit_disabled` and is cleared when the window regains focus (upstream 26.03 shape).
+- Extended the toggle action with a compositor-side fallback: when the focused window has
+  neither a protocol inhibitor nor the rule, the action toggles membership in
+  `inhibit_shortcuts_toggled` — sticky for the window's lifetime. This makes the action (and
+  `europa msg action toggle-keyboard-shortcuts-inhibit`) work on any focused window instead of
+  silently no-oping like upstream.
+- Tests: `src/tests/binds.rs` `inhibiting_by_rule`, `inhibiting_by_toggle`; docs in the wiki
+  (Window-Rules `inhibit-shortcuts`, Key-Bindings toggle section).
+- Reversible: yes — drop the fallback branch to return to upstream semantics.
