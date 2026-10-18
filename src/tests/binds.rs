@@ -408,6 +408,102 @@ fn inhibiting() {
 }
 
 #[test]
+fn inhibiting_by_rule() {
+    let config = "
+    window-rule {
+        inhibit-shortcuts true
+    }
+    binds {
+        Q { close-window; }
+    }
+    ";
+
+    let (mut f, id, surface) = set_up(config);
+
+    // The rule makes the focused window inhibit shortcuts.
+    assert_snapshot!(
+        run_f(&mut f, id, &surface, "+LatQ -LatQ"),
+        @"
+    +AD01  24 XK_q
+        surface key pressed: 16
+    -AD01  24 XK_q
+        surface key released: 16
+    "
+    );
+
+    // The toggle action turns the rule's inhibit off.
+    f.europa_state()
+        .do_action(Action::ToggleKeyboardShortcutsInhibit, true);
+    assert_snapshot!(
+        run_f(&mut f, id, &surface, "+LatQ -LatQ"),
+        @"
+    +AD01  24 XK_q
+        europa test-action
+    -AD01  24 XK_q
+    "
+    );
+
+    // Toggling again re-enables it.
+    f.europa_state()
+        .do_action(Action::ToggleKeyboardShortcutsInhibit, true);
+    assert_snapshot!(
+        run_f(&mut f, id, &surface, "+LatQ -LatQ"),
+        @"
+    +AD01  24 XK_q
+        surface key pressed: 16
+    -AD01  24 XK_q
+        surface key released: 16
+    "
+    );
+}
+
+#[test]
+fn inhibiting_by_toggle() {
+    let config = "
+    binds {
+        Q { close-window; }
+    }
+    ";
+
+    let (mut f, id, surface) = set_up(config);
+
+    // With neither a rule nor a protocol inhibitor, binds are not inhibited.
+    assert_snapshot!(
+        run_f(&mut f, id, &surface, "+LatQ -LatQ"),
+        @"
+    +AD01  24 XK_q
+        europa test-action
+    -AD01  24 XK_q
+    "
+    );
+
+    // The toggle action inhibits shortcuts for the focused window.
+    f.europa_state()
+        .do_action(Action::ToggleKeyboardShortcutsInhibit, true);
+    assert_snapshot!(
+        run_f(&mut f, id, &surface, "+LatQ -LatQ"),
+        @"
+    +AD01  24 XK_q
+        surface key pressed: 16
+    -AD01  24 XK_q
+        surface key released: 16
+    "
+    );
+
+    // Toggling again turns it off.
+    f.europa_state()
+        .do_action(Action::ToggleKeyboardShortcutsInhibit, true);
+    assert_snapshot!(
+        run_f(&mut f, id, &surface, "+LatQ -LatQ"),
+        @"
+    +AD01  24 XK_q
+        europa test-action
+    -AD01  24 XK_q
+    "
+    );
+}
+
+#[test]
 fn layouts() {
     let c = r#"
     input {

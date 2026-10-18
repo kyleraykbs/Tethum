@@ -2769,6 +2769,16 @@
                       '';
                     };
 
+                    inhibit-shortcuts = nullable types.bool // {
+                      description = ''
+                        Whether to inhibit compositor keyboard shortcuts for this window, passing them to the window instead.
+
+                        This is like the window requesting a keyboard shortcuts inhibitor itself, except the decision lives in the config instead of the app.
+
+                        While the window is focused, all binds with the default `allow-inhibiting=true` are passed to the window. The `toggle-keyboard-shortcuts-inhibit` action toggles this inhibition off and on; it resets to on when the window regains focus.
+                      '';
+                    };
+
                     border = border-rule {
                       name = "border";
                       window = "matched window";
@@ -3758,6 +3768,7 @@
             (nullable (map' leaf corner-radius) "geometry-corner-radius" cfg.geometry-corner-radius)
             (nullable background-effect-rule "background-effect" cfg.background-effect)
             (nullable leaf "clip-to-geometry" cfg.clip-to-geometry)
+            (nullable leaf "inhibit-shortcuts" cfg.inhibit-shortcuts)
             (border-rule "border" cfg.border)
             (border-rule "focus-ring" cfg.focus-ring)
             (shadow-rule "shadow" cfg.shadow)

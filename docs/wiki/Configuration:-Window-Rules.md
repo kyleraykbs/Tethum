@@ -1095,3 +1095,24 @@ window-rule {
     min-width 876
 }
 ```
+
+#### `inhibit-shortcuts`
+
+<sup>Since: 26.04</sup>
+
+Inhibit compositor keyboard shortcuts for this window, passing them to the window instead.
+
+This works like the window requesting a keyboard shortcuts inhibitor itself, except the decision lives in the config instead of the app.
+
+While the window is focused, all binds with the default `allow-inhibiting=true` are passed to the window; use `allow-inhibiting=false` to make a bind always work.
+The [`toggle-keyboard-shortcuts-inhibit`](./Configuration:-Key-Bindings.md) action toggles this inhibition off and on, and it resets to inhibited when the window regains focus.
+
+This is useful for testing a nested compositor or a virtual machine: point it at the window, and your binds go to it while it's focused.
+
+```kdl
+window-rule {
+    match app-id=r#"^europa$"#
+
+    inhibit-shortcuts true
+}
+```

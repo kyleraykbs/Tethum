@@ -403,7 +403,9 @@ impl State {
     }
 
     fn is_inhibiting_shortcuts(&self) -> bool {
-        self.europa
+        // Protocol-based inhibitor (app requested via Wayland protocol).
+        let protocol_inhibit = self
+            .europa
             .keyboard_focus
             .surface()
             .and_then(|surface| {
@@ -411,7 +413,22 @@ impl State {
                     .keyboard_shortcuts_inhibiting_surfaces
                     .get(surface)
             })
-            .is_some_and(KeyboardShortcutsInhibitor::is_active)
+            .is_some_and(KeyboardShortcutsInhibitor::is_active);
+
+        if protocol_inhibit {
+            return true;
+        }
+
+        if let Some(mapped) = self.europa.layout.focus() {
+            // Rule-based inhibitor, unless the user toggled it off.
+            if mapped.rules().inhibit_shortcuts == Some(true) {
+                return !self.europa.rule_inhibit_disabled.contains(&mapped.id());
+            }
+            // Compositor-side inhibitor toggled on by the user for this window.
+            return self.europa.inhibit_shortcuts_toggled.contains(&mapped.id());
+        }
+
+        false
     }
 
     fn on_keyboard<I: InputBackend>(
@@ -864,6 +881,7 @@ impl State {
                 }
             }
             Action::ToggleKeyboardShortcutsInhibit => {
+                // First try the protocol-based inhibitor.
                 if let Some(inhibitor) = self.europa.keyboard_focus.surface().and_then(|surface| {
                     self.europa
                         .keyboard_shortcuts_inhibiting_surfaces
@@ -873,6 +891,18 @@ impl State {
                         inhibitor.inactivate();
                     } else {
                         inhibitor.activate();
+                    }
+                }
+                // Then handle the rule-based inhibitor.
+                else if let Some(mapped) = self.europa.layout.focus() {
+                    let id = mapped.id();
+                    if mapped.rules().inhibit_shortcuts == Some(true) {
+                        if !self.europa.rule_inhibit_disabled.remove(&id) {
+                            self.europa.rule_inhibit_disabled.insert(id);
+                        }
+                    } else if !self.europa.inhibit_shortcuts_toggled.remove(&id) {
+                        // No protocol or rule inhibitor: toggle the compositor-side one.
+                        self.europa.inhibit_shortcuts_toggled.insert(id);
                     }
                 }
             }

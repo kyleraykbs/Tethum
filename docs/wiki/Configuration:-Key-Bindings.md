@@ -421,6 +421,9 @@ binds {
 }
 ```
 
+<sup>Since: 26.04</sup> If the focused window has no protocol inhibitor and no [`inhibit-shortcuts` window rule](./Configuration:-Window-Rules.md#inhibit-shortcuts), the action toggles a compositor-side inhibitor for that window instead, so it works universally.
+When the focused window has the `inhibit-shortcuts` rule, the action toggles that rule's inhibition off and on; it resets to inhibited when the window regains focus.
+
 You can also make certain binds ignore inhibiting with the `allow-inhibiting=false` property.
 They will always be handled by europa and never passed to the window.
 

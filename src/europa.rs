@@ -352,6 +352,12 @@ pub struct Europa {
     pub idle_inhibiting_surfaces: HashSet<WlSurface>,
     pub is_fdo_idle_inhibited: Arc<AtomicBool>,
     pub keyboard_shortcuts_inhibiting_surfaces: HashMap<WlSurface, KeyboardShortcutsInhibitor>,
+    /// Windows with the inhibit-shortcuts rule whose shortcut inhibition was toggled off by the
+    /// user. Cleared when the window regains focus.
+    pub rule_inhibit_disabled: HashSet<MappedId>,
+    /// Windows whose shortcut inhibition was toggled on by the user, in the absence of a
+    /// protocol- or rule-based inhibitor.
+    pub inhibit_shortcuts_toggled: HashSet<MappedId>,
 
     /// Most recent XKB settings from org.freedesktop.locale1.
     pub xkb_from_locale1: Option<Xkb>,
@@ -1399,6 +1405,12 @@ impl State {
             {
                 if let Some((mapped, _)) = self.europa.layout.find_window_and_output_mut(surface) {
                     mapped.set_is_focused(true);
+
+                    // Re-enable rule-based shortcut inhibition when the window regains focus
+                    // (clears any manual toggle-off the user did previously).
+                    if mapped.rules().inhibit_shortcuts == Some(true) {
+                        self.europa.rule_inhibit_disabled.remove(&mapped.id());
+                    }
 
                     // If `mapped` does not have a focus timestamp, then the window is newly
                     // created/mapped and a timestamp is unconditionally created.
@@ -2724,6 +2736,8 @@ impl Europa {
             idle_inhibiting_surfaces: HashSet::new(),
             is_fdo_idle_inhibited: Arc::new(AtomicBool::new(false)),
             keyboard_shortcuts_inhibiting_surfaces: HashMap::new(),
+            rule_inhibit_disabled: HashSet::new(),
+            inhibit_shortcuts_toggled: HashSet::new(),
             xkb_from_locale1: None,
             cursor_manager,
             cursor_texture_cache: Default::default(),
