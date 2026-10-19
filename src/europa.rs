@@ -4826,6 +4826,44 @@ impl Europa {
     }
 
     #[allow(clippy::too_many_arguments)]
+    /// Pushes the output's background for a box screencast: the background layer surfaces
+    /// (wallpaper) followed by the backdrop colour. Elements come out in output coordinates.
+    pub fn render_background_for_cast<R: EuropaRenderer>(
+        &self,
+        mut ctx: RenderCtx<R>,
+        output: &Output,
+        push: &mut dyn FnMut(OutputRenderElements<R>),
+    ) {
+        let Some(state) = self.output_state.get(output) else {
+            return;
+        };
+
+        let layer_map = layer_map_for_output(output);
+        let mut layers = Vec::new();
+        self.render_layer_normal(
+            ctx.r(),
+            None,
+            &layer_map,
+            Layer::Background,
+            XrayPos::default(),
+            false,
+            &mut |elem| layers.push(elem),
+        );
+        for elem in layers {
+            push(elem.into());
+        }
+
+        push(
+            SolidColorRenderElement::from_buffer(
+                &state.backdrop_buffer,
+                (0., 0.),
+                1.,
+                Kind::Unspecified,
+            )
+            .into(),
+        );
+    }
+
     fn render_layer_normal<R: EuropaRenderer>(
         &self,
         mut ctx: RenderCtx<R>,

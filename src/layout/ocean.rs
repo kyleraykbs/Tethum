@@ -122,19 +122,17 @@ pub struct IslandPlacement<'a, W: LayoutElement> {
 ///
 /// Every window is a free window at an ocean-absolute position. There are no islands,
 /// workspaces, columns, strips, placements, or monitor-owned stacks in this revision.
-/// A compositor-drawn box for an active screencast: a fixed ocean capture placed on the ocean.
+/// A compositor-drawn box for an active screencast: the cast's viewport on the ocean.
 ///
-/// The *capture* is [`Self::region`], frozen when the box is created; the stream always shows
-/// that region. [`Self::rect`] is where and how big the box sits on the ocean — dragging and
-/// resizing it only move/scale the picture, never change what is captured.
+/// The box *is* the capture: its rectangle is exactly the ocean area the stream shows, so moving
+/// or resizing the box moves/resizes what the remote viewer sees. `zoom` (stream pixels per
+/// ocean unit) is frozen at creation so no monitor camera can rescale the feed.
 #[derive(Debug, Clone, PartialEq)]
 pub struct CastBox {
     pub stream_id: u64,
     /// Title shown above the box ("screencast N").
     pub title: String,
-    /// The captured ocean rectangle, frozen at creation.
-    pub region: Rectangle<f64, Logical>,
-    /// Ocean-absolute box rectangle: where the capture is displayed.
+    /// Ocean-absolute viewport rectangle: the capture area.
     pub rect: Rectangle<f64, Logical>,
     /// Stream pixels per ocean unit, frozen when the box is created.
     ///
@@ -146,21 +144,6 @@ pub struct CastBox {
 impl CastBox {
     /// Smallest allowed viewport side.
     pub const MIN_SIDE: f64 = 64.;
-
-    /// Uniform scale that maps the capture into the box, filling it (cover).
-    pub fn cover_scale(&self) -> f64 {
-        (self.rect.size.w / self.region.size.w)
-            .max(self.rect.size.h / self.region.size.h)
-    }
-
-    /// Offset that centers the covered capture inside the box, in ocean units.
-    pub fn cover_offset(&self) -> Point<f64, Logical> {
-        let scaled = self.region.size.upscale(self.cover_scale());
-        Point::from((
-            (self.rect.size.w - scaled.w) / 2.,
-            (self.rect.size.h - scaled.h) / 2.,
-        ))
-    }
 
     /// A viewport moved by `delta` ocean units.
     pub fn moved_rect(
@@ -240,7 +223,7 @@ impl<W: LayoutElement> Ocean<W> {
         self.casts.push(CastBox {
             stream_id,
             title,
-            region: seeded,
+
             rect: seeded,
             zoom,
         });

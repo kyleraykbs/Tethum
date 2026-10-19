@@ -1027,41 +1027,6 @@ fn cast_box_moves_and_resizes() {
 }
 
 /// Cast boxes are grabbed by the title, the outline and the arrow, at any camera zoom; their
-/// A resized box covers its capture: uniform scale, centered, no letterbox.
-#[test]
-fn cast_box_cover_fills_and_centers() {
-    let mut layout = check_ops([Op::AddOutput(1)]);
-    let region = Rectangle::new(Point::from((100., 100.)), Size::from((1920., 1080.)));
-    layout.ocean_mut().upsert_cast(7, "screencast 1".to_owned(), region, 1.);
-
-    for size in [(1920., 1080.), (800., 800.), (3840., 1080.), (240., 1000.)] {
-        let rect = Rectangle::new(Point::from((100., 100.)), Size::from(size));
-        assert!(layout.ocean_mut().set_cast_rect(7, rect));
-
-        let cast = layout.ocean().cast(7).unwrap();
-        assert_eq!(cast.region, region, "capture must never move");
-
-        let scale = cast.cover_scale();
-        let scaled = region.size.upscale(scale);
-        let slack = (
-            (scaled.w - rect.size.w).max(0.).round(),
-            (scaled.h - rect.size.h).max(0.).round(),
-        );
-        assert!(
-            slack.0 == 0. || slack.1 == 0.,
-            "cover must touch both box sides: {size:?} {slack:?}"
-        );
-        assert!(slack.0 >= 0. && slack.1 >= 0., "cover must not letterbox: {slack:?}");
-
-        let offset = cast.cover_offset();
-        assert!(
-            (offset.x * 2. - (rect.size.w - scaled.w)).abs() < 1e-6
-                && (offset.y * 2. - (rect.size.h - scaled.h)).abs() < 1e-6,
-            "offset must center the capture: {size:?}"
-        );
-    }
-}
-
 /// interior is pass-through ocean.
 #[test]
 fn cast_box_hits_follow_the_camera() {

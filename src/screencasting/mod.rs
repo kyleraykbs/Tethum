@@ -744,13 +744,10 @@ impl Europa {
                 continue;
             };
 
-            // The capture is fixed; the box only changes where and how large it is drawn.
+            // The box rectangle is the capture area: dragging pans it, resizing enlarges it.
             let view = cast_box.rect;
-            let region = cast_box.region;
-            let cover = cast_box.cover_scale();
-            let shift = cast_box.cover_offset();
-            let zoom = cast_box.zoom.max(0.01) * cover;
-            let frame = view.size.upscale(cast_box.zoom.max(0.01));
+            let zoom = cast_box.zoom.max(0.01);
+            let frame = view.size.upscale(zoom);
             let size = Size::<i32, Physical>::from((
                 frame.w.round() as i32,
                 frame.h.round() as i32,
@@ -783,11 +780,11 @@ impl Europa {
 
             for (tile, pos) in self.layout.ocean().free().tiles_with_render_positions() {
                 let tile_rect = Rectangle::new(pos, tile.tile_size());
-                if tile_rect.intersection(region).is_none() {
+                if tile_rect.intersection(view).is_none() {
                     continue;
                 }
 
-                let tile_pos = pos - region.loc + shift;
+                let tile_pos = pos - view.loc;
                 let xray_pos = XrayPos::new(tile_pos, 1.);
                 let view_bounds =
                     Rectangle::from_size(view.size).to_physical_precise_round(render_scale);
@@ -812,7 +809,52 @@ impl Europa {
                 });
             }
 
-            // The ocean's backdrop, filling the whole viewport, at the bottom.
+            // The monitor's wallpaper pinned to the box frame: the whole box is filled with the
+            // visual capture area, and unlike the ocean windows it never pans.
+            if let Some(source) = self
+                .layout
+                .active_monitor_ref()
+                .map(|mon| mon.output().clone())
+            {
+                let out_size = match self.layout.monitor_for_output(&source) {
+                    Some(mon) => mon.view_size(),
+                    None => view.size,
+                };
+                let cover = (frame.w / out_size.w).max(frame.h / out_size.h);
+                let offset = Point::from((
+                    (frame.w - out_size.w * cover) / 2.,
+                    (frame.h - out_size.h * cover) / 2.,
+                ))
+                .to_physical_precise_round(render_scale);
+
+                let mut background = Vec::new();
+                let mut ctx_bg = RenderCtx {
+                    renderer,
+                    target: RenderTarget::Screencast,
+                    xray: None,
+                };
+                self.render_background_for_cast(
+                    ctx_bg.r(),
+                    &source,
+                    &mut |elem| background.push(elem),
+                );
+                let scale = cover * zoom;
+                for elem in background {
+                    let elem = RescaleRenderElement::from_element(
+                        elem,
+                        Point::from((0, 0)),
+                        scale,
+                    );
+                    let elem = RelocateRenderElement::from_element(
+                        elem,
+                        offset,
+                        Relocate::Relative,
+                    );
+                    elements.push(CastRenderElement::from(elem));
+                }
+            }
+
+            // Flat backdrop beneath everything, covering the whole frame.
             let backdrop_buffer = SolidColorBuffer::new(frame, backdrop);
             let elem = SolidColorRenderElement::from_buffer(
                 &backdrop_buffer,
@@ -1024,5 +1066,6 @@ europa_render_elements! {
         Window = WindowCastRenderElements<R>,
         Pointer = PointerRenderElements<R>,
         RelocatedPointer = RelocateRenderElement<PointerRenderElements<R>>,
+        PinnedOutput = RelocateRenderElement<RescaleRenderElement<OutputRenderElements<R>>>,
     }
 }
