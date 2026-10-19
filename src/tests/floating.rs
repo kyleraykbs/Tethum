@@ -6,7 +6,7 @@ use smithay::utils::{Logical, Point, Size};
 use wayland_client::protocol::wl_surface::WlSurface;
 
 use super::*;
-use crate::layout::LayoutElement as _;
+use crate::layout::{HitType, LayoutElement as _};
 
 // Sets up a fixture with two outputs and 100×100 window.
 fn set_up() -> (Fixture, ClientId, WlSurface) {
@@ -1431,3 +1431,123 @@ fn repeated_size_request() {
     );
 }
 
+
+/// A drag moves the window by the pointer delta in *view* units, so a zoomed camera must not
+/// change the distance the window travels on the ocean.
+#[test]
+fn interactive_move_tracks_the_pointer_at_any_zoom() {
+    let (mut f, id, surface) = set_up();
+    let output = f.europa_output(1);
+    let europa = f.europa();
+    let mapped = europa.layout.windows().next().unwrap().1;
+    let window = mapped.window.clone();
+
+    let start_pos = Point::from((500., 500.));
+    let before = europa.layout.ocean().free().position(&window).unwrap();
+
+    // Plain camera: 200, 100 output pixels move the window 200, 100 ocean units.
+    europa
+        .layout
+        .interactive_move_begin(window.clone(), &output, start_pos);
+    europa.layout.interactive_move_update(
+        &window,
+        Point::default(),
+        output.clone(),
+        start_pos + Point::from((200., 100.)),
+    );
+    let after = europa.layout.ocean().free().position(&window).unwrap();
+    assert_eq!(after - before, Point::from((200., 100.)));
+    europa.layout.interactive_move_end(&window);
+
+    // Zoomed in 2x: the same screen movement is half the ocean distance.
+    let europa = f.europa();
+    europa.layout.reset_camera(&output);
+    let window = europa.layout.windows().next().unwrap().1.window.clone();
+    assert!(europa.layout.zoom_camera(&output, 2., None));
+    let before = europa.layout.ocean().free().position(&window).unwrap();
+    europa
+        .layout
+        .interactive_move_begin(window.clone(), &output, start_pos);
+    europa.layout.interactive_move_update(
+        &window,
+        Point::default(),
+        output.clone(),
+        start_pos + Point::from((200., 100.)),
+    );
+    let after = europa.layout.ocean().free().position(&window).unwrap();
+    assert_eq!(after - before, Point::from((100., 50.)));
+
+    // Zoomed out: the same screen movement is twice the ocean distance.
+    let europa = f.europa();
+    europa.layout.reset_camera(&output);
+    let window = europa.layout.windows().next().unwrap().1.window.clone();
+    assert!(europa.layout.zoom_camera(&output, 0.5, None));
+    let before = europa.layout.ocean().free().position(&window).unwrap();
+    europa
+        .layout
+        .interactive_move_begin(window.clone(), &output, start_pos);
+    europa.layout.interactive_move_update(
+        &window,
+        Point::default(),
+        output.clone(),
+        start_pos + Point::from((200., 100.)),
+    );
+    let after = europa.layout.ocean().free().position(&window).unwrap();
+    assert_eq!(after - before, Point::from((400., 200.)));
+    europa.layout.interactive_move_end(&window);
+
+    f.double_roundtrip(id);
+    let _ = f.client(id).window(&surface);
+}
+
+/// Hits land where the window is rendered, at any camera zoom.
+#[test]
+fn hits_match_the_rendered_window_at_any_zoom() {
+    // With a border on, the window is inset within its tile, which must not shift the hit.
+    let config = Config::parse_mem(
+        r#"
+        layout {
+            border { on; width 8; }
+        }
+        "#,
+    )
+    .unwrap();
+    let (mut f, _id, _surface) = set_up_with_config(config);
+    let output = f.europa_output(1);
+
+    for zoom in [1., 2., 0.5] {
+        let europa = f.europa();
+        europa.layout.reset_camera(&output);
+        assert!(europa.layout.zoom_camera(&output, zoom, None));
+
+        let (pos, tile_size, size) = {
+            let free = europa.layout.ocean().free();
+            let mapped = europa.layout.windows().next().unwrap().1;
+            let tile = free.tile(&mapped.window).unwrap();
+            (
+                free.position(&mapped.window).unwrap(),
+                tile.tile_size(),
+                tile.window_size(),
+            )
+        };
+        // The window's rendered centre on screen (the window is centred within its tile).
+        let mon = europa.layout.monitor_for_output(&output).unwrap();
+        let geo = mon.free_window_output_geo(europa.layout.ocean(), pos, tile_size);
+        let centre = geo.loc + geo.size.to_point().downscale(2.);
+        let view_zoom = mon.view_zoom();
+
+        let (window, hit) = mon
+            .window_under(europa.layout.ocean(), centre)
+            .expect("window under its own rendered centre");
+        let HitType::Input { win_pos } = hit else {
+            panic!("zoom {zoom}: centre hit is not an input hit");
+        };
+        let logical = (centre - win_pos).downscale(view_zoom);
+        let expected: Point<f64, Logical> = Point::from((size.w / 2., size.h / 2.));
+        assert!(
+            (logical.x - expected.x).abs() < 1.01 && (logical.y - expected.y).abs() < 1.01,
+            "zoom {zoom}: hit reports {logical:?}, window centre is {expected:?} (window {window:?})"
+        );
+    }
+    f.double_roundtrip(_id);
+}

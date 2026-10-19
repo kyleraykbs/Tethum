@@ -292,6 +292,9 @@ fn import_environment() {
         "XDG_CURRENT_DESKTOP",
         "XDG_SESSION_TYPE",
         SOCKET_PATH_ENV,
+        // Niri-aware tools started by systemd (bars, shells like DMS) resolve the compositor
+        // from this, and it is how their logout/workspace calls find us.
+        "NIRI_SOCKET",
     ]
     .join(" ");
 

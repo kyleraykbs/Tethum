@@ -375,3 +375,16 @@
   layer surfaces keep the one-to-one mapping. Only clients that warp the pointer (pointer
   constraints, games, remote desktop) are affected.
 - Reversible: yes
+
+## [2026-10-19] NIRI_SOCKET in the session env; zoomed drag and hit-alignment tests
+- The session now imports `NIRI_SOCKET` into systemd/dbus alongside `EUROPA_SOCKET`. Bars and
+  shells started by systemd (DMS) resolve the compositor from it, and their logout/keybind
+  integration speaks the niri IPC that we share. Verified the exact DMS payload
+  `{"Action":{"Quit":{"skip_confirmation":true}}}` quits a running instance cleanly (exit 0).
+- New tests: `interactive_move_tracks_the_pointer_at_any_zoom` (a drag moves the window by the
+  pointer delta divided by the view zoom, checked at 1x, 2x, 0.5x) and
+  `hits_match_the_rendered_window_at_any_zoom` (with a border on, a hit at the rendered window
+  centre reports the window's logical centre at 1x, 2x, 0.5x).
+- Trap: `hit.win_pos` already includes the window's inset within its tile (`buf_loc`); adding
+  `window_loc` again double-counts it. Verified by the border test failing with that change.
+- Reversible: yes

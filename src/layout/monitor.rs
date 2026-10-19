@@ -514,6 +514,9 @@ impl<W: LayoutElement> Monitor<W> {
             let output_pos = self.ocean_to_output(ocean, pos);
             let local = (pos_within_output - output_pos).downscale(zoom);
             if let Some(hit) = tile.hit(local) {
+                // `hit.win_pos` is the window's location within its tile already, so it needs no
+                // inset correction; scaling by the zoom then offsets by the tile's screen position
+                // lines the position up with the rendering.
                 return Some((
                     tile.window(),
                     hit.scale_win_pos(zoom).offset_win_pos(output_pos),
