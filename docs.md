@@ -15,7 +15,7 @@ You should preferably not be using these outputs directly. Instead, you should u
 
 The latest development version of europa, built from the source of this flake.
 
-Currently, this is commit `cbd96b9-dirty`.
+Currently, this is commit `c5b2f20`.
 
 > [!warning]
 > `europa` is pre-release software. There are no stability guarantees, and it may break your workflow from time to time.
@@ -460,6 +460,48 @@ Note that this option has nothing to do with the "clipboard" that is commonly in
 Whether to prefer server-side decorations (SSD) over client-side decorations (CSD).
 
 
+## `programs.europa.settings.blur`
+
+
+Blur for the background behind windows and layer surfaces, and the per-surface
+knobs of the same effect.
+
+
+## `programs.europa.settings.blur.enable`
+- type: `boolean`
+- default: `true`
+
+Whether to blur what is drawn behind windows and layer surfaces. When false, the config gets `off`.
+
+
+## `programs.europa.settings.blur.noise`
+- type: `floating point number or signed integer`
+- default: `0.020000`
+
+Dithering applied to the blur, to hide banding in smooth gradients.
+
+
+## `programs.europa.settings.blur.offset`
+- type: `floating point number or signed integer`
+- default: `3.000000`
+
+How far the blur spreads per pass, in logical pixels.
+
+
+## `programs.europa.settings.blur.passes`
+- type: `signed integer`
+- default: `3`
+
+How many downsample/upsample passes the blur takes. More passes spread it further and cost more GPU time.
+
+
+## `programs.europa.settings.blur.saturation`
+- type: `floating point number or signed integer`
+- default: `1.500000`
+
+Saturation of the blurred background. Above 1.0 boosts the colour behind the blur.
+
+
 ## `programs.europa.settings.spawn-at-startup`
 - type: `list of attribute-tagged union with choices: argv, command, sh`
 
@@ -550,6 +592,20 @@ The name of the workspace. You set this manually if you want the keys to be orde
 - default: `null`
 
 The name of the output the workspace should be assigned to.
+
+
+## `programs.europa.settings.casts.band-color`
+- type: `null or string`
+- default: `null`
+
+Color behind the captured content of a screencast box: the band left on the short axis when the box's aspect differs from the stream's 16:9. Defaults to `overview.backdrop-color` when unset.
+
+
+## `programs.europa.settings.casts.color`
+- type: `null or string`
+- default: `null`
+
+Color of the screencast boxes: the outline, its title box and the resize arrow. The stylix target sets this from the palette.
 
 
 ## `programs.europa.settings.overview.backdrop-color`
@@ -2655,6 +2711,33 @@ If the final value of this field is a named workspace that exists, the window wi
 If the final value of this is a named workspace that does not exist, or it is null, the window opens on the currently focused workspace.
 
 
+## `programs.europa.settings.window-rules.*.background-effect`
+- type: `null or (submodule)`
+- default: `null`
+
+Background effect for this surface: whether to blur behind it, and whether to see through (xray). Unset means "when the surface asks for it".
+
+
+## `programs.europa.settings.window-rules.*.background-effect.blur`
+- type: `null or boolean`
+- default: `null`
+
+
+## `programs.europa.settings.window-rules.*.background-effect.noise`
+- type: `null or floating point number or signed integer`
+- default: `null`
+
+
+## `programs.europa.settings.window-rules.*.background-effect.saturation`
+- type: `null or floating point number or signed integer`
+- default: `null`
+
+
+## `programs.europa.settings.window-rules.*.background-effect.xray`
+- type: `null or boolean`
+- default: `null`
+
+
 ## `programs.europa.settings.window-rules.*.block-out-from`
 - type: `null or one of "screencast", "screen-capture"`
 - default: `null`
@@ -2839,6 +2922,17 @@ Set [`window-rules.*.clip-to-geometry`](#programseuropasettingswindow-rulesclip-
 
 ## `programs.europa.settings.window-rules.*.geometry-corner-radius.top-right`
 - type: `floating point number`
+
+
+## `programs.europa.settings.window-rules.*.inhibit-shortcuts`
+- type: `null or boolean`
+- default: `null`
+
+Whether to inhibit compositor keyboard shortcuts for this window, passing them to the window instead.
+
+This is like the window requesting a keyboard shortcuts inhibitor itself, except the decision lives in the config instead of the app.
+
+While the window is focused, all binds with the default `allow-inhibiting=true` are passed to the window. The `toggle-keyboard-shortcuts-inhibit` action toggles this inhibition off and on; it resets to on when the window regains focus.
 
 
 ## `programs.europa.settings.window-rules.*.opacity`
@@ -3180,6 +3274,33 @@ The opacity of the layer surface, ranging from 0 to 1.
 If the final value of this field is null, europa will fall back to a value of 1.
 
 Note that this is applied in addition to the opacity set by the client. Setting this to a semitransparent value on a layer surface that is already semitransparent will make it even more transparent.
+
+
+## `programs.europa.settings.layer-rules.*.background-effect`
+- type: `null or (submodule)`
+- default: `null`
+
+Background effect for this surface: whether to blur behind it, and whether to see through (xray). Unset means "when the surface asks for it".
+
+
+## `programs.europa.settings.layer-rules.*.background-effect.blur`
+- type: `null or boolean`
+- default: `null`
+
+
+## `programs.europa.settings.layer-rules.*.background-effect.noise`
+- type: `null or floating point number or signed integer`
+- default: `null`
+
+
+## `programs.europa.settings.layer-rules.*.background-effect.saturation`
+- type: `null or floating point number or signed integer`
+- default: `null`
+
+
+## `programs.europa.settings.layer-rules.*.background-effect.xray`
+- type: `null or boolean`
+- default: `null`
 
 
 ## `programs.europa.settings.layer-rules.*.geometry-corner-radius`
