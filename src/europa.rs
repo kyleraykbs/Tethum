@@ -150,8 +150,10 @@ use crate::layer::MappedLayer;
 use crate::layout::tile::TileRenderElement;
 use crate::layout::workspace::{Workspace, WorkspaceId};
 use crate::layout::{
-    HitType, Layout, LayoutElement as _, LayoutElementRenderElement, MonitorRenderElement,
+    monitor::Monitor, HitType, Layout, LayoutElement as _, LayoutElementRenderElement,
+    MonitorRenderElement,
 };
+use smithay::backend::renderer::gles::GlesTexture;
 use crate::europa_render_elements;
 use crate::protocols::ext_workspace::{self, ExtWorkspaceManagerState};
 use crate::protocols::foreign_toplevel::{self, ForeignToplevelManagerState};
@@ -166,7 +168,7 @@ use crate::render_helpers::primary_gpu_texture::PrimaryGpuTextureRenderElement;
 use crate::render_helpers::renderer::EuropaRenderer;
 use crate::render_helpers::solid_color::{SolidColorBuffer, SolidColorRenderElement};
 use crate::render_helpers::surface::push_elements_from_surface_tree;
-use crate::render_helpers::texture::TextureBuffer;
+use crate::render_helpers::texture::{TextureBuffer, TextureRenderElement};
 use crate::render_helpers::xray::{Xray, XrayPos};
 use crate::render_helpers::{
     encompassing_geo, render_to_dmabuf, render_to_encompassing_texture, render_to_shm,
@@ -415,6 +417,8 @@ pub struct Europa {
     pub config_error_notification: ConfigErrorNotification,
     pub hotkey_overlay: HotkeyOverlay,
     pub exit_confirm_dialog: ExitConfirmDialog,
+    /// Cached title/resize-glyph textures for the screencast boxes, keyed by (stream id, scale).
+    pub cast_text_cache: RefCell<HashMap<(u64, i32), TextureBuffer<GlesTexture>>>,
 
     pub window_mru_ui: WindowMruUi,
     pub pending_mru_commit: Option<PendingMruCommit>,
@@ -2766,6 +2770,7 @@ impl Europa {
             config_error_notification,
             hotkey_overlay,
             exit_confirm_dialog,
+            cast_text_cache: RefCell::new(HashMap::new()),
 
             window_mru_ui,
             pending_mru_commit: None,
@@ -4562,6 +4567,9 @@ impl Europa {
             }
         }
 
+        // Screencast boxes: compositor-drawn viewports above the window layer.
+        self.render_cast_boxes(ctx.r().renderer, mon, &mut |elem| push(elem.into()));
+
         push_popups_from_layer!(Layer::Bottom);
         push_popups_from_layer!(Layer::Background);
         push_normal_from_layer!(Layer::Bottom);
@@ -4572,6 +4580,144 @@ impl Europa {
         push_normal_from_layer!(Layer::Background, true);
 
         push(backdrop);
+    }
+
+    /// Cached single-line text texture for a cast box.
+    fn cast_box_text<R: EuropaRenderer>(
+        &self,
+        renderer: &mut R,
+        key: (u64, i32),
+        text: &str,
+        color: europa_config::Color,
+        scale: f64,
+    ) -> Option<TextureBuffer<GlesTexture>> {
+        if let Some(buffer) = self.cast_text_cache.borrow().get(&key) {
+            return Some(buffer.clone());
+        }
+
+        match crate::ui::render_text(renderer.as_gles_renderer(), text, color, scale) {
+            Ok(buffer) => {
+                self.cast_text_cache
+                    .borrow_mut()
+                    .insert(key, buffer.clone());
+                Some(buffer)
+            }
+            Err(err) => {
+                warn!("error rendering cast box text: {err:?}");
+                None
+            }
+        }
+    }
+
+    /// Draws the screencast boxes: outline, title box with text, and the resize arrow.
+    fn render_cast_boxes<R: EuropaRenderer>(
+        &self,
+        renderer: &mut R,
+        mon: &Monitor<Mapped>,
+        push: &mut dyn FnMut(OutputRenderElements<R>),
+    ) {
+        let _span = tracy_client::span!("Europa::render_cast_boxes");
+
+        let ocean = self.layout.ocean();
+        if ocean.casts().is_empty() {
+            return;
+        }
+
+        let scale = mon.scale().fractional_scale();
+        let scale_key = (scale * 1000.).round() as i32;
+        let casts = self.config.borrow().casts;
+        let color = Color32F::from(casts.color.to_array_unpremul());
+        // Dark text on the tinted boxes.
+        let text_color = europa_config::Color::from_rgba8_unpremul(20, 20, 20, 255);
+
+        let bar = |push: &mut dyn FnMut(OutputRenderElements<R>),
+                   loc: Point<f64, Logical>,
+                   size: Size<f64, Logical>| {
+            if size.w <= 0. || size.h <= 0. {
+                return;
+            }
+            let buffer = SolidColorBuffer::new(size, color);
+            push(
+                SolidColorRenderElement::from_buffer(&buffer, loc, 1., Kind::Unspecified).into(),
+            );
+        };
+
+        for cast in ocean.casts() {
+            let rect = mon.cast_box_output_rect(ocean, cast);
+            let t = crate::layout::monitor::CAST_OUTLINE_WIDTH;
+
+            // Outline: four bars along the edges.
+            bar(push, rect.loc, Size::from((rect.size.w, t)));
+            bar(
+                push,
+                Point::from((rect.loc.x, rect.loc.y + rect.size.h - t)),
+                Size::from((rect.size.w, t)),
+            );
+            bar(push, rect.loc, Size::from((t, rect.size.h)));
+            bar(
+                push,
+                Point::from((rect.loc.x + rect.size.w - t, rect.loc.y)),
+                Size::from((t, rect.size.h)),
+            );
+
+            // Title box above, filled with the same colour, with the title text on it.
+            let title_rect = Rectangle::new(
+                Point::from((rect.loc.x, rect.loc.y - crate::layout::monitor::CAST_TITLE_HEIGHT)),
+                Size::from((rect.size.w, crate::layout::monitor::CAST_TITLE_HEIGHT)),
+            );
+            let buffer = SolidColorBuffer::new(title_rect.size, color);
+            push(
+                SolidColorRenderElement::from_buffer(&buffer, title_rect.loc, 1., Kind::Unspecified)
+                    .into(),
+            );
+            if let Some(text) = self.cast_box_text(
+                renderer,
+                (cast.stream_id, scale_key),
+                &cast.title,
+                text_color,
+                scale,
+            ) {
+                let elem = TextureRenderElement::from_texture_buffer(
+                    text.clone(),
+                    Point::from((title_rect.loc.x + 4., title_rect.loc.y + 3.)),
+                    1.,
+                    None,
+                    None,
+                    Kind::Unspecified,
+                );
+                push(PrimaryGpuTextureRenderElement(elem).into());
+            }
+
+            // Resize arrow in the bottom-right corner.
+            let arrow_rect = Rectangle::new(
+                Point::from((
+                    rect.loc.x + rect.size.w - crate::layout::monitor::CAST_ARROW_SIZE,
+                    rect.loc.y + rect.size.h - crate::layout::monitor::CAST_ARROW_SIZE,
+                )),
+                Size::from((
+                    crate::layout::monitor::CAST_ARROW_SIZE,
+                    crate::layout::monitor::CAST_ARROW_SIZE,
+                )),
+            );
+            let buffer = SolidColorBuffer::new(arrow_rect.size, color);
+            push(
+                SolidColorRenderElement::from_buffer(&buffer, arrow_rect.loc, 1., Kind::Unspecified)
+                    .into(),
+            );
+            if let Some(text) =
+                self.cast_box_text(renderer, (u64::MAX, scale_key), "\u{2198}", text_color, scale)
+            {
+                let elem = TextureRenderElement::from_texture_buffer(
+                    text.clone(),
+                    arrow_rect.loc,
+                    1.,
+                    None,
+                    None,
+                    Kind::Unspecified,
+                );
+                push(PrimaryGpuTextureRenderElement(elem).into());
+            }
+        }
     }
 
     pub fn fill_xray_elements(&self, mut ctx: RenderCtx<GlesRenderer>, output: &Output) {

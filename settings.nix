@@ -1418,6 +1418,16 @@
           }
 
           {
+            casts = {
+              color = nullable types.str // {
+                description = ''
+                  Color of the screencast boxes: the outline, its title box and the resize arrow. The stylix target sets this from the palette.
+                '';
+              };
+            };
+          }
+
+          {
             overview = {
               zoom = nullable float-or-int // {
                 description = ''
@@ -3663,6 +3673,10 @@
           (leaf "offset" cfg.blur.offset)
           (leaf "noise" cfg.blur.noise)
           (leaf "saturation" cfg.blur.saturation)
+        ])
+
+        (plain' "casts" [
+          (nullable leaf "color" cfg.casts.color)
         ])
 
         (plain' "overview" [

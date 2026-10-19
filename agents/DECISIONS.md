@@ -421,13 +421,19 @@
   active ScreenCast backend (`resources/europa-portals.conf` + not running the gnome portal).
 - Reversible: yes
 
-- Progress (2026-10-19, first slice): `casts { color }` config added (`europa-config`, default
-  #9b82eb) and the inline parse snapshot updated; suites green. Next: ocean-side `CastBox`
-  (stream_id, title, rect; seeded from the target camera view / window rect), per-monitor render
-  (outline + filled title box + "screencast N" text via cairo/pango texture cache + SE arrow),
-  a `CastBoxGrab` (move on outline/title, resize on the arrow; deltas in view units), the press
-  hook before the window branches (no modifier), and `render_for_screen_cast` rendering the ocean
-  through the box rect (crop+rescale+relocate of the free-window tiles, stream size = box size,
-  gated to the first sorted output so it runs once per frame). Portal side: a third "Box" tab
-  (default) in the fork's picker with resolution presets, starting a box cast at the current
-  view; requires the fork's portal backend to own ScreenCast.
+- Implemented (2026-10-19): `casts { color }` config + stylix target (`base0E`) + settings.nix
+  option; `CastBox { stream_id, title, rect }` stored in the ocean (`upsert_cast`, `cast`,
+  `set_cast_rect`, `remove_cast`, `moved_rect`/`resized_rect` with a 64px minimum); boxes seeded
+  from the cast target (output camera view / window rect) on start and retarget, dropped on stop;
+  per-monitor render of outline + filled title box + "screencast N" text (cairo/pango textures
+  cached per (stream, scale) in `Europa::cast_text_cache`) + SE arrow; `CastBoxGrab` (title or
+  outline drags the viewport, arrow resizes, deltas in view units, cumulative from the press);
+  press hook before the window branches with no modifier; `render_box_casts` renders the ocean
+  through the box rect (crop of the free-window tiles, stream size = box size, once per frame
+  from the first sorted output) and the per-output cast paths skip box casts. Tests:
+  `cast_box_moves_and_resizes`, `cast_box_hits_follow_the_camera` (title/outline/arrow at zoom
+  1/2/0.5, interior pass-through).
+- Portal note: the picker is xdg-desktop-portal-gnome's own UI (europa provides the
+  `org.gnome.Mutter.ScreenCast` stream side), so a custom "Box" tab is not reachable from this
+  repo. Every display/window cast gets a box instead, whose size is the stream resolution —
+  resizing on the ocean is the resolution control.

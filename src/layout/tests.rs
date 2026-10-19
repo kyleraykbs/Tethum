@@ -12,6 +12,8 @@ use smithay::output::{Mode, PhysicalProperties, Subpixel};
 use smithay::utils::Rectangle;
 
 use super::*;
+use crate::layout::monitor::CastBoxHit;
+use crate::layout::ocean::CastBox;
 
 mod animations;
 mod fullscreen;
@@ -1002,4 +1004,89 @@ fn toggle_window_free_keeps_window_in_place() {
     let after = layout.ocean().free().position(&1).unwrap();
     assert_eq!(before, after);
     layout.verify_invariants();
+}
+
+/// Cast boxes move and resize about their viewport, clamped to the minimum side.
+#[test]
+fn cast_box_moves_and_resizes() {
+    let rect = Rectangle::new(Point::from((100., 200.)), Size::from((400., 300.)));
+
+    let moved = CastBox::moved_rect(rect, Point::from((50., -25.)));
+    assert_eq!(
+        moved,
+        Rectangle::new(Point::from((150., 175.)), Size::from((400., 300.)))
+    );
+
+    let resized = CastBox::resized_rect(rect, Point::from((100., -500.)));
+    assert_eq!(resized.loc, rect.loc);
+    assert_eq!(
+        resized.size,
+        Size::from((500., CastBox::MIN_SIDE)),
+        "resizing keeps the top-left and clamps the small side"
+    );
+}
+
+/// Cast boxes are grabbed by the title, the outline and the arrow, at any camera zoom; their
+/// interior is pass-through ocean.
+#[test]
+fn cast_box_hits_follow_the_camera() {
+    let mut layout = check_ops([
+        Op::AddOutput(1),
+        Op::AddWindow {
+            params: TestWindowParams::new(1),
+        },
+    ]);
+    let output = layout.outputs().find(|o| o.name() == "output1").unwrap().clone();
+
+    layout.ocean_mut().upsert_cast(
+        7,
+        "screencast 1".to_owned(),
+        Rectangle::new(Point::from((100., 100.)), Size::from((300., 200.))),
+    );
+
+    for zoom in [1., 2., 0.5] {
+        layout.reset_camera(&output);
+        assert!(layout.zoom_camera(&output, zoom, None));
+
+        let mon = layout.monitor_for_output(&output).unwrap();
+        let rect = mon.cast_box_output_rect(layout.ocean(), layout.ocean().cast(7).unwrap());
+        assert_eq!(rect.size, Size::from((300. * zoom, 200. * zoom)));
+
+        let title_pt = Point::from((
+            rect.loc.x + rect.size.w / 2.,
+            rect.loc.y - crate::layout::monitor::CAST_TITLE_HEIGHT / 2.,
+        ));
+        assert_eq!(
+            mon.cast_box_under(layout.ocean(), title_pt),
+            Some(CastBoxHit::Title(7)),
+            "zoom {zoom}"
+        );
+
+        let arrow_pt = Point::from((
+            rect.loc.x + rect.size.w - 2.,
+            rect.loc.y + rect.size.h - 2.,
+        ));
+        assert_eq!(
+            mon.cast_box_under(layout.ocean(), arrow_pt),
+            Some(CastBoxHit::Resize(7)),
+            "zoom {zoom}"
+        );
+
+        let outline_pt = Point::from((rect.loc.x + rect.size.w / 2., rect.loc.y));
+        assert_eq!(
+            mon.cast_box_under(layout.ocean(), outline_pt),
+            Some(CastBoxHit::Outline(7)),
+            "zoom {zoom}"
+        );
+
+        let inside_pt = Point::from((
+            rect.loc.x + rect.size.w / 2.,
+            rect.loc.y + rect.size.h / 2.,
+        ));
+        assert_eq!(
+            mon.cast_box_under(layout.ocean(), inside_pt),
+            None,
+            "zoom {zoom}: the interior is pass-through ocean"
+        );
+    }
 }

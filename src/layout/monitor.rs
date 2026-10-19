@@ -23,6 +23,26 @@ use crate::utils::{output_size, ResizeEdge};
 use crate::layout::workspace::compute_working_area;
 use europa_config::LayoutPart;
 
+/// Title box height above a screencast box, in output pixels.
+pub const CAST_TITLE_HEIGHT: f64 = 22.;
+/// Resize arrow size in the bottom-right corner, in output pixels.
+pub const CAST_ARROW_SIZE: f64 = 16.;
+/// Width of the outline, in output pixels.
+pub const CAST_OUTLINE_WIDTH: f64 = 2.;
+/// Grab band around the outline, in output pixels.
+pub const CAST_OUTLINE_HIT: f64 = 6.;
+
+/// What of a screencast box the pointer hit.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CastBoxHit {
+    /// The title box above the outline: drag to move the viewport.
+    Title(u64),
+    /// The outline itself: drag to move the viewport.
+    Outline(u64),
+    /// The bottom-right arrow: drag to resize the stream.
+    Resize(u64),
+}
+
 #[derive(Debug)]
 pub struct Monitor<W: LayoutElement> {
     /// Phantom data for the window type (windows live in the ocean, not the monitor).
@@ -493,6 +513,65 @@ impl<W: LayoutElement> Monitor<W> {
                 push(elem);
             });
         }
+    }
+
+    /// The box of one cast, in output coordinates.
+    pub fn cast_box_output_rect(
+        &self,
+        ocean: &Ocean<W>,
+        cast: &super::ocean::CastBox,
+    ) -> Rectangle<f64, Logical> {
+        let zoom = self.view_zoom();
+        let loc = self.ocean_to_output(ocean, cast.rect.loc);
+        Rectangle::new(loc, cast.rect.size.upscale(zoom))
+    }
+
+    /// What of a screencast box is under the point, if any (newest box first).
+    pub fn cast_box_under(
+        &self,
+        ocean: &Ocean<W>,
+        pos_within_output: Point<f64, Logical>,
+    ) -> Option<CastBoxHit> {
+        for cast in ocean.casts().iter().rev() {
+            let rect = self.cast_box_output_rect(ocean, cast);
+
+            // The title floats directly above the outline, same width.
+            let title = Rectangle::new(
+                Point::from((rect.loc.x, rect.loc.y - CAST_TITLE_HEIGHT)),
+                Size::from((rect.size.w, CAST_TITLE_HEIGHT)),
+            );
+            if title.contains(pos_within_output) {
+                return Some(CastBoxHit::Title(cast.stream_id));
+            }
+
+            // The resize arrow in the bottom-right corner, checked before the outline band.
+            let arrow = Rectangle::new(
+                Point::from((
+                    rect.loc.x + rect.size.w - CAST_ARROW_SIZE,
+                    rect.loc.y + rect.size.h - CAST_ARROW_SIZE,
+                )),
+                Size::from((CAST_ARROW_SIZE, CAST_ARROW_SIZE)),
+            );
+            if arrow.contains(pos_within_output) {
+                return Some(CastBoxHit::Resize(cast.stream_id));
+            }
+
+            // The outline, with a comfortable grab band on both sides.
+            let band = CAST_OUTLINE_HIT;
+            let outer = Rectangle::new(
+                Point::from((rect.loc.x - band, rect.loc.y - band)),
+                Size::from((rect.size.w + band * 2., rect.size.h + band * 2.)),
+            );
+            let inner = Rectangle::new(
+                Point::from((rect.loc.x + band, rect.loc.y + band)),
+                Size::from((rect.size.w - band * 2., rect.size.h - band * 2.)),
+            );
+            if outer.contains(pos_within_output) && !inner.contains(pos_within_output) {
+                return Some(CastBoxHit::Outline(cast.stream_id));
+            }
+        }
+
+        None
     }
 
     /// Free window under a point, if any.

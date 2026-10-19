@@ -12,14 +12,17 @@ use smithay::backend::renderer::gles::GlesRenderer;
 use smithay::desktop::Window;
 use smithay::output::Output;
 use smithay::reexports::gbm::Modifier;
-use smithay::utils::{DeviceFd, Physical, Point, Scale, Size};
+use smithay::utils::{DeviceFd, Physical, Point, Rectangle, Scale, Size};
 use zbus::object_server::SignalEmitter;
 
 use crate::dbus::mutter_screen_cast::{self, CursorMode, ScreenCastToEuropa, StreamTargetId};
 use crate::europa::{CastTarget, Europa, OutputRenderElements, PointerRenderElements, State};
 use crate::europa_render_elements;
+use crate::render_helpers::xray::XrayPos;
 use crate::render_helpers::{RenderCtx, RenderTarget};
+use smithay::backend::renderer::element::utils::{CropRenderElement, RescaleRenderElement};
 use crate::utils::{get_monotonic_time, CastSessionId, CastStreamId};
+use crate::layout::monitor::MonitorInnerRenderElement;
 use crate::window::mapped::{MappedId, WindowCastRenderElements};
 
 mod pw_utils;
@@ -27,6 +30,8 @@ use pw_utils::{Cast, CastSizeChange, CursorData, PipeWire, PwToEuropa};
 
 pub struct Screencasting {
     pub casts: Vec<Cast>,
+    /// Counter for the human-readable "screencast N" box titles.
+    pub next_cast_number: u64,
 
     /// Dynamic-target casts waiting for their first target to start.
     pub pending_dynamic_casts: Vec<PendingCast>,
@@ -66,6 +71,7 @@ impl Screencasting {
 
         Self {
             casts: vec![],
+            next_cast_number: 1,
             pending_dynamic_casts: vec![],
             pw_to_europa,
             mapped_cast_output: HashMap::new(),
@@ -257,6 +263,41 @@ impl State {
         }
     }
 
+    /// Gives a cast its box, seeded at the target's view (or removes it for `Nothing`).
+    fn seed_cast_box(&mut self, stream_id: CastStreamId, target: &CastTarget, title: String) {
+        let stream_id = stream_id.get();
+
+        let seeded = match target {
+            CastTarget::Nothing => {
+                self.europa.layout.ocean_mut().remove_cast(stream_id);
+                return;
+            }
+            CastTarget::Output { output, .. } => output.upgrade().and_then(|output| {
+                let mon = self.europa.layout.monitor_for_output(&output)?;
+                Some(mon.ocean_view_rect(self.europa.layout.ocean()))
+            }),
+            CastTarget::Window { id } => self
+                .europa
+                .layout
+                .ocean()
+                .free()
+                .tiles_with_positions()
+                .find(|(tile, _)| tile.window().id().get() == *id)
+                .map(|(tile, pos)| Rectangle::new(pos, tile.tile_size())),
+        };
+
+        let Some(seeded) = seeded else {
+            return;
+        };
+
+        let ocean = self.europa.layout.ocean_mut();
+        if ocean.cast(stream_id).is_some() {
+            ocean.set_cast_rect(stream_id, seeded);
+        } else {
+            ocean.upsert_cast(stream_id, title, seeded);
+        }
+    }
+
     pub fn set_dynamic_cast_target(&mut self, target: CastTarget) {
         let _span = tracy_client::span!("State::set_dynamic_cast_target");
 
@@ -282,6 +323,7 @@ impl State {
 
         let mut to_redraw = Vec::new();
         let mut to_stop = Vec::new();
+        let mut to_seed = Vec::new();
         for cast in &mut self.europa.casting.casts {
             if !cast.dynamic_target {
                 continue;
@@ -296,7 +338,14 @@ impl State {
             }
 
             cast.target = target.clone();
+            to_seed.push(cast.stream_id);
             to_redraw.push(cast.stream_id);
+        }
+
+        for stream_id in to_seed {
+            let title = format!("screencast {}", self.europa.casting.next_cast_number);
+            self.europa.casting.next_cast_number += 1;
+            self.seed_cast_box(stream_id, &target, title);
         }
 
         for id in to_redraw {
@@ -356,6 +405,7 @@ impl State {
 
         // Start each pending cast.
         let mut to_stop = HashSet::new();
+        let mut to_seed = Vec::new();
         for pending in self.europa.casting.pending_dynamic_casts.drain(..) {
             let res = pw.start_cast(
                 gbm.clone(),
@@ -371,13 +421,21 @@ impl State {
             match res {
                 Ok(mut cast) => {
                     cast.dynamic_target = true;
+                    let stream_id = cast.stream_id;
                     self.europa.casting.casts.push(cast);
+                    to_seed.push(stream_id);
                 }
                 Err(err) => {
                     warn!("error starting pending screencast: {err:?}");
                     to_stop.insert(pending.session_id);
                 }
             }
+        }
+
+        for stream_id in to_seed {
+            let title = format!("screencast {}", self.europa.casting.next_cast_number);
+            self.europa.casting.next_cast_number += 1;
+            self.seed_cast_box(stream_id, target, title);
         }
 
         for session_id in to_stop {
@@ -455,7 +513,15 @@ impl State {
                 );
                 match res {
                     Ok(cast) => {
+                        let title = format!(
+                            "screencast {}",
+                            self.europa.casting.next_cast_number
+                        );
+                        self.europa.casting.next_cast_number += 1;
+                        let stream_id = cast.stream_id;
+                        let target = cast.target.clone();
                         self.europa.casting.casts.push(cast);
+                        self.seed_cast_box(stream_id, &target, title);
                     }
                     Err(err) => {
                         warn!("error starting screencast: {err:?}");
@@ -546,6 +612,16 @@ impl Europa {
         let transform = output.current_transform();
         let size = transform.transform_size(size);
 
+        // Casts with a box draw the ocean through their own viewport, independent of any output.
+        // Run them once per frame from the first output's pass.
+        if self
+            .sorted_outputs
+            .first()
+            .is_some_and(|first| first == output)
+        {
+            self.render_box_casts(renderer, output, target_presentation_time);
+        }
+
         let scale = Scale::from(output.current_scale().fractional_scale());
 
         let mut elements = Vec::new();
@@ -556,6 +632,11 @@ impl Europa {
         let mut casts = mem::take(&mut self.casting.casts);
         for cast in &mut casts {
             if !cast.is_active() {
+                continue;
+            }
+
+            // Box casts are handled above.
+            if self.layout.ocean().cast(cast.stream_id.get()).is_some() {
                 continue;
             }
 
@@ -621,6 +702,100 @@ impl Europa {
         }
     }
 
+    /// Renders every box cast: the ocean through the box's viewport, at the box's size.
+    fn render_box_casts(
+        &mut self,
+        renderer: &mut GlesRenderer,
+        output: &Output,
+        target_presentation_time: Duration,
+    ) {
+        let _span = tracy_client::span!("Europa::render_box_casts");
+
+        let scale = Scale::from(1.);
+        let mut casts = mem::take(&mut self.casting.casts);
+        let mut casts_to_stop = vec![];
+
+        for cast in &mut casts {
+            if !cast.is_active() {
+                continue;
+            }
+
+            let Some(cast_box) = self.layout.ocean().cast(cast.stream_id.get()).cloned() else {
+                continue;
+            };
+
+            let view = cast_box.rect;
+            let size = Size::<i32, Physical>::from((
+                view.size.w.round() as i32,
+                view.size.h.round() as i32,
+            ));
+            if size.w <= 0 || size.h <= 0 {
+                continue;
+            }
+
+            match cast.ensure_size(size) {
+                Ok(CastSizeChange::Ready) => (),
+                Ok(CastSizeChange::Pending) => continue,
+                Err(err) => {
+                    warn!("error updating stream size, stopping screencast: {err:?}");
+                    casts_to_stop.push(cast.session_id);
+                    continue;
+                }
+            }
+
+            if cast.check_time_and_schedule(output, target_presentation_time) {
+                continue;
+            }
+
+            let mut elements = Vec::new();
+            let mut ctx = RenderCtx {
+                renderer,
+                target: RenderTarget::Screencast,
+                xray: None,
+            };
+
+            let view_bounds = Rectangle::from_size(view.size)
+                .to_physical_precise_round(Scale::from(1.));
+            for (tile, pos) in self.layout.ocean().free().tiles_with_render_positions() {
+                let tile_rect = Rectangle::new(pos, tile.tile_size());
+                if tile_rect.intersection(view).is_none() {
+                    continue;
+                }
+
+                let tile_pos = pos - view.loc;
+                let xray_pos = XrayPos::new(tile_pos, 1.);
+                tile.render(ctx.r(), tile_pos, xray_pos, false, &mut |elem| {
+                    let Some(elem) = CropRenderElement::from_element(elem, scale, view_bounds)
+                    else {
+                        return;
+                    };
+                    let elem = MonitorInnerRenderElement::FreeWindow(elem);
+                    let elem =
+                        RescaleRenderElement::from_element(elem, Point::from((0, 0)), 1.);
+                    let elem = RelocateRenderElement::from_element(
+                        elem,
+                        Point::from((0, 0)),
+                        Relocate::Relative,
+                    );
+                    elements.push(CastRenderElement::from(OutputRenderElements::from(elem)));
+                });
+            }
+
+            let cursor_data =
+                CursorData::compute(&elements, elements.len(), Point::default(), scale);
+
+            if cast.dequeue_buffer_and_render(renderer, &elements, &cursor_data, size, scale) {
+                cast.record_frame_time(target_presentation_time);
+            }
+        }
+
+        self.casting.casts = casts;
+
+        for id in casts_to_stop {
+            self.stop_cast(id);
+        }
+    }
+
     pub fn render_windows_for_screen_cast(
         &mut self,
         renderer: &mut GlesRenderer,
@@ -636,6 +811,11 @@ impl Europa {
         let mut casts = mem::take(&mut self.casting.casts);
         for cast in &mut casts {
             if !cast.is_active() {
+                continue;
+            }
+
+            // Box casts are handled by render_box_casts.
+            if self.layout.ocean().cast(cast.stream_id.get()).is_some() {
                 continue;
             }
 
@@ -721,6 +901,7 @@ impl Europa {
             }
 
             let cast = self.casting.casts.swap_remove(i);
+            self.layout.ocean_mut().remove_cast(cast.stream_id.get());
             if let Err(err) = cast.stream.disconnect() {
                 warn!("error disconnecting stream: {err:?}");
             }

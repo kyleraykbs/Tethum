@@ -44,11 +44,13 @@ use self::move_grab::MoveGrab;
 use self::pick_color_grab::PickColorGrab;
 use self::pick_window_grab::PickWindowGrab;
 use self::camera_pan_grab::CameraPanGrab;
+use self::cast_box_grab::CastBoxGrab;
 use self::resize_grab::ResizeGrab;
 use self::spatial_movement_grab::SpatialMovementGrab;
 #[cfg(feature = "dbus")]
 use crate::dbus::freedesktop_a11y::KbMonBlock;
 use crate::layout::scrolling::ScrollDirection;
+use crate::layout::monitor::CastBoxHit;
 use crate::layout::{ActivateWindow, LayoutElement as _};
 use crate::europa::{CastTarget, PointerVisibility, State};
 use crate::ui::mru::{WindowMru, WindowMruUi};
@@ -58,6 +60,7 @@ use crate::utils::{center, get_monotonic_time, CastSessionId, ResizeEdge};
 
 pub mod backend_ext;
 pub mod camera_pan_grab;
+pub mod cast_box_grab;
 pub mod click_grab;
 pub mod move_grab;
 pub mod pick_color_grab;
@@ -3011,6 +3014,58 @@ impl State {
                 // FIXME: granular.
                 self.europa.queue_redraw_all();
                 return;
+            }
+
+            // Screencast boxes: drag the outline or the title to move the viewport, the
+            // bottom-right arrow to resize it (and with it the stream resolution). No modifier
+            // needed: these are compositor UI drawn above the window layer.
+            if !pointer.is_grabbed() {
+                let location = pointer.current_location();
+                if let Some((output, pos_within_output)) = self.europa.output_under(location) {
+                    let hit = self
+                        .europa
+                        .layout
+                        .monitor_for_output(output)
+                        .and_then(|mon| {
+                            mon.cast_box_under(
+                                self.europa.layout.ocean(),
+                                pos_within_output,
+                            )
+                        });
+                    if let Some(hit) = hit {
+                        let stream_id = match hit {
+                            CastBoxHit::Title(id)
+                            | CastBoxHit::Outline(id)
+                            | CastBoxHit::Resize(id) => id,
+                        };
+                        let original = self
+                            .europa
+                            .layout
+                            .ocean()
+                            .cast(stream_id)
+                            .map(|cast| cast.rect);
+                        if let Some(original) = original {
+                            let start_data = PointerGrabStartData {
+                                focus: None,
+                                button: button_code,
+                                location,
+                            };
+                            let start_data = AnyStartData::Pointer(start_data);
+                            let grab = CastBoxGrab::new(start_data, output.clone(), hit, original);
+                            pointer.set_grab(self, grab, serial, Focus::Clear);
+
+                            let icon = if matches!(hit, CastBoxHit::Resize(_)) {
+                                CursorIcon::NwseResize
+                            } else {
+                                CursorIcon::Grabbing
+                            };
+                            self.europa
+                                .cursor_manager
+                                .set_cursor_image(CursorImageStatus::Named(icon));
+                            return;
+                        }
+                    }
+                }
             }
 
             let is_overview_open = self.europa.layout.is_overview_open();

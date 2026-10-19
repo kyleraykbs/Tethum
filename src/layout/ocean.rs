@@ -4,7 +4,7 @@
 //! origin) or float as free windows. Outputs are **cameras** viewing a
 //! rectangle of the ocean; no window belongs to an output.
 
-use smithay::utils::{Logical, Point, Size};
+use smithay::utils::{Logical, Point, Size, Rectangle};
 
 use super::free::FreeSpace;
 use super::workspace::{Workspace, WorkspaceId};
@@ -122,15 +122,56 @@ pub struct IslandPlacement<'a, W: LayoutElement> {
 ///
 /// Every window is a free window at an ocean-absolute position. There are no islands,
 /// workspaces, columns, strips, placements, or monitor-owned stacks in this revision.
+/// A compositor-drawn box for an active screencast: the cast's viewport on the ocean.
+///
+/// The box *is* the capture: its rectangle is exactly what the stream shows and its size is the
+/// stream resolution, so moving or resizing the box moves/resizes what the remote viewer sees.
+#[derive(Debug, Clone, PartialEq)]
+pub struct CastBox {
+    pub stream_id: u64,
+    /// Title shown above the box ("screencast N").
+    pub title: String,
+    /// Ocean-absolute viewport rectangle.
+    pub rect: Rectangle<f64, Logical>,
+}
+
+impl CastBox {
+    /// Smallest allowed viewport side.
+    pub const MIN_SIDE: f64 = 64.;
+
+    /// A viewport moved by `delta` ocean units.
+    pub fn moved_rect(
+        rect: Rectangle<f64, Logical>,
+        delta: Point<f64, Logical>,
+    ) -> Rectangle<f64, Logical> {
+        Rectangle::new(rect.loc + delta, rect.size)
+    }
+
+    /// A viewport resized from its bottom-right corner by `delta` ocean units, clamped to
+    /// [`Self::MIN_SIDE`].
+    pub fn resized_rect(
+        rect: Rectangle<f64, Logical>,
+        delta: Point<f64, Logical>,
+    ) -> Rectangle<f64, Logical> {
+        let size = Size::from((
+            (rect.size.w + delta.x).max(Self::MIN_SIDE),
+            (rect.size.h + delta.y).max(Self::MIN_SIDE),
+        ));
+        Rectangle::new(rect.loc, size)
+    }
+}
+
 #[derive(Debug)]
 pub struct Ocean<W: LayoutElement> {
     free: FreeSpace<W>,
+    casts: Vec<CastBox>,
 }
 
 impl<W: LayoutElement> Default for Ocean<W> {
     fn default() -> Self {
         Self {
             free: FreeSpace::default(),
+            casts: Vec::new(),
         }
     }
 }
@@ -147,5 +188,44 @@ impl<W: LayoutElement> Ocean<W> {
 
     pub fn free_mut(&mut self) -> &mut FreeSpace<W> {
         &mut self.free
+    }
+
+    /// Every screencast box, in creation order.
+    pub fn casts(&self) -> &[CastBox] {
+        &self.casts
+    }
+
+    /// The box of one cast stream.
+    pub fn cast(&self, stream_id: u64) -> Option<&CastBox> {
+        self.casts.iter().find(|c| c.stream_id == stream_id)
+    }
+
+    /// Creates the box for a cast, or keeps the existing one (on re-announce).
+    ///
+    /// `seeded` is the viewport used the first time: the target's camera view or window rect.
+    pub fn upsert_cast(&mut self, stream_id: u64, title: String, seeded: Rectangle<f64, Logical>) {
+        if self.cast(stream_id).is_some() {
+            return;
+        }
+
+        self.casts.push(CastBox {
+            stream_id,
+            title,
+            rect: seeded,
+        });
+    }
+
+    /// Replaces a box's viewport (drag/resize), keeping its title.
+    pub fn set_cast_rect(&mut self, stream_id: u64, rect: Rectangle<f64, Logical>) -> bool {
+        let Some(cast) = self.casts.iter_mut().find(|c| c.stream_id == stream_id) else {
+            return false;
+        };
+        cast.rect = rect;
+        true
+    }
+
+    /// Drops the box of a stopped cast.
+    pub fn remove_cast(&mut self, stream_id: u64) {
+        self.casts.retain(|c| c.stream_id != stream_id);
     }
 }

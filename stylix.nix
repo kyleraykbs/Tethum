@@ -17,6 +17,7 @@ in
         theme = mkDefault config.stylix.cursor.name;
       };
       layout.focus-ring.enable = mkDefault false;
+      casts.color = mkDefault config.lib.stylix.colors.withHashtag.base0E;
       layout.border = with config.lib.stylix.colors.withHashtag; {
         enable = mkDefault true;
         active = mkDefault { color = base0D; };

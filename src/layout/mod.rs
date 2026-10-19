@@ -1544,6 +1544,10 @@ impl<W: LayoutElement> Layout<W> {
     }
 
     /// The ocean storage.
+    pub fn ocean_mut(&mut self) -> &mut Ocean<W> {
+        &mut self.ocean
+    }
+
     pub fn ocean(&self) -> &Ocean<W> {
         &self.ocean
     }
