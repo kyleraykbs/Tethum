@@ -408,3 +408,15 @@
   (arrow) without needing a modifier; `render_for_screen_cast` renders the ocean *through the
   box's rect* (crop+rescale+relocate of the free-window tiles) and sizes the stream from the box.
 - Reversible: yes
+
+## [2026-10-19] Portal picker gains a "Box" tab (default) on top of Window/Display
+- Decision (user): keep the existing Window and Display tabs, but add a third **Box** tab,
+  selected by default, which starts a cast of a *box* — an outline viewport on the ocean whose
+  size is the cast resolution ("allows you to set the resolution of the cast"). The box is then
+  draggable/resizable on the ocean per the screencast-box spec above; resizing changes the stream
+  resolution and renegotiates via `Cast::ensure_size`.
+- Prerequisite uncovered while diagnosing OBS: the session currently runs the real
+  xdg-desktop-portal-gnome as the ScreenCast backend, so the fork's own picker never appears and
+  its portal was not serving ScreenCast at all. The Box tab requires the fork's backend to be the
+  active ScreenCast backend (`resources/europa-portals.conf` + not running the gnome portal).
+- Reversible: yes

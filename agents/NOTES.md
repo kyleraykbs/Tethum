@@ -150,3 +150,17 @@ Remaining diffs observed for this group (start here next pass):
   in the handlers silently skips them; use `Europa::queue_redraw_for_window` /
   `State::queue_redraw_for_popup`. Symptom: a client commits (typing, progress) but the screen
   only updates when the camera moves.
+
+## Portal ScreenCast: front-end caches AvailableSourceTypes=0 at session start (2026-10-19)
+- Symptom: OBS offers no "Screen Capture (PipeWire)" source; Discord still shows the picker.
+- Cause: `org.freedesktop.portal.Desktop` reported `AvailableSourceTypes=0` and
+  `AvailableCursorModes=0` while the actual ScreenCast backend
+  (`org.freedesktop.impl.portal.desktop.gnome`, the real xdg-desktop-portal-gnome 50 in this
+  session) reports 7/7. The front-end queried the backend before it was ready and cached zero.
+- Immediate fix: `systemctl --user restart xdg-desktop-portal.service` — properties become 7/7 and
+  OBS shows the PipeWire source again.
+- Durable fix belongs in the session setup (portal after the impl backends, or a restart at
+  session start). Also note: the *real* gnome portal currently owns the ScreenCast backend, so
+  the fork's own portal backend (`xdp-gnome-screencast`) is not in use — it must be made the
+  active backend (portals.conf + dropping xdg-desktop-portal-gnome) for the fork's own picker
+  and the cast Box tab to exist at all.
