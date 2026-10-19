@@ -4839,18 +4839,22 @@ impl Europa {
         };
 
         let layer_map = layer_map_for_output(output);
-        let mut layers = Vec::new();
-        self.render_layer_normal(
-            ctx.r(),
-            None,
-            &layer_map,
-            Layer::Background,
-            XrayPos::default(),
-            false,
-            &mut |elem| layers.push(elem),
-        );
-        for elem in layers {
-            push(elem.into());
+        // Both groups: surfaces *not* placed within the backdrop, then the backdrop group
+        // (the wallpaper usually lives here), matching `render_inner`'s stacking.
+        for for_backdrop in [false, true] {
+            let mut layers = Vec::new();
+            self.render_layer_normal(
+                ctx.r(),
+                None,
+                &layer_map,
+                Layer::Background,
+                XrayPos::default(),
+                for_backdrop,
+                &mut |elem| layers.push(elem),
+            );
+            for elem in layers {
+                push(elem.into());
+            }
         }
 
         push(

@@ -820,10 +820,11 @@ impl Europa {
                     Some(mon) => mon.view_size(),
                     None => view.size,
                 };
-                let cover = (frame.w / out_size.w).max(frame.h / out_size.h);
+                // Stream pixels per output logical unit: cover the box in both axes.
+                let scale = (view.size.w / out_size.w).max(view.size.h / out_size.h) * zoom;
                 let offset = Point::from((
-                    (frame.w - out_size.w * cover) / 2.,
-                    (frame.h - out_size.h * cover) / 2.,
+                    (frame.w - out_size.w * scale) / 2.,
+                    (frame.h - out_size.h * scale) / 2.,
                 ))
                 .to_physical_precise_round(render_scale);
 
@@ -838,7 +839,6 @@ impl Europa {
                     &source,
                     &mut |elem| background.push(elem),
                 );
-                let scale = cover * zoom;
                 for elem in background {
                     let elem = RescaleRenderElement::from_element(
                         elem,
