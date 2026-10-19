@@ -356,3 +356,14 @@
   is active — grabs do their own scaling). Absolute coordinates were already unscaled, so clients
   dragging via `wl_pointer.relative_motion` accumulated the zoom error.
 - Reversible: yes
+
+## [2026-10-19] Launcher apps open on the camera under the pointer
+- `send_initial_configure`'s last-resort monitor was the *active* one, which is why the commit
+  path's cursor-based target (added earlier) was dead code: by mapping time the output was
+  already pinned to the last keyboard-focused camera. The fallback now resolves the output under
+  the pointer first (resolved before the `unmapped_windows` borrow), keeping rules, fullscreen
+  requests and parent-following priorities above it.
+- Verified with wev inside a nested instance at zoom 2 that client pointer coordinates are exact
+  (enter position matched `ocean_to_output` of the window rect to sub-pixel): the reported
+  click-drag drift is not a coordinate-conversion bug.
+- Reversible: yes

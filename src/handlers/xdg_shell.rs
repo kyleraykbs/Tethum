@@ -1077,6 +1077,10 @@ impl State {
     pub fn send_initial_configure(&mut self, toplevel: &ToplevelSurface) {
         let _span = tracy_client::span!("State::send_initial_configure");
 
+        // Launcher-spawned apps should appear on the camera being looked at rather than on
+        // whichever one last took keyboard focus. Resolved before the unmapped borrow below.
+        let cursor_output = self.europa.output_under_cursor();
+
         let Some(unmapped) = self.europa.unmapped_windows.get_mut(toplevel.wl_surface()) else {
             error!("window must be present in unmapped_windows in send_initial_configure()");
             return;
@@ -1137,6 +1141,14 @@ impl State {
                 .and_then(|(_win, output)| output)
                 .and_then(|o| self.europa.layout.monitor_for_output(o))
                 .map(|mon| (mon, true))
+        });
+
+        // If not, use the monitor under the pointer.
+        let mon = mon.or_else(|| {
+            cursor_output
+                .as_ref()
+                .and_then(|output| self.europa.layout.monitor_for_output(output))
+                .map(|mon| (mon, false))
         });
 
         // If not, use the active monitor.
