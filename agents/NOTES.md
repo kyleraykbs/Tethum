@@ -194,3 +194,11 @@ Remaining diffs observed for this group (start here next pass):
   `elements.len()` unless every element really is a cursor element.
 - Debug the live session cheaply: `journalctl --user -b | grep -E "record_monitor|param_changed|error rendering cursor"`.
   Debug logging is on in the session; that log is how this was found.
+
+## Cast band vs the pinned background (2026-10-19)
+- The box's background pin (the monitor's background layers + backdrop colour) is scaled to *cover*
+  the fitted content, which overflows on the short axis — and that overflow painted over the band,
+  so bands looked like wallpaper however `casts { band-color }` was set.
+- Fix: the pinned background elements are wrapped in a `CropRenderElement` bound to the fitted
+  content rect in frame pixels (`content_bounds`), so the band stays the flat band colour pushed
+  last. `CastRenderElement` gained `CroppedPinnedOutput`; the now-unused `PinnedOutput` is gone.

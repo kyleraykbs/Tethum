@@ -511,3 +511,10 @@
   grabbed the box while the eye saw the window on top of it. Drawing order now matches input. The
   box interior stays pass-through: only outline/title/arrow grab.
 - Reversible: yes
+
+## [2026-10-19] The pinned background is clipped to the fitted content
+- Decision: the box's background element chain is crop(relocate(rescale(background))) with the crop
+  = the fitted content rect in frame pixels.
+- Why: "cover" overflows on the short axis, and the overflow was painting the band, so the band
+  colour was invisible around a non-16:9 box (user: "at the edges it still shows wallpaper").
+- Reversible: yes

@@ -853,6 +853,13 @@ impl Europa {
                     )))
                 .to_physical_precise_round(render_scale);
 
+                // Covering the content overflows on one axis (the background is 16:9 like the
+                // monitor); that overflow must not paint over the band, which keeps band-color.
+                let content_bounds = Rectangle::new(
+                    offset_px,
+                    content.to_physical_precise_round(render_scale),
+                );
+
                 let mut background = Vec::new();
                 let mut ctx_bg = RenderCtx {
                     renderer,
@@ -875,6 +882,11 @@ impl Europa {
                         wall_offset,
                         Relocate::Relative,
                     );
+                    let Some(elem) =
+                        CropRenderElement::from_element(elem, render_scale, content_bounds)
+                    else {
+                        continue;
+                    };
                     elements.push(CastRenderElement::from(elem));
                 }
             }
@@ -1085,7 +1097,10 @@ europa_render_elements! {
         Window = WindowCastRenderElements<R>,
         Pointer = PointerRenderElements<R>,
         RelocatedPointer = RelocateRenderElement<PointerRenderElements<R>>,
-        PinnedOutput = RelocateRenderElement<RescaleRenderElement<OutputRenderElements<R>>>,
+        // Background pinned to the fitted content, clipped to it so the band stays band-color.
+        CroppedPinnedOutput = CropRenderElement<
+            RelocateRenderElement<RescaleRenderElement<OutputRenderElements<R>>>,
+        >,
     }
 }
 
