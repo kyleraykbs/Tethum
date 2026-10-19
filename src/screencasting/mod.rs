@@ -12,7 +12,7 @@ use smithay::backend::renderer::gles::GlesRenderer;
 use smithay::desktop::Window;
 use smithay::output::Output;
 use smithay::reexports::gbm::Modifier;
-use smithay::utils::{DeviceFd, Physical, Point, Rectangle, Scale, Size};
+use smithay::utils::{DeviceFd, Logical, Physical, Point, Rectangle, Scale, Size};
 use zbus::object_server::SignalEmitter;
 
 use crate::dbus::mutter_screen_cast::{self, CursorMode, ScreenCastToEuropa, StreamTargetId};
@@ -57,6 +57,38 @@ pub struct PendingCast {
     pub stream_id: CastStreamId,
     pub cursor_mode: CursorMode,
     pub signal_ctx: SignalEmitter<'static>,
+}
+
+/// The resolution a box cast asks the consumer for when it starts, in stream pixels (width,
+/// height).
+///
+/// Fixed on purpose: one size per cast, asked for once, so moving or resizing a box can never
+/// renegotiate the stream mid-flight. (Before this, each box resize asked the consumer for a new
+/// size; a consumer that kept its own size left the stream stuck on the last frame it had painted,
+/// at the old size, inside the new frame.) If a consumer insists on its own size instead, that
+/// size is adopted once and the box is fitted into it — see `Cast::negotiated_size` and
+/// [`fit_capture_in_frame`].
+pub const CAST_RESOLUTION: (i32, i32) = (1280, 720);
+
+/// Fits a box's capture rectangle into the stream's frame (normally [`CAST_RESOLUTION`]).
+///
+/// The content's long axis fills the frame and the result is centred, so the short axis leaves a
+/// flat band on both sides. Returns the stream pixels per ocean unit, and the content's top-left
+/// corner in stream pixels.
+fn fit_capture_in_frame(
+    frame: Size<i32, Physical>,
+    capture: Size<f64, Logical>,
+) -> Option<(f64, Point<f64, Logical>)> {
+    if capture.w <= 0. || capture.h <= 0. {
+        return None;
+    }
+
+    let frame = Size::<f64, Logical>::from((frame.w as f64, frame.h as f64));
+    let scale = (frame.w / capture.w).min(frame.h / capture.h);
+    let content = capture.upscale(scale);
+    let offset = Point::from(((frame.w - content.w) / 2., (frame.h - content.h) / 2.));
+
+    Some((scale, offset))
 }
 
 impl Screencasting {
@@ -270,13 +302,6 @@ impl State {
     fn seed_cast_box(&mut self, stream_id: CastStreamId, target: &CastTarget, title: String) {
         let stream_id = stream_id.get();
 
-        let zoom = self
-            .europa
-            .layout
-            .active_monitor_ref()
-            .map(|mon| mon.view_zoom())
-            .unwrap_or(1.);
-
         let seeded = match target {
             CastTarget::Nothing => {
                 self.europa.layout.ocean_mut().remove_cast(stream_id);
@@ -304,7 +329,7 @@ impl State {
         self.europa
             .layout
             .ocean_mut()
-            .upsert_cast(stream_id, title, seeded, zoom);
+            .upsert_cast(stream_id, title, seeded);
     }
 
     pub fn set_dynamic_cast_target(&mut self, target: CastTarget) {
@@ -377,19 +402,19 @@ impl State {
         let _span = tracy_client::span!("State::start_pending_dynamic_casts");
 
         // We don't stop dynamic casts on missing output/window.
-        let (size, refresh) = match target {
+        let refresh = match target {
             CastTarget::Nothing => panic!("dynamic cast starting target must not be Nothing"),
             CastTarget::Output { output, .. } => {
                 let Some(output) = output.upgrade() else {
                     return;
                 };
-                cast_params_for_output(&output)
+                output_refresh(&output)
             }
             CastTarget::Window { id } => {
-                let Some((size, refresh)) = self.europa.cast_params_for_window(*id) else {
+                let Some(refresh) = self.europa.cast_refresh_for_window(*id) else {
                     return;
                 };
-                (size, refresh)
+                refresh
             }
         };
 
@@ -421,7 +446,7 @@ impl State {
                 pending.session_id,
                 pending.stream_id,
                 target.clone(),
-                size,
+                Size::from(CAST_RESOLUTION),
                 refresh,
                 alpha,
                 pending.cursor_mode,
@@ -464,7 +489,7 @@ impl State {
                 let _span = tracy_client::span!("StartCast");
                 let _span = debug_span!("StartCast", %session_id, %stream_id).entered();
 
-                let (target, size, refresh, alpha) = match target {
+                let (target, refresh, alpha) = match target {
                     StreamTargetId::Output { name } => {
                         let global_space = &self.europa.global_space;
                         let output = global_space.outputs().find(|out| out.name() == name);
@@ -474,8 +499,8 @@ impl State {
                             return;
                         };
 
-                        let (size, refresh) = cast_params_for_output(output);
-                        (CastTarget::output(output), size, refresh, false)
+                        let refresh = output_refresh(output);
+                        (CastTarget::output(output), refresh, false)
                     }
                     StreamTargetId::Window { id }
                         if id == self.europa.casting.dynamic_cast_id_for_portal.get() =>
@@ -490,12 +515,12 @@ impl State {
                         return;
                     }
                     StreamTargetId::Window { id } => {
-                        let Some((size, refresh)) = self.europa.cast_params_for_window(id) else {
+                        let Some(refresh) = self.europa.cast_refresh_for_window(id) else {
                             warn!("error starting screencast: requested window is missing");
                             self.europa.stop_cast(session_id);
                             return;
                         };
-                        (CastTarget::Window { id }, size, refresh, true)
+                        (CastTarget::Window { id }, refresh, true)
                     }
                 };
 
@@ -514,7 +539,7 @@ impl State {
                     session_id,
                     stream_id,
                     target,
-                    size,
+                    Size::from(CAST_RESOLUTION),
                     refresh,
                     alpha,
                     cursor_mode,
@@ -711,13 +736,14 @@ impl Europa {
         }
     }
 
-    /// Renders every box cast: the ocean seen through the box's own camera.
+    /// Renders every box cast: the ocean seen through the box's own camera, fitted into the
+    /// stream's negotiated size.
     ///
-    /// The box is independent of every monitor camera. Its rect is the ocean region; `zoom` is
-    /// the frozen pixels-per-ocean-unit (taken from the camera at creation), so the stream is
-    /// exactly what the box showed then, and resizing the box reveals more ocean at the same
-    /// scale. Element order is top-to-bottom (the damage tracker reverses it), so the backdrop
-    /// goes last.
+    /// The box is independent of every monitor camera. Its rect is the ocean region it captures;
+    /// that region is scaled to fit the stream frame (long axis filling the frame, centred), so
+    /// the stream size — [`CAST_RESOLUTION`] unless a consumer imposed its own — is settled once
+    /// at cast start and resizing a box only changes what the stream shows. Element order is
+    /// top-to-bottom (the damage tracker reverses it), so the backdrop goes last.
     fn render_box_casts(
         &mut self,
         renderer: &mut GlesRenderer,
@@ -727,13 +753,11 @@ impl Europa {
         let _span = tracy_client::span!("Europa::render_box_casts");
 
         let render_scale = Scale::from(1.);
-        let backdrop = {
-            let color = self.config.borrow().overview.backdrop_color;
-            Color32F::from(color.to_array_unpremul())
-        };
+        // Flat black behind everything, so the band the fitted content does not reach stays
+        // background.
+        let backdrop = Color32F::from([0., 0., 0., 1.]);
 
         let mut casts = mem::take(&mut self.casting.casts);
-        let mut casts_to_stop = vec![];
 
         for cast in &mut casts {
             if !cast.is_active() {
@@ -744,27 +768,19 @@ impl Europa {
                 continue;
             };
 
-            // The box rectangle is the capture area: dragging pans it, resizing enlarges it.
+            // The box rectangle is the capture area: dragging pans it, resizing enlarges it. It is
+            // fitted into the stream's size, so both only change what the stream shows.
             let view = cast_box.rect;
-            let zoom = cast_box.zoom.max(0.01);
-            let frame = view.size.upscale(zoom);
-            let size = Size::<i32, Physical>::from((
-                frame.w.round() as i32,
-                frame.h.round() as i32,
-            ));
-            if size.w <= 0 || size.h <= 0 {
+            let Some(frame) = cast.negotiated_size() else {
+                // Still negotiating the stream size with the consumer.
                 continue;
-            }
-
-            match cast.ensure_size(size) {
-                Ok(CastSizeChange::Ready) => (),
-                Ok(CastSizeChange::Pending) => continue,
-                Err(err) => {
-                    warn!("error updating stream size, stopping screencast: {err:?}");
-                    casts_to_stop.push(cast.session_id);
-                    continue;
-                }
-            }
+            };
+            let frame_size = Size::<f64, Logical>::from((frame.w as f64, frame.h as f64));
+            let Some((scale, offset)) = fit_capture_in_frame(frame, view.size) else {
+                continue;
+            };
+            let content = view.size.upscale(scale);
+            let offset_px = offset.to_physical_precise_round(render_scale);
 
             if cast.check_time_and_schedule(output, target_presentation_time) {
                 continue;
@@ -798,19 +814,20 @@ impl Europa {
                     let elem = RescaleRenderElement::from_element(
                         elem,
                         Point::from((0, 0)),
-                        zoom,
+                        scale,
                     );
                     let elem = RelocateRenderElement::from_element(
                         elem,
-                        Point::from((0, 0)),
+                        offset_px,
                         Relocate::Relative,
                     );
                     elements.push(CastRenderElement::from(OutputRenderElements::from(elem)));
                 });
             }
 
-            // The monitor's wallpaper pinned to the box frame: the whole box is filled with the
-            // visual capture area, and unlike the ocean windows it never pans.
+            // The monitor's wallpaper pinned to the box's fitted content: it fills the capture
+            // area with the monitor's background and, unlike the ocean windows, never pans. The
+            // band around the content stays flat background.
             if let Some(source) = self
                 .layout
                 .active_monitor_ref()
@@ -818,14 +835,15 @@ impl Europa {
             {
                 let out_size = match self.layout.monitor_for_output(&source) {
                     Some(mon) => mon.view_size(),
-                    None => view.size,
+                    None => content,
                 };
-                // Stream pixels per output logical unit: cover the box in both axes.
-                let scale = (view.size.w / out_size.w).max(view.size.h / out_size.h) * zoom;
-                let offset = Point::from((
-                    (frame.w - out_size.w * scale) / 2.,
-                    (frame.h - out_size.h * scale) / 2.,
-                ))
+                // Stream pixels per output logical unit: cover the content in both axes.
+                let wall_scale = (content.w / out_size.w).max(content.h / out_size.h);
+                let wall_offset = (offset
+                    + Point::from((
+                        (content.w - out_size.w * wall_scale) / 2.,
+                        (content.h - out_size.h * wall_scale) / 2.,
+                    )))
                 .to_physical_precise_round(render_scale);
 
                 let mut background = Vec::new();
@@ -843,11 +861,11 @@ impl Europa {
                     let elem = RescaleRenderElement::from_element(
                         elem,
                         Point::from((0, 0)),
-                        scale,
+                        wall_scale,
                     );
                     let elem = RelocateRenderElement::from_element(
                         elem,
-                        offset,
+                        wall_offset,
                         Relocate::Relative,
                     );
                     elements.push(CastRenderElement::from(elem));
@@ -855,7 +873,7 @@ impl Europa {
             }
 
             // Flat backdrop beneath everything, covering the whole frame.
-            let backdrop_buffer = SolidColorBuffer::new(frame, backdrop);
+            let backdrop_buffer = SolidColorBuffer::new(frame_size, backdrop);
             let elem = SolidColorRenderElement::from_buffer(
                 &backdrop_buffer,
                 Point::from((0., 0.)),
@@ -867,17 +885,13 @@ impl Europa {
             let cursor_data =
                 CursorData::compute(&elements, elements.len(), Point::default(), render_scale);
 
-            if cast.dequeue_buffer_and_render(renderer, &elements, &cursor_data, size, render_scale)
+            if cast.dequeue_buffer_and_render(renderer, &elements, &cursor_data, frame, render_scale)
             {
                 cast.record_frame_time(target_presentation_time);
             }
         }
 
         self.casting.casts = casts;
-
-        for id in casts_to_stop {
-            self.stop_cast(id);
-        }
     }
 
     pub fn render_windows_for_screen_cast(
@@ -1036,28 +1050,20 @@ impl Europa {
         }
     }
 
-    fn cast_params_for_window(&self, window_id: u64) -> Option<(Size<i32, Physical>, u32)> {
+    /// The refresh rate a window cast should run at: its output's.
+    fn cast_refresh_for_window(&self, window_id: u64) -> Option<u32> {
         let (_, mapped) = self
             .layout
             .windows()
             .find(|(_, m)| m.id().get() == window_id)?;
         let output = self.casting.mapped_cast_output.get(&mapped.window)?;
-        let scale = Scale::from(output.current_scale().fractional_scale());
-        let bbox = mapped
-            .window
-            .bbox_with_popups()
-            .to_physical_precise_up(scale);
-        let refresh = output.current_mode().unwrap().refresh as u32;
-        Some((bbox.size, refresh))
+        Some(output.current_mode().unwrap().refresh as u32)
     }
 }
 
-fn cast_params_for_output(output: &Output) -> (Size<i32, Physical>, u32) {
-    let mode = output.current_mode().unwrap();
-    let transform = output.current_transform();
-    let size = transform.transform_size(mode.size);
-    let refresh = mode.refresh as u32;
-    (size, refresh)
+/// The refresh rate an output cast should run at.
+fn output_refresh(output: &Output) -> u32 {
+    output.current_mode().unwrap().refresh as u32
 }
 
 europa_render_elements! {
@@ -1067,5 +1073,50 @@ europa_render_elements! {
         Pointer = PointerRenderElements<R>,
         RelocatedPointer = RelocateRenderElement<PointerRenderElements<R>>,
         PinnedOutput = RelocateRenderElement<RescaleRenderElement<OutputRenderElements<R>>>,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn close(a: f64, b: f64) -> bool {
+        (a - b).abs() < 1e-9
+    }
+
+    /// A capture with the frame's aspect fills it exactly; anything else fills the long axis and
+    /// is centred, leaving even bands on the short axis.
+    #[test]
+    fn cast_capture_fits_the_resolution() {
+        let frame = Size::from(CAST_RESOLUTION);
+
+        let (scale, offset) = fit_capture_in_frame(frame, Size::from((1600., 900.))).unwrap();
+        assert!(close(scale, 0.8), "scale {scale}");
+        assert!(
+            close(offset.x, 0.) && close(offset.y, 0.),
+            "16:9 capture covers the frame exactly, got {offset:?}"
+        );
+
+        // Square capture: the short (vertical) axis fills the frame, bands on the sides.
+        let (scale, offset) = fit_capture_in_frame(frame, Size::from((512., 512.))).unwrap();
+        assert!(close(scale, 720. / 512.), "scale {scale}");
+        assert!(
+            close(offset.x, 280.) && close(offset.y, 0.),
+            "square capture is centred horizontally, got {offset:?}"
+        );
+
+        // Very wide capture: the long (horizontal) axis fills the frame, bands top and bottom.
+        let (scale, offset) = fit_capture_in_frame(frame, Size::from((2560., 720.))).unwrap();
+        assert!(close(scale, 0.5), "scale {scale}");
+        assert!(
+            close(offset.x, 0.) && close(offset.y, 180.),
+            "wide capture is centred vertically, got {offset:?}"
+        );
+
+        assert_eq!(
+            fit_capture_in_frame(frame, Size::from((0., 100.))),
+            None,
+            "a collapsed capture has nothing to fit"
+        );
     }
 }

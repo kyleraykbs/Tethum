@@ -124,9 +124,9 @@ pub struct IslandPlacement<'a, W: LayoutElement> {
 /// workspaces, columns, strips, placements, or monitor-owned stacks in this revision.
 /// A compositor-drawn box for an active screencast: the cast's viewport on the ocean.
 ///
-/// The box *is* the capture: its rectangle is exactly the ocean area the stream shows, so moving
-/// or resizing the box moves/resizes what the remote viewer sees. `zoom` (stream pixels per
-/// ocean unit) is frozen at creation so no monitor camera can rescale the feed.
+/// The box *is* the capture: its rectangle is the ocean area the stream shows, scaled to fit the
+/// stream's fixed resolution (see `screencasting::CAST_RESOLUTION`). Moving or resizing the box
+/// changes what the remote viewer sees, never the stream's size.
 #[derive(Debug, Clone, PartialEq)]
 pub struct CastBox {
     pub stream_id: u64,
@@ -134,11 +134,6 @@ pub struct CastBox {
     pub title: String,
     /// Ocean-absolute viewport rectangle: the capture area.
     pub rect: Rectangle<f64, Logical>,
-    /// Stream pixels per ocean unit, frozen when the box is created.
-    ///
-    /// The box is its own camera: dragging or resizing it changes `rect`, while this zoom keeps
-    /// the feed stable no matter what any monitor camera does.
-    pub zoom: f64,
 }
 
 impl CastBox {
@@ -209,13 +204,7 @@ impl<W: LayoutElement> Ocean<W> {
     /// Creates the box for a cast, or keeps the existing one (on re-announce).
     ///
     /// `seeded` is the viewport used the first time: the target's camera view or window rect.
-    pub fn upsert_cast(
-        &mut self,
-        stream_id: u64,
-        title: String,
-        seeded: Rectangle<f64, Logical>,
-        zoom: f64,
-    ) {
+    pub fn upsert_cast(&mut self, stream_id: u64, title: String, seeded: Rectangle<f64, Logical>) {
         if self.cast(stream_id).is_some() {
             return;
         }
@@ -223,9 +212,7 @@ impl<W: LayoutElement> Ocean<W> {
         self.casts.push(CastBox {
             stream_id,
             title,
-
             rect: seeded,
-            zoom,
         });
     }
 

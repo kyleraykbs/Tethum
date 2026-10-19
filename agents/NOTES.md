@@ -164,3 +164,17 @@ Remaining diffs observed for this group (start here next pass):
   the fork's own portal backend (`xdp-gnome-screencast`) is not in use — it must be made the
   active backend (portals.conf + dropping xdg-desktop-portal-gnome) for the fork's own picker
   and the cast Box tab to exist at all.
+
+## PipeWire cast sizes: never change them mid-stream (2026-10-19)
+- `Cast::ensure_size` asks the consumer for a new size via `stream.update_params`, moving the state
+  to `ResizePending`. `param_changed` then accepts a proposed format **only** if its size equals
+  the pending request; anything else logs `wrong size, waiting` and returns — the cast stays in
+  `ResizePending` and skips rendering (`stream size still hasn't changed, skipping frame`).
+- So a consumer that keeps its own size (Discord/OBS negotiate their own) pins the stream: its
+  video element follows the newly *announced* size while the last painted frame is still the old
+  size — the picture sits in a corner of a bigger, otherwise black canvas. Symptom looked like
+  "two separate sizes: the canvas resizes, the content doesn't".
+- Box casts therefore use one fixed `CAST_RESOLUTION` (1280x720), requested at start and every
+  frame, and fit the box's capture rect into it. Do not reintroduce per-frame size changes.
+- Cheap live probe: `pw-dump |` the europa node's negotiated format size, and `europa msg casts`
+  (it does *not* print the box rect or stream size, only session/stream/target/node).

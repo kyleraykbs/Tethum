@@ -1042,7 +1042,6 @@ fn cast_box_hits_follow_the_camera() {
         7,
         "screencast 1".to_owned(),
         Rectangle::new(Point::from((100., 100.)), Size::from((300., 200.))),
-        1.,
     );
 
     for zoom in [1., 2., 0.5] {

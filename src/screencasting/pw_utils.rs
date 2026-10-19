@@ -553,6 +553,13 @@ impl PipeWire {
 
                         let format_size = Size::from((format.size().width, format.size().height));
 
+                        let format_has_alpha = format.format() == VideoFormat::BGRA;
+                        let fourcc = if format_has_alpha {
+                            Fourcc::Argb8888
+                        } else {
+                            Fourcc::Xrgb8888
+                        };
+
                         let state = &mut inner.state;
                         if format_size != state.expected_format_size() {
                             if !matches!(&*state, CastState::ResizePending { .. }) {
@@ -561,16 +568,30 @@ impl PipeWire {
                                 return;
                             }
 
-                            debug!("wrong size, waiting");
+                            // The consumer insisted on a different size than we asked for. Take
+                            // it: the cast renders at whatever size the stream ends up at, so
+                            // this is a valid agreement, and waiting here would stall the stream
+                            // forever. Re-announce with its size so it can fixate.
+                            debug!("consumer proposed {format_size:?}, adopting it as the stream size");
+
+                            *state = CastState::ResizePending {
+                                pending_size: format_size,
+                            };
+
+                            make_params!(
+                                params,
+                                &formats,
+                                format_size,
+                                inner.refresh,
+                                format_has_alpha
+                            );
+                            if let Err(err) = stream.update_params(&mut params) {
+                                warn!("error updating stream params: {err:?}");
+                                stop_cast();
+                            }
+
                             return;
                         }
-
-                        let format_has_alpha = format.format() == VideoFormat::BGRA;
-                        let fourcc = if format_has_alpha {
-                            Fourcc::Argb8888
-                        } else {
-                            Fourcc::Xrgb8888
-                        };
 
                         let max_frame_rate = format.max_framerate();
                         let min_frame_time = Duration::from_micros(
@@ -963,6 +984,17 @@ impl Cast {
 
     pub fn node_id(&self) -> Option<u32> {
         self.inner.borrow().node_id
+    }
+
+    /// The size the stream is currently negotiated at, if it is ready to render.
+    ///
+    /// Box casts render at this size, never at a size they asked for, so the frame always matches
+    /// the buffers the consumer hands us. `None` while the size is still being negotiated.
+    pub fn negotiated_size(&self) -> Option<Size<i32, Physical>> {
+        match self.inner.borrow().state {
+            CastState::Ready { size, .. } => Some(Size::from((size.w as i32, size.h as i32))),
+            _ => None,
+        }
     }
 
     pub fn ensure_size(&self, size: Size<i32, Physical>) -> anyhow::Result<CastSizeChange> {

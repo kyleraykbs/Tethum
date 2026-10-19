@@ -450,3 +450,25 @@
   tracker reverses it); earlier revisions pushed the backdrop first and it painted over windows.
   Boxes are user-owned: target re-announces never re-seed an existing rect.
 - Reversible: yes
+
+## [2026-10-19] Cast boxes: one fixed stream resolution, capture fitted into it (supersedes the box-sized stream)
+- Decision (user): every box cast streams at a **fixed resolution** — `CAST_RESOLUTION` = 1280×720
+  (`screencasting/mod.rs`), handed to `PipeWire::start_cast` and requested by every frame, so the
+  size is negotiated once at cast start and never again. The box's `rect` stays the capture area,
+  but it is now *scaled to fit* that frame: the content's long axis fills the frame, the content is
+  centred, and the band on the short axis stays flat black. `CastBox` loses `zoom`.
+- Why: the old model sized the stream from the box (`rect.size * zoom`) and asked the consumer for
+  a new size on every box change. `pw_utils`'s `param_changed` accepts a consumer-proposed format
+  only if it equals the pending request (`wrong size, waiting`), so a consumer that keeps its own
+  size pins the stream on the last painted frame at the old size while its video element resizes —
+  the user's "two sizes" report (content stuck in a corner of a bigger canvas).
+- Why black: user asked for "black as the background", so the cast frame no longer reads
+  `overview.backdrop-color`. The monitor background (wallpaper + backdrop colour) is still pinned,
+  but only across the *fitted content* — the band around it stays black (set
+  `overview { backdrop-color }` if a matching band is wanted instead).
+- Consequences: resizing a box to a different aspect letterboxes instead of renegotiating; the
+  stream resolution is now constant per cast (good for OBS/Discord); a resize can never stall the
+  stream. The `casts` IPC response exposes neither the box nor the stream size.
+- Tests: `cast_capture_fits_the_resolution` (fit, centring, band math, collapsed capture);
+  `cast_box_moves_and_resizes` / `cast_box_hits_follow_the_camera` unchanged apart from seeding.
+- Reversible: yes
