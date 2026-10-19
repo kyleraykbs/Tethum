@@ -133,6 +133,11 @@ pub struct CastBox {
     pub title: String,
     /// Ocean-absolute viewport rectangle.
     pub rect: Rectangle<f64, Logical>,
+    /// Stream pixels per ocean unit, frozen when the box is created.
+    ///
+    /// The box is its own camera: dragging or resizing it changes `rect`, while this zoom keeps
+    /// the feed stable no matter what any monitor camera does.
+    pub zoom: f64,
 }
 
 impl CastBox {
@@ -203,7 +208,13 @@ impl<W: LayoutElement> Ocean<W> {
     /// Creates the box for a cast, or keeps the existing one (on re-announce).
     ///
     /// `seeded` is the viewport used the first time: the target's camera view or window rect.
-    pub fn upsert_cast(&mut self, stream_id: u64, title: String, seeded: Rectangle<f64, Logical>) {
+    pub fn upsert_cast(
+        &mut self,
+        stream_id: u64,
+        title: String,
+        seeded: Rectangle<f64, Logical>,
+        zoom: f64,
+    ) {
         if self.cast(stream_id).is_some() {
             return;
         }
@@ -212,6 +223,7 @@ impl<W: LayoutElement> Ocean<W> {
             stream_id,
             title,
             rect: seeded,
+            zoom,
         });
     }
 

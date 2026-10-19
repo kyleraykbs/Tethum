@@ -438,10 +438,12 @@
   repo. Every display/window cast gets a box instead, whose size is the stream resolution —
   resizing on the ocean is the resolution control.
 
-- Final model (2026-10-19, third live report): a box renders the monitor's *full composition*
-  (backdrop, wallpaper, bar, windows, cursor) with the camera *pinned to the box's ocean rect*:
-  every composition element is mapped `box_local = S*(ocean(output_pos) - box.loc)` where
-  `ocean(p) = home + pan + (center + (p-center)/camera_zoom)/overview_zoom`. The pan cancels, so
-  the feed is a photograph of the ocean at that rect — dragging/panning your own camera never
-  moves it, while resizing the box reveals more of that fixed region, filled with the wallpaper
-  and windows. Stream is 1:1 with ocean units: box ocean size = stream resolution.
+- Own-camera model (2026-10-19, fourth live report): a box is an *independent camera* over the
+  ocean, never a screen capture. `CastBox` carries a frozen `zoom` (pixels per ocean unit, taken
+  from the camera at creation); the stream renders free windows at
+  `(ocean_pos - rect.loc) * zoom` over a backdrop fill, so the feed equals what the box's region
+  showed at creation and resizing reveals more ocean at the same scale. Nothing derives from the
+  monitors' live cameras: panning/zooming them cannot move the feed. Element order is
+  top-to-bottom (damage tracker reverses), so the backdrop is pushed last — earlier revisions put
+  it first and it covered the windows. Boxes are user-owned: target re-announces never re-seed an
+  existing rect. Screen-fixed chrome (wallpaper, bar, cursor) is not part of a box capture.
