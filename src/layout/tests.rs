@@ -874,6 +874,32 @@ fn focus_moves_spatially() {
     layout.verify_invariants();
 }
 
+/// Client coordinates stay unscaled at any camera zoom.
+#[test]
+fn pointer_focus_location_keeps_client_coordinates_unzoomed() {
+    let mut layout = check_ops([Op::AddOutput(1)]);
+    let output = layout.outputs().find(|o| o.name() == "output1").unwrap().clone();
+
+    let content_origin = Point::from((100., 50.));
+    let cursor = Point::from((300., 250.));
+
+    // At zoom 1 the seat location is the content origin itself.
+    let loc = layout
+        .monitor_for_output(&output)
+        .unwrap()
+        .pointer_focus_location(cursor, content_origin);
+    assert_eq!(loc, content_origin);
+
+    // Zoomed in 2x the client must still see the unscaled position within the window, even
+    // though the cursor moved 200 output pixels away from the window.
+    assert!(layout.zoom_camera(&output, 2., None));
+    let loc = layout
+        .monitor_for_output(&output)
+        .unwrap()
+        .pointer_focus_location(cursor, content_origin);
+    assert_eq!(cursor - loc, Point::from((100., 100.)));
+}
+
 /// Zooming with an anchor (the cursor) keeps the ocean point under the anchor fixed.
 #[test]
 fn zoom_camera_keeps_the_anchor_point_fixed() {

@@ -206,6 +206,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     if let Some(ipc) = &state.europa.ipc_server {
         let socket_path = ipc.socket_path.as_deref().unwrap();
         env::set_var(SOCKET_PATH_ENV, socket_path);
+        // Niri-compatible tools (bars and shells like quickshell/DMS, `niri msg`, scripts that
+        // look up NIRI_SOCKET) speak the same IPC protocol, so point them at our socket too.
+        env::set_var("NIRI_SOCKET", socket_path);
         info!("IPC listening on: {}", socket_path.to_string_lossy());
     }
 

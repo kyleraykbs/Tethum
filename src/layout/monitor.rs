@@ -277,6 +277,21 @@ impl<W: LayoutElement> Monitor<W> {
         Rectangle::new(loc, size)
     }
 
+    /// Output-local location to hand to the pointer focus for a window whose content origin sits
+    /// at `content_origin`.
+    ///
+    /// Chosen so that `cursor - location` is the cursor's position within the window in
+    /// *unscaled* units, which is what clients expect, whatever the camera zoom: the seat
+    /// subtracts the location from the cursor to get the surface-local coordinates.
+    pub fn pointer_focus_location(
+        &self,
+        cursor: Point<f64, Logical>,
+        content_origin: Point<f64, Logical>,
+    ) -> Point<f64, Logical> {
+        let local = (cursor - content_origin).downscale(self.view_zoom());
+        cursor - local
+    }
+
     /// Output-local position of an ocean-absolute point at zoom 1, with the camera pan applied.
     ///
     /// This is the coordinate space `Tile::render()` expects for a free window: elements come

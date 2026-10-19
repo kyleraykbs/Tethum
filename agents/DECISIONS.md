@@ -327,3 +327,19 @@
   keyboard-focus, pointer-contents and popup-grab order now match the render order.
 - Verified live nested: zoom 0.5 with the cursor at (120, 40) puts the window border at (68, 25),
   matching the anchored prediction. Reversible: yes
+
+## [2026-10-19] Zoom-aware input: client coordinates, resizes, sampling, niri-compat socket
+- Client pointer coordinates: `Monitor::pointer_focus_location` picks the seat location so that
+  `cursor - location` is the *unscaled* position within the window (clients must not see the
+  camera zoom); `contents_under` uses it. New test
+  `pointer_focus_location_keeps_client_coordinates_unzoomed`.
+- `ResizeGrab::on_frame` divides the pointer delta by the monitor's `view_zoom` under the
+  pointer, so a resize tracks the cursor at any zoom (sizes are view units).
+- Texture sampling: magnifying (`camera.zoom > 1`) uses nearest-neighbour (kept blocky), while
+  minifying keeps the linear filter so zooming out supersamples instead of aliasing. The
+  unfiltered `zoom != 1` blanket from the camera-polish pass is gone.
+- The session exports `NIRI_SOCKET` alongside `EUROPA_SOCKET` (same socket, same protocol). Niri
+  aware tools detect a live `NIRI_SOCKET` and work: quickshell/DMS resolves the compositor as
+  niri and its logout sends `{"Action":{"Quit":{"skip_confirmation":true}}}` — which is why
+  "log out" did nothing before (DMS fell through to a Hyprland call).
+- Reversible: yes

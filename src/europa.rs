@@ -3512,15 +3512,20 @@ impl Europa {
         let mapped_hit_data = |(mapped, hit): (&Mapped, HitType)| {
             let window = &mapped.window;
             let surface_and_pos = if let HitType::Input { win_pos } = hit {
-                let win_pos_within_output = win_pos;
+                // `win_pos` is the window's content origin in output coordinates, which the camera
+                // zoom scales. Clients expect unscaled, surface-local coordinates, so undo the
+                // zoom about the cursor: the location handed to the seat is chosen such that
+                // `cursor - location` is the logical position within the window, which is also
+                // what `Window::surface_under` expects.
+                let mon = self.layout.monitor_for_output(output);
+                let zoom = mon.map(|mon| mon.view_zoom()).unwrap_or(1.);
+                let pos_within_window = (pos_within_output - win_pos).downscale(zoom);
+                let loc = mon
+                    .map(|mon| mon.pointer_focus_location(pos_within_output, win_pos))
+                    .unwrap_or(pos_within_output - pos_within_window);
                 window
-                    .surface_under(
-                        pos_within_output - win_pos_within_output,
-                        WindowSurfaceType::ALL,
-                    )
-                    .map(|(s, pos_within_window)| {
-                        (s, pos_within_window.to_f64() + win_pos_within_output)
-                    })
+                    .surface_under(pos_within_window, WindowSurfaceType::ALL)
+                    .map(|(s, pos_in_window)| (s, loc + pos_in_window.to_f64()))
             } else {
                 None
             };
@@ -4317,20 +4322,19 @@ impl Europa {
     ) {
         let _span = tracy_client::span!("Europa::render");
 
-        // Zoomed pixels are pixels: when a camera is zoomed, sample window textures with
-        // nearest-neighbour instead of filtering them into mush. At zoom 1 the filters stay
-        // as they are, so ordinary 1:1 rendering is untouched (and fractional scales keep
-        // their linear downscale).
+        // Zoomed in is pixels: magnifying a camera samples window textures with
+        // nearest-neighbour so the blocky look is kept. Zooming out minifies instead, and there
+        // the linear filter supersamples rather than aliases. At zoom 1 the upscale filter stays
+        // linear too, so fractional scales keep their smooth downscale.
         if let Some(mon) = self.layout.monitor_for_output(output) {
-            let zoomed = mon.camera.zoom != 1.;
-            let filter = if zoomed {
+            let upscale_filter = if mon.camera.zoom > 1. {
                 TextureFilter::Nearest
             } else {
                 TextureFilter::Linear
             };
 
-            let _ = ctx.renderer.upscale_filter(filter);
-            let _ = ctx.renderer.downscale_filter(filter);
+            let _ = ctx.renderer.upscale_filter(upscale_filter);
+            let _ = ctx.renderer.downscale_filter(TextureFilter::Linear);
         }
 
         if ctx.target == RenderTarget::Output {

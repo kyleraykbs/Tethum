@@ -53,6 +53,17 @@ impl ResizeGrab {
         }
 
         let delta = self.new_location - self.start_data.location();
+
+        // Sizes are in view units, so the pointer delta must drop the camera zoom: otherwise the
+        // window outruns the cursor when zoomed out and lags behind when zoomed in.
+        let zoom = data
+            .europa
+            .output_under(self.new_location)
+            .and_then(|(output, _)| data.europa.layout.monitor_for_output(output))
+            .map(|mon| mon.view_zoom())
+            .unwrap_or(1.);
+        let delta = Point::from((delta.x / zoom, delta.y / zoom));
+
         data.europa
             .layout
             .interactive_resize_update(&self.window, delta)
