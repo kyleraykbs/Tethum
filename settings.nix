@@ -1424,6 +1424,11 @@
                   Color of the screencast boxes: the outline, its title box and the resize arrow. The stylix target sets this from the palette.
                 '';
               };
+              band-color = nullable types.str // {
+                description = ''
+                  Color behind the captured content of a screencast box: the band left on the short axis when the box's aspect differs from the stream's 16:9. Defaults to ${fmt.code "overview.backdrop-color"} when unset.
+                '';
+              };
             };
           }
 
@@ -3677,6 +3682,7 @@
 
         (plain' "casts" [
           (nullable leaf "color" cfg.casts.color)
+          (nullable leaf "band-color" cfg.casts.band-color)
         ])
 
         (plain' "overview" [

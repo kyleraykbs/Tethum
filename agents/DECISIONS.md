@@ -493,3 +493,13 @@
   edge. The band is background, so it should be the compositor's background colour; user asked for
   "bars coloured the background colour" after seeing pure black.
 - Reversible: yes
+
+## [2026-10-19] `casts { band-color }`, defaulting to the backdrop colour
+- Decision: the band around a box cast's fitted content is `casts { band-color }`; unset means
+  `overview.backdrop-color`. Config field is `Casts.band_color: Option<Color>` (knuffel child
+  `band-color`, merged with `merge_clone_opt`), exposed as `programs.europa.settings.casts.band-color`.
+- Why: the user wants a dedicated knob, but the common case is "same as the compositor background";
+  an `Option` keeps the fallback live (a `Casts::default()` constant would ignore a custom
+  `overview { backdrop-color }`).
+- Naming: `band-color`, not `bar-color` — "bar" already means the shell bars in this config.
+- Reversible: yes

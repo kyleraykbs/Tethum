@@ -121,13 +121,20 @@ impl MergeWith<ClipboardPart> for Clipboard {
 /// Colors for the compositor-drawn screencast boxes.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Casts {
+    /// Color of the box chrome: the outline, its title box and the resize arrow.
     pub color: Color,
+    /// Color behind the captured content.
+    ///
+    /// A box whose aspect differs from the stream's (16:9) leaves a band on the short axis; this
+    /// fills it. Unset means `overview.backdrop-color`.
+    pub band_color: Option<Color>,
 }
 
 impl Default for Casts {
     fn default() -> Self {
         Self {
             color: Color::from_rgba8_unpremul(155, 130, 235, 255),
+            band_color: None,
         }
     }
 }
@@ -136,11 +143,14 @@ impl Default for Casts {
 pub struct CastsPart {
     #[knuffel(child)]
     pub color: Option<Color>,
+    #[knuffel(child)]
+    pub band_color: Option<Color>,
 }
 
 impl MergeWith<CastsPart> for Casts {
     fn merge_with(&mut self, part: &CastsPart) {
         merge_clone!((self, part), color);
+        merge_clone_opt!((self, part), band_color);
     }
 }
 

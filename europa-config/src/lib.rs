@@ -674,6 +674,26 @@ mod tests {
     }
 
     #[test]
+    fn parse_casts_band_color() {
+        let parsed = do_parse(
+            r##"
+            casts {
+                band-color "#ff0000"
+            }
+            "##,
+        );
+
+        assert_eq!(
+            parsed.casts.band_color,
+            Some(Color::from_rgba8_unpremul(255, 0, 0, 255))
+        );
+
+        // Unset: the cast box falls back to overview.backdrop-color at render time.
+        let parsed = do_parse("");
+        assert_eq!(parsed.casts.band_color, None);
+    }
+
+    #[test]
     fn parse() {
         let parsed = do_parse(
             r##"
@@ -1735,6 +1755,7 @@ mod tests {
                     b: 0.92156863,
                     a: 1.0,
                 },
+                band_color: None,
             },
             environment: Environment(
                 [

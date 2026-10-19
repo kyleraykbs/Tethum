@@ -753,10 +753,14 @@ impl Europa {
         let _span = tracy_client::span!("Europa::render_box_casts");
 
         let render_scale = Scale::from(1.);
-        // Flat background behind everything: the band the fitted content does not reach is the
-        // compositor's backdrop colour, not a separate black.
+        // Flat background behind everything: the band the fitted content does not reach is
+        // `casts { band-color }`, falling back to the compositor's backdrop colour.
         let backdrop = {
-            let color = self.config.borrow().overview.backdrop_color;
+            let config = self.config.borrow();
+            let color = config
+                .casts
+                .band_color
+                .unwrap_or(config.overview.backdrop_color);
             Color32F::from(color.to_array_unpremul())
         };
 
