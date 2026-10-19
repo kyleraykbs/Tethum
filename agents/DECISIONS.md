@@ -438,11 +438,10 @@
   repo. Every display/window cast gets a box instead, whose size is the stream resolution —
   resizing on the ocean is the resolution control.
 
-- Correction (2026-10-19, second live report): rendering the *monitor's composition* through the
-  box was wrong — the box's content then followed the user's own camera. A box is the cast's own
-  camera over the ocean: the stream renders the ocean (backdrop colour + free windows, cropped to
-  the box, 1:1 with ocean units) independently of every monitor camera, so moving the box pans
-  the feed and panning your own view never moves it. Box size = stream resolution. The wallpaper
-  and bar are per-monitor layer surfaces, not ocean objects, so they are not part of a box capture
-  (a screen-shaped capture would be needed for them, which is exactly the camera-following
-  behaviour that was rejected).
+- Final model (2026-10-19, third live report): a box renders the monitor's *full composition*
+  (backdrop, wallpaper, bar, windows, cursor) with the camera *pinned to the box's ocean rect*:
+  every composition element is mapped `box_local = S*(ocean(output_pos) - box.loc)` where
+  `ocean(p) = home + pan + (center + (p-center)/camera_zoom)/overview_zoom`. The pan cancels, so
+  the feed is a photograph of the ocean at that rect — dragging/panning your own camera never
+  moves it, while resizing the box reveals more of that fixed region, filled with the wallpaper
+  and windows. Stream is 1:1 with ocean units: box ocean size = stream resolution.
