@@ -438,14 +438,15 @@
   repo. Every display/window cast gets a box instead, whose size is the stream resolution —
   resizing on the ocean is the resolution control.
 
-- Cover model (2026-10-19, fifth live report, user-selected): a box is a *fixed capture placed
-  on the ocean*. `CastBox.region` is the captured ocean rect, frozen at creation; `CastBox.rect`
-  is where/how large the box is drawn. Dragging and resizing only move/scale the picture.
-  `cover_scale()` maps the capture into the box with a uniform centered cover (fills the box,
-  crops overflow, no distortion) and the stream renders free windows at
-  `((ocean_pos - region.loc) + cover_offset) * frozen_zoom * cover_scale()` over a backdrop fill;
-  stream size = `rect.size * frozen_zoom`. It never reads a monitor's live camera. Nothing derives from the
-  monitors' live cameras: panning/zooming them cannot move the feed. Element order is
-  top-to-bottom (damage tracker reverses), so the backdrop is pushed last — earlier revisions put
-  it first and it covered the windows. Boxes are user-owned: target re-announces never re-seed an
-  existing rect. Screen-fixed chrome (wallpaper, bar, cursor) is not part of a box capture.
+- Settled semantics (2026-10-19, sixth live report; supersedes the camera-handle, cover and
+  own-camera drafts): the box rectangle *is* the visual capture area — the whole box streams.
+  `CastBox { stream_id, title, rect, zoom }`: `rect` is the ocean region (dragging pans it,
+  resizing enlarges it); `zoom` is the frozen stream pixels per ocean unit, taken at creation
+  (stream size = `rect.size * zoom`), so no live monitor camera rescales the feed.
+  The stream renders top-to-bottom: ocean free windows at `(ocean_pos - rect.loc) * zoom`, then
+  the active monitor's background (background-layer wallpaper + backdrop colour) pinned to the
+  box frame with a centered cover scale — so the whole box is filled and the wallpaper never pans
+  with the camera — then a flat backdrop last. Element order is top-to-bottom (Smithay's damage
+  tracker reverses it); earlier revisions pushed the backdrop first and it painted over windows.
+  Boxes are user-owned: target re-announces never re-seed an existing rect.
+- Reversible: yes
