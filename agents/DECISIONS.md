@@ -367,3 +367,11 @@
   (enter position matched `ocean_to_output` of the window rect to sub-pixel): the reported
   click-drag drift is not a coordinate-conversion bug.
 - Reversible: yes
+
+## [2026-10-19] Pointer warp hints are zoom-aware
+- `cursor_position_hint` mapped a client-local position as `origin + location`. With
+  `Monitor::pointer_focus_location` the origin is cursor-dependent when zoomed, so recover the
+  content origin (`origin * zoom - cursor * (zoom - 1)`) and scale the local point by the zoom;
+  layer surfaces keep the one-to-one mapping. Only clients that warp the pointer (pointer
+  constraints, games, remote desktop) are affected.
+- Reversible: yes

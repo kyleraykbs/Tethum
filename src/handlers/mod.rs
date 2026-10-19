@@ -191,14 +191,32 @@ impl PointerConstraintsHandler for State {
             root = parent;
         }
 
+        // Window surfaces are drawn through a camera, so a client-local position maps to
+        // `content_origin + location * zoom`. The seat location we hand out is cursor-dependent
+        // (see `Monitor::pointer_focus_location`), so recover the content origin from it. Layer
+        // surfaces are not zoomed: they map one-to-one.
+        let cursor = self.europa.seat.get_pointer().unwrap().current_location();
+        let zoom = self
+            .europa
+            .output_under_cursor()
+            .and_then(|output| self.europa.layout.monitor_for_output(&output))
+            .map(|mon| mon.view_zoom())
+            .unwrap_or(1.);
+        let target = if self.europa.pointer_contents.window.is_some() {
+            let content_origin = origin.upscale(zoom) - cursor.upscale(zoom - 1.);
+            content_origin + location.upscale(zoom)
+        } else {
+            origin + location
+        };
+
         let target = self
             .europa
             .output_for_root(&root)
             .and_then(|output| self.europa.global_space.output_geometry(output))
-            .map_or(origin + location, |mut output_geometry| {
+            .map_or(target, |mut output_geometry| {
                 // i32 sizes are exclusive, but f64 sizes are inclusive.
                 output_geometry.size -= (1, 1).into();
-                (origin + location).constrain(output_geometry.to_f64())
+                target.constrain(output_geometry.to_f64())
             });
         self.europa.pointer_constraint_position_hint = Some(target);
     }
