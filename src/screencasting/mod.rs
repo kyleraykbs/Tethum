@@ -280,7 +280,7 @@ impl State {
                 if cast.dequeue_buffer_and_render(
                     renderer,
                     &elements,
-                    &cursor_data,
+                    Some(&cursor_data),
                     bbox.size,
                     scale,
                 ) {
@@ -725,7 +725,7 @@ impl Europa {
             }
             let cursor_data = cursor_data.as_ref().unwrap();
 
-            if cast.dequeue_buffer_and_render(renderer, &elements, cursor_data, size, scale) {
+            if cast.dequeue_buffer_and_render(renderer, &elements, Some(cursor_data), size, scale) {
                 cast.record_frame_time(target_presentation_time);
             }
         }
@@ -882,11 +882,11 @@ impl Europa {
             );
             elements.push(CastRenderElement::from(OutputRenderElements::from(elem)));
 
-            let cursor_data =
-                CursorData::compute(&elements, elements.len(), Point::default(), render_scale);
-
-            if cast.dequeue_buffer_and_render(renderer, &elements, &cursor_data, frame, render_scale)
-            {
+            // The pointer is screen chrome, not ocean content, so a box cast has no cursor
+            // elements: no embedded cursor, and no metadata cursor either (passing the elements
+            // here used to classify all of them as cursor elements, which in metadata mode left
+            // the frame itself empty).
+            if cast.dequeue_buffer_and_render(renderer, &elements, None, frame, render_scale) {
                 cast.record_frame_time(target_presentation_time);
             }
         }
@@ -973,7 +973,13 @@ impl Europa {
 
             let cursor_data = CursorData::compute(&elements, main_start, pointer_location, scale);
 
-            if cast.dequeue_buffer_and_render(renderer, &elements, &cursor_data, bbox.size, scale) {
+            if cast.dequeue_buffer_and_render(
+                renderer,
+                &elements,
+                Some(&cursor_data),
+                bbox.size,
+                scale,
+            ) {
                 cast.record_frame_time(target_presentation_time);
             }
         }

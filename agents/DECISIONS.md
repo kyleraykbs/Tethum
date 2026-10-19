@@ -472,3 +472,15 @@
 - Tests: `cast_capture_fits_the_resolution` (fit, centring, band math, collapsed capture);
   `cast_box_moves_and_resizes` / `cast_box_hits_follow_the_camera` unchanged apart from seeding.
 - Reversible: yes
+
+## [2026-10-19] Box casts have no cursor elements (fixes the blank stream)
+- Decision: `render_box_casts` passes no cursor data (`dequeue_buffer_and_render` now takes
+  `Option<&CursorData>`), and Metadata-cursor consumers get `add_invisible_cursor()` instead.
+- Why: it passed `CursorData::compute(&elements, elements.len(), ..)`, so every element counted as
+  a pointer element. In `CursorMode::Metadata` the render then sliced
+  `&elements[elem_count..]` — an empty list — so the *frame* was never drawn; the consumer only
+  received the cursor bitmap (the whole scene, misclassified), which is why the picture sat in a
+  fixed small box in the top-left and ignored the box size, with `glBlitFramebuffer` errors.
+  Every "still confined" report up to now was that artifact, not the capture geometry.
+- The pointer is screen chrome (like the bar), so it cannot be part of a box's feed.
+- Reversible: yes

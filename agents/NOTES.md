@@ -178,3 +178,19 @@ Remaining diffs observed for this group (start here next pass):
   frame, and fit the box's capture rect into it. Do not reintroduce per-frame size changes.
 - Cheap live probe: `pw-dump |` the europa node's negotiated format size, and `europa msg casts`
   (it does *not* print the box rect or stream size, only session/stream/target/node).
+
+## Box casts never rendered: cursor metadata ate the frame (2026-10-19, fixed)
+- `render_box_casts` passed `CursorData::compute(&elements, elements.len(), ..)` — i.e. *every*
+  element counted as a pointer element. In `dequeue_buffer_and_render`, `CursorMode::Metadata`
+  (what OBS/gnome-portal consumers ask for) does `elements = &elements[cursor_data.elem_count..]`
+  → an empty slice → the damage tracker had nothing to draw, so the frame stayed blank and only
+  the *cursor* bitmap went out. Symptoms: stream mostly black with a small picture at the
+  top-left that ignores the box size, `GL_INVALID_FRAMEBUFFER_OPERATION in glBlitFramebuffer` +
+  `error rendering cursor: ... capture_framebuffer() ... blitting between framebuffers`.
+- Fix: box casts pass `None` (no cursor elements at all — the pointer is screen chrome, not ocean
+  content); `dequeue_buffer_and_render` takes `Option<&CursorData>` and emits
+  `add_invisible_cursor()` in Metadata mode when it is `None`.
+- Rule: `elem_count` must be the index of the first *non-pointer* element. Never pass
+  `elements.len()` unless every element really is a cursor element.
+- Debug the live session cheaply: `journalctl --user -b | grep -E "record_monitor|param_changed|error rendering cursor"`.
+  Debug logging is on in the session; that log is how this was found.

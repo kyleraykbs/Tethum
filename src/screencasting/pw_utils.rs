@@ -1244,11 +1244,13 @@ impl Cast {
         &mut self,
         renderer: &mut GlesRenderer,
         mut elements: &[CastRenderElement<GlesRenderer>],
-        cursor_data: &CursorData<CastRenderElement<GlesRenderer>>,
+        cursor_data: Option<&CursorData<CastRenderElement<GlesRenderer>>>,
         size: Size<i32, Physical>,
         scale: Scale<f64>,
     ) -> bool {
         let mut inner = self.inner.borrow_mut();
+
+        let cursor_mode = self.cursor_mode;
 
         let CastState::Ready {
             damage_tracker,
@@ -1287,13 +1289,18 @@ impl Cast {
         let mut redraw_cursor = false;
 
         // For embedded cursor, pass the full slice (cursor + main) to the damage tracker.
-        // For metadata or hidden cursor, pass only the main elements.
-        if self.cursor_mode == CursorMode::Metadata || self.cursor_mode == CursorMode::Hidden {
-            elements = &elements[cursor_data.elem_count..];
+        // For metadata or hidden cursor, pass only the main elements. Casts with no pointer
+        // elements pass `None` and render the whole slice (slicing to `elem_count` there would
+        // drop everything, since every element would count as a cursor element).
+        if let Some(cursor_data) = cursor_data {
+            if cursor_mode == CursorMode::Metadata || cursor_mode == CursorMode::Hidden {
+                elements = &elements[cursor_data.elem_count..];
+            }
         }
         let (damage, states) = damage_tracker.damage_output(1, elements).unwrap();
 
-        if self.cursor_mode == CursorMode::Metadata {
+        let cursor_metadata = cursor_data.filter(|_| cursor_mode == CursorMode::Metadata);
+        if let Some(cursor_data) = cursor_metadata {
             let (damage, _states) = cursor_damage_tracker
                 .damage_output(1, &cursor_data.relocated)
                 .unwrap();
@@ -1306,7 +1313,9 @@ impl Cast {
             trace!("no damage, skipping frame");
             return false;
         }
-        *last_cursor_location = Some(cursor_data.location);
+        if let Some(cursor_data) = cursor_data {
+            *last_cursor_location = Some(cursor_data.location);
+        }
         drop(inner);
 
         let Some(pw_buffer) = self.dequeue_available_buffer() else {
@@ -1331,8 +1340,14 @@ impl Cast {
         unsafe {
             let spa_buffer = (*buffer).buffer;
 
-            if self.cursor_mode == CursorMode::Metadata {
-                add_cursor_metadata(renderer, spa_buffer, cursor_data, redraw_cursor);
+            if cursor_mode == CursorMode::Metadata {
+                match cursor_metadata {
+                    Some(cursor_data) => {
+                        add_cursor_metadata(renderer, spa_buffer, cursor_data, redraw_cursor)
+                    }
+                    // No cursor elements: say so explicitly, the same way a cleared cast does.
+                    None => add_invisible_cursor(spa_buffer),
+                }
             }
 
             // FIXME: would be good to skip rendering the full frame if only the pointer changed.
