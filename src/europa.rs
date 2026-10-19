@@ -4661,14 +4661,12 @@ impl Europa {
             );
 
             // Title box above, filled with the same colour, with the title text on it.
+            //
+            // Elements go out front-to-back (the damage tracker draws the list in reverse), so the
+            // text has to be pushed before the fill it sits on.
             let title_rect = Rectangle::new(
                 Point::from((rect.loc.x, rect.loc.y - crate::layout::monitor::CAST_TITLE_HEIGHT)),
                 Size::from((rect.size.w, crate::layout::monitor::CAST_TITLE_HEIGHT)),
-            );
-            let buffer = SolidColorBuffer::new(title_rect.size, color);
-            push(
-                SolidColorRenderElement::from_buffer(&buffer, title_rect.loc, 1., Kind::Unspecified)
-                    .into(),
             );
             if let Some(text) = self.cast_box_text(
                 renderer,
@@ -4687,6 +4685,11 @@ impl Europa {
                 );
                 push(PrimaryGpuTextureRenderElement(elem).into());
             }
+            let buffer = SolidColorBuffer::new(title_rect.size, color);
+            push(
+                SolidColorRenderElement::from_buffer(&buffer, title_rect.loc, 1., Kind::Unspecified)
+                    .into(),
+            );
 
             // Resize arrow in the bottom-right corner.
             let arrow_rect = Rectangle::new(
@@ -4698,11 +4701,6 @@ impl Europa {
                     crate::layout::monitor::CAST_ARROW_SIZE,
                     crate::layout::monitor::CAST_ARROW_SIZE,
                 )),
-            );
-            let buffer = SolidColorBuffer::new(arrow_rect.size, color);
-            push(
-                SolidColorRenderElement::from_buffer(&buffer, arrow_rect.loc, 1., Kind::Unspecified)
-                    .into(),
             );
             if let Some(text) =
                 self.cast_box_text(renderer, (u64::MAX, scale_key), "\u{2198}", text_color, scale)
@@ -4717,6 +4715,11 @@ impl Europa {
                 );
                 push(PrimaryGpuTextureRenderElement(elem).into());
             }
+            let buffer = SolidColorBuffer::new(arrow_rect.size, color);
+            push(
+                SolidColorRenderElement::from_buffer(&buffer, arrow_rect.loc, 1., Kind::Unspecified)
+                    .into(),
+            );
         }
     }
 

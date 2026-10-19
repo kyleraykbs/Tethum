@@ -484,3 +484,12 @@
   Every "still confined" report up to now was that artifact, not the capture geometry.
 - The pointer is screen chrome (like the bar), so it cannot be part of a box's feed.
 - Reversible: yes
+
+## [2026-10-19] Cast box chrome order and band colour
+- Decision: the box's title text and arrow glyph are pushed **before** their fill; the band the
+  fitted content does not reach is `overview.backdrop-color` (not a separate black).
+- Why: elements go out front-to-back (Smithay's damage tracker draws the list in reverse), so the
+  fill pushed last was covering its own label — the title was only visible past the box's right
+  edge. The band is background, so it should be the compositor's background colour; user asked for
+  "bars coloured the background colour" after seeing pure black.
+- Reversible: yes
