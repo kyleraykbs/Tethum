@@ -503,3 +503,11 @@
   `overview { backdrop-color }`).
 - Naming: `band-color`, not `bar-color` — "bar" already means the shell bars in this config.
 - Reversible: yes
+
+## [2026-10-19] Cast box chrome renders above the window layer
+- Decision: `render_cast_boxes` is pushed right after the top layer, before the interactive-move
+  window and the free windows. Overlay and top layer surfaces (bar, notifications) stay above it.
+- Why: the press path already tests `cast_box_under` before `window_under_cursor`, so the pointer
+  grabbed the box while the eye saw the window on top of it. Drawing order now matches input. The
+  box interior stays pass-through: only outline/title/arrow grab.
+- Reversible: yes

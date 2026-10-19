@@ -4544,6 +4544,12 @@ impl Europa {
         push_popups_from_layer!(Layer::Top);
         push_normal_from_layer!(Layer::Top);
 
+        // Screencast boxes: compositor-drawn viewports over the window layer and under the bar.
+        //
+        // The pointer press path checks the boxes before `window_under_cursor`, so drawing them
+        // here is what makes the outline, title and arrow look as clickable as they are.
+        self.render_cast_boxes(ctx.r().renderer, mon, &mut |elem| push(elem.into()));
+
         // The interactively-moved window draws above the rest of the window layer.
         self.layout
             .render_interactive_move_for_output(ctx.r(), output, &mut |elem| push(elem.into()));
@@ -4566,9 +4572,6 @@ impl Europa {
                 push(elem.into());
             }
         }
-
-        // Screencast boxes: compositor-drawn viewports above the window layer.
-        self.render_cast_boxes(ctx.r().renderer, mon, &mut |elem| push(elem.into()));
 
         push_popups_from_layer!(Layer::Bottom);
         push_popups_from_layer!(Layer::Background);
