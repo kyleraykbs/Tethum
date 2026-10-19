@@ -388,3 +388,23 @@
 - Trap: `hit.win_pos` already includes the window's inset within its tile (`buf_loc`); adding
   `window_loc` again double-counts it. Verified by the border test failing with that change.
 - Reversible: yes
+
+## [2026-10-19] Screencast boxes: outline-only viewports (user spec)
+- Decision (user, supersedes the 2026-10-08 camera-handle sketch): each active screencast gets an
+  **outline-only box** on the ocean — no stream mirror is rendered into it (explicitly no
+  overhead). The box *is* the cast's viewport: moving the box moves/pans what the remote viewer
+  sees. Drag it by clicking the outline or the title box floating above it; the title box is
+  filled with the same color as the outline. A drag arrow sits in the bottom-right corner and
+  resizes the stream (the box's size drives the stream resolution and renegotiates via
+  `Cast::ensure_size`).
+- Colors: casts get a config color (`casts { color }`) and the stylix target sets it from the
+  palette (base16 accent), like the border colors already do.
+- Scope: PipeWire casts (they have `CastTarget`); wlr-screencopy stays output-based (one-shot/
+  output captures by protocol).
+- Implementation plan: `Casts { color }` config + snapshot; cast boxes stored with the ocean
+  (stream_id, title, rect); seeded from the target view (output camera view / window rect) on
+  cast start, removed on stop/target change; rendered per monitor (outline + filled title box +
+  text + SE arrow) at the camera transform; a pointer grab for move (outline/title) and resize
+  (arrow) without needing a modifier; `render_for_screen_cast` renders the ocean *through the
+  box's rect* (crop+rescale+relocate of the free-window tiles) and sizes the stream from the box.
+- Reversible: yes
