@@ -874,6 +874,34 @@ fn focus_moves_spatially() {
     layout.verify_invariants();
 }
 
+/// Popups on free windows get a sane target rect instead of panicking (the window belongs to no
+/// workspace since the free-canvas cutover).
+#[test]
+fn popup_target_rect_works_for_free_windows() {
+    let mut layout = check_ops([
+        Op::AddOutput(1),
+        Op::AddWindow {
+            params: TestWindowParams::new(1),
+        },
+    ]);
+
+    let window_size = layout.ocean().free().tile(&1).unwrap().window_size();
+    let target = layout.popup_target_rect(&1);
+
+    assert_eq!(target.size.w, window_size.w);
+    // Covers the whole view height of the monitor showing the window.
+    let view = layout
+        .monitor_for_output(layout.outputs().next().unwrap())
+        .unwrap()
+        .view_size();
+    assert_eq!(target.size.h, view.h);
+
+    // The rect is window-local: the window's own origin must be inside it, so popups anchored to
+    // the window are not pushed away.
+    assert!(target.contains(Point::from((0., 0.))), "{target:?}");
+    layout.verify_invariants();
+}
+
 /// Client coordinates stay unscaled at any camera zoom.
 #[test]
 fn pointer_focus_location_keeps_client_coordinates_unzoomed() {

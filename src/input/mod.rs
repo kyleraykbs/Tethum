@@ -2574,6 +2574,22 @@ impl State {
         // We have an output, so we can compute the new location and focus.
         let mut new_pos = pos + event.delta();
 
+        // Client-facing deltas must be in the window's unscaled units, like the absolute
+        // coordinates we hand out: divide by the camera zoom, or clients that drive drags off
+        // `wl_pointer.relative_motion` accumulate the zoom error. Grabs do their own scaling, so
+        // leave the delta alone while one is active.
+        let zoom = self
+            .europa
+            .output_under(new_pos)
+            .and_then(|(output, _)| self.europa.layout.monitor_for_output(output))
+            .map(|mon| mon.view_zoom())
+            .unwrap_or(1.);
+        let (delta, delta_unaccel) = if pointer.is_grabbed() {
+            (event.delta(), event.delta_unaccel())
+        } else {
+            (event.delta().downscale(zoom), event.delta_unaccel().downscale(zoom))
+        };
+
         // We received an event for the regular pointer, so show it now.
         self.europa.pointer_visibility = PointerVisibility::Visible;
         self.europa.tablet_cursor_location = None;
@@ -2618,8 +2634,8 @@ impl State {
                     self,
                     Some(under.clone()),
                     &RelativeMotionEvent {
-                        delta: event.delta(),
-                        delta_unaccel: event.delta_unaccel(),
+                        delta,
+                        delta_unaccel,
                         time: event.time(),
                     },
                 );
@@ -2729,8 +2745,8 @@ impl State {
                     self,
                     Some(focus_surface),
                     &RelativeMotionEvent {
-                        delta: event.delta(),
-                        delta_unaccel: event.delta_unaccel(),
+                        delta,
+                        delta_unaccel,
                         time: event.time(),
                     },
                 );
@@ -2759,8 +2775,8 @@ impl State {
             self,
             under.surface,
             &RelativeMotionEvent {
-                delta: event.delta(),
-                delta_unaccel: event.delta_unaccel(),
+                delta,
+                delta_unaccel,
                 time: event.time(),
             },
         );

@@ -1349,9 +1349,36 @@ impl<W: LayoutElement> Layout<W> {
             }
         }
 
+        // Free canvas: windows belong to no workspace, so fit the popup horizontally within the
+        // window and give it the full height of the camera view that shows the window.
+        if let Some((tile, pos)) = self
+            .ocean
+            .free()
+            .tiles_with_positions()
+            .find(|(tile, _)| tile.window().id() == window)
+        {
+            let size = tile.window_size();
+            let Some(mon) = self.active_monitor_ref() else {
+                return Rectangle::from_size(size);
+            };
+            // The rect lives in window-local units, so divide the output-space numbers by the
+            // view zoom to cover the whole visible height at any zoom.
+            let zoom = mon.view_zoom();
+            let screen_loc = mon.free_window_output_geo(&self.ocean, pos, size).loc;
+
+            let mut target = Rectangle::from_size(Size::from((size.w, mon.view_size().h / zoom)));
+            target.loc.y -= screen_loc.y / zoom;
+            target.loc.y -= tile.window_loc().y;
+            return target;
+        }
+
+        // Unreachable in the free-canvas model (there are no workspaces), but never panic when a
+        // window cannot be placed: fall back to the active view.
         self.workspaces()
             .find_map(|(_, _, ws)| ws.popup_target_rect(window))
-            .unwrap()
+            .unwrap_or_else(|| {
+                Rectangle::from_size(self.active_monitor_ref().map(|m| m.view_size()).unwrap_or_default())
+            })
     }
 
     pub fn update_output_size(&mut self, output: &Output) {

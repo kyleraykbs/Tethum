@@ -343,3 +343,16 @@
   niri and its logout sends `{"Action":{"Quit":{"skip_confirmation":true}}}` — which is why
   "log out" did nothing before (DMS fell through to a Hyprland call).
 - Reversible: yes
+
+## [2026-10-19] Popup targets, launcher camera, client relative deltas
+- `Layout::popup_target_rect` panics no more for free windows (`workspaces().find_map(..).unwrap()`
+  was a cutover leftover: popups used to live in a workspace). Free windows get their own branch:
+  fit horizontally within the window, full view height of the showing camera, expressed in
+  window-local units (so it stays correct at any zoom), plus a non-panicking fallback.
+- New windows with no parent/workspace/output target now anchor to the camera under the pointer
+  (`AddWindowTarget::Output`), so launcher-spawned apps appear on the monitor being looked at
+  instead of whichever camera last took keyboard focus.
+- Client-facing `RelativeMotionEvent` deltas are divided by the camera zoom (only while no grab
+  is active — grabs do their own scaling). Absolute coordinates were already unscaled, so clients
+  dragging via `wl_pointer.relative_motion` accumulated the zoom error.
+- Reversible: yes

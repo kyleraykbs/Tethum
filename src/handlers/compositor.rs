@@ -200,12 +200,18 @@ impl CompositorHandler for State {
                     };
                     let window = mapped.window.clone();
 
+                    let cursor_output = self.europa.output_under_cursor();
                     let target = if let Some(p) = &parent {
                         // Open dialogs next to their parent window.
                         AddWindowTarget::NextTo(p)
                     } else if let Some(id) = workspace_id {
                         AddWindowTarget::Workspace(id)
                     } else if let Some(output) = &output {
+                        AddWindowTarget::Output(output)
+                    } else if let Some(output) = &cursor_output {
+                        // With nothing more specific, anchor the new window to the camera under
+                        // the pointer: launcher-spawned apps then appear on the monitor being
+                        // looked at, not on whichever camera last took keyboard focus.
                         AddWindowTarget::Output(output)
                     } else {
                         AddWindowTarget::Auto

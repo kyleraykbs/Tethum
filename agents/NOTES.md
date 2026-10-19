@@ -118,6 +118,11 @@ Remaining diffs observed for this group (start here next pass):
 - Stash discipline: `git stash push --include-untracked` grabs debug edits too; the
   `.pending-snap` files insta leaves behind break `stash pop` — delete them first.
 
+## Free-window cutover leftovers that can panic (2026-10-19)
+- `Layout::popup_target_rect` used `workspaces().find_map(..).unwrap()`; free windows belong to
+  no workspace, so opening any client menu (KeePassXC dropdowns) panicked the whole compositor.
+  Grep for `.unwrap()` next to the strips when touching window geometry.
+
 ## Ocean transforms: keep one convention (2026-10-18)
 - Single source of truth: `Monitor::ocean_to_output` (zoom about the view center;
   `view_zoom()` = overview zoom * camera zoom) and its inverse `output_to_ocean` (undo the
