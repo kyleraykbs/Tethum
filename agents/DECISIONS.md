@@ -437,3 +437,11 @@
   `org.gnome.Mutter.ScreenCast` stream side), so a custom "Box" tab is not reachable from this
   repo. Every display/window cast gets a box instead, whose size is the stream resolution —
   resizing on the ocean is the resolution control.
+
+- Fix (2026-10-19, live report from OBS): the first box-cast renderer drew free windows only, 1:1
+  in ocean units, so at a zoomed camera the stream showed a small corner and no wallpaper. Box
+  casts now render the *monitor's full composition* (backdrop, layer-shell wallpaper/bar, windows,
+  cursor when inside) cropped to the box and mapped into the box's frame 1:1 with the ocean, and
+  the stream resolution follows the box's on-screen size (ocean size × camera zoom × output
+  scale). The monitor is the cast's target output, or the monitor whose view contains the box's
+  centre. Moving the box pans over that monitor's composition; regions outside its view are black.
