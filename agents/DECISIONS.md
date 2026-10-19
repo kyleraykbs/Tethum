@@ -438,11 +438,13 @@
   repo. Every display/window cast gets a box instead, whose size is the stream resolution —
   resizing on the ocean is the resolution control.
 
-- Own-camera model (2026-10-19, fourth live report): a box is an *independent camera* over the
-  ocean, never a screen capture. `CastBox` carries a frozen `zoom` (pixels per ocean unit, taken
-  from the camera at creation); the stream renders free windows at
-  `(ocean_pos - rect.loc) * zoom` over a backdrop fill, so the feed equals what the box's region
-  showed at creation and resizing reveals more ocean at the same scale. Nothing derives from the
+- Cover model (2026-10-19, fifth live report, user-selected): a box is a *fixed capture placed
+  on the ocean*. `CastBox.region` is the captured ocean rect, frozen at creation; `CastBox.rect`
+  is where/how large the box is drawn. Dragging and resizing only move/scale the picture.
+  `cover_scale()` maps the capture into the box with a uniform centered cover (fills the box,
+  crops overflow, no distortion) and the stream renders free windows at
+  `((ocean_pos - region.loc) + cover_offset) * frozen_zoom * cover_scale()` over a backdrop fill;
+  stream size = `rect.size * frozen_zoom`. It never reads a monitor's live camera. Nothing derives from the
   monitors' live cameras: panning/zooming them cannot move the feed. Element order is
   top-to-bottom (damage tracker reverses), so the backdrop is pushed last — earlier revisions put
   it first and it covered the windows. Boxes are user-owned: target re-announces never re-seed an

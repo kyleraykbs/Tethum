@@ -744,9 +744,13 @@ impl Europa {
                 continue;
             };
 
+            // The capture is fixed; the box only changes where and how large it is drawn.
             let view = cast_box.rect;
-            let zoom = cast_box.zoom.max(0.01);
-            let frame = view.size.upscale(zoom);
+            let region = cast_box.region;
+            let cover = cast_box.cover_scale();
+            let shift = cast_box.cover_offset();
+            let zoom = cast_box.zoom.max(0.01) * cover;
+            let frame = view.size.upscale(cast_box.zoom.max(0.01));
             let size = Size::<i32, Physical>::from((
                 frame.w.round() as i32,
                 frame.h.round() as i32,
@@ -779,11 +783,11 @@ impl Europa {
 
             for (tile, pos) in self.layout.ocean().free().tiles_with_render_positions() {
                 let tile_rect = Rectangle::new(pos, tile.tile_size());
-                if tile_rect.intersection(view).is_none() {
+                if tile_rect.intersection(region).is_none() {
                     continue;
                 }
 
-                let tile_pos = pos - view.loc;
+                let tile_pos = pos - region.loc + shift;
                 let xray_pos = XrayPos::new(tile_pos, 1.);
                 let view_bounds =
                     Rectangle::from_size(view.size).to_physical_precise_round(render_scale);
