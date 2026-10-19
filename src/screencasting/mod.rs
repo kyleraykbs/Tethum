@@ -18,7 +18,12 @@ use zbus::object_server::SignalEmitter;
 use crate::dbus::mutter_screen_cast::{self, CursorMode, ScreenCastToEuropa, StreamTargetId};
 use crate::europa::{CastTarget, Europa, OutputRenderElements, PointerRenderElements, State};
 use crate::europa_render_elements;
+use crate::render_helpers::solid_color::{SolidColorBuffer, SolidColorRenderElement};
+use crate::render_helpers::xray::XrayPos;
 use crate::render_helpers::{RenderCtx, RenderTarget};
+use crate::layout::monitor::MonitorInnerRenderElement;
+use smithay::backend::renderer::element::Kind;
+use smithay::backend::renderer::Color32F;
 use smithay::backend::renderer::element::utils::{CropRenderElement, RescaleRenderElement};
 use crate::utils::{get_monotonic_time, CastSessionId, CastStreamId};
 use crate::window::mapped::{MappedId, WindowCastRenderElements};
@@ -700,17 +705,26 @@ impl Europa {
         }
     }
 
-    /// Renders every box cast: the monitor's full composition (backdrop, layer-shell surfaces,
-    /// windows) through the box's rectangle, 1:1, so the stream shows exactly what the box frames.
+    /// Renders every box cast: the ocean seen through the box's own viewport.
+    ///
+    /// The box is the cast's camera: its content is the ocean (backdrop colour and free windows),
+    /// independent of what any monitor's camera is doing, so moving the box pans the feed and
+    /// moving your own camera never moves it. The stream is 1:1 with ocean units, which also
+    /// makes the box's size the stream resolution.
     fn render_box_casts(
         &mut self,
         renderer: &mut GlesRenderer,
-        first_output: &Output,
+        output: &Output,
         target_presentation_time: Duration,
     ) {
         let _span = tracy_client::span!("Europa::render_box_casts");
 
         let render_scale = Scale::from(1.);
+        let backdrop = {
+            let color = self.config.borrow().overview.backdrop_color;
+            Color32F::from(color.to_array_unpremul())
+        };
+
         let mut casts = mem::take(&mut self.casting.casts);
         let mut casts_to_stop = vec![];
 
@@ -724,37 +738,9 @@ impl Europa {
             };
 
             let view = cast_box.rect;
-
-            // The box draws through the monitor whose view contains its centre; that monitor's
-            // composition is the source (the wallpaper and bar are per-monitor layer surfaces).
-            let output = cast
-                .target
-                .matches_output(&first_output.downgrade())
-                .then_some(first_output)
-                .or_else(|| {
-                    self.layout
-                        .monitors()
-                        .find(|mon| {
-                            mon.ocean_view_rect(self.layout.ocean())
-                                .contains(view.loc + view.size.to_point().downscale(2.))
-                        })
-                        .map(|mon| mon.output())
-                })
-                .unwrap_or(first_output)
-                .clone();
-
-            let Some(mon) = self.layout.monitor_for_output(&output) else {
-                continue;
-            };
-
-            // Stream resolution = the box's on-screen size: ocean units × camera zoom × output
-            // scale. Rendering happens in ocean units, so the buffer scale follows.
-            let zoom = mon.view_zoom();
-            let output_scale = output.current_scale().fractional_scale();
-            let buffer_scale = Scale::from(zoom * output_scale);
             let size = Size::<i32, Physical>::from((
-                (view.size.w * zoom * output_scale).round() as i32,
-                (view.size.h * zoom * output_scale).round() as i32,
+                view.size.w.round() as i32,
+                view.size.h.round() as i32,
             ));
             if size.w <= 0 || size.h <= 0 {
                 continue;
@@ -770,77 +756,59 @@ impl Europa {
                 }
             }
 
-            if cast.check_time_and_schedule(&output, target_presentation_time) {
+            if cast.check_time_and_schedule(output, target_presentation_time) {
                 continue;
             }
 
-            // Box top-left in this monitor's output coordinates, and the zoom from ocean units
-            // to output pixels. Cropping to it and scaling back by the zoom maps output pixels
-            // to box-relative pixels 1:1 with the ocean.
-            let box_output_loc = mon.ocean_to_output(self.layout.ocean(), view.loc);
-            let crop_bounds = Rectangle::new(
-                box_output_loc.to_physical_precise_round(render_scale),
-                (view.size.upscale(zoom)).to_physical_precise_round(render_scale),
-            );
-
-            let scale_origin = box_output_loc.to_physical_precise_round(render_scale);
-            let wrap = |elem: OutputRenderElements<GlesRenderer>| -> Option<CastRenderElement<GlesRenderer>> {
-                let elem = CropRenderElement::from_element(elem, render_scale, crop_bounds)?;
-                let elem = RescaleRenderElement::from_element(elem, scale_origin, 1. / zoom);
-                let scale_origin_relocate =
-                    Point::from((0., 0.)).to_physical_precise_round(render_scale);
-                let elem = RelocateRenderElement::from_element(
-                    elem,
-                    scale_origin_relocate,
-                    Relocate::Relative,
-                );
-                Some(CastRenderElement::from(elem))
-            };
-
             let mut elements = Vec::new();
+
+            // The ocean's backdrop, filling the whole viewport.
+            let backdrop_buffer = SolidColorBuffer::new(view.size, backdrop);
+            let elem = SolidColorRenderElement::from_buffer(
+                &backdrop_buffer,
+                Point::from((0., 0.)),
+                1.,
+                Kind::Unspecified,
+            );
+            elements.push(CastRenderElement::from(OutputRenderElements::from(elem)));
+
             let mut ctx = RenderCtx {
                 renderer,
                 target: RenderTarget::Screencast,
                 xray: None,
             };
 
-            // The cursor, when it is inside the framed region.
-            if self.pointer_visibility.is_visible() {
-                let pointer_loc = self
-                    .tablet_cursor_location
-                    .unwrap_or_else(|| self.seat.get_pointer().unwrap().current_location());
-                if let Some((pointer_output, _)) = self.output_under(pointer_loc) {
-                    if pointer_output == &output {
-                        let Some(pointer_output_geo) =
-                            self.global_space.output_geometry(&output)
-                        else {
-                            continue;
-                        };
-                        let pointer_ocean = mon.output_to_ocean(
-                            self.layout.ocean(),
-                            pointer_loc - pointer_output_geo.loc.to_f64(),
-                        );
-                        if view.contains(pointer_ocean) {
-                            self.render_pointer(ctx.r().renderer, &output, &mut |elem| {
-                                if let Some(elem) = wrap(OutputRenderElements::from(elem)) {
-                                    elements.push(elem);
-                                }
-                            });
-                        }
-                    }
+            let view_bounds = Rectangle::from_size(view.size)
+                .to_physical_precise_round(render_scale);
+            for (tile, pos) in self.layout.ocean().free().tiles_with_render_positions() {
+                let tile_rect = Rectangle::new(pos, tile.tile_size());
+                if tile_rect.intersection(view).is_none() {
+                    continue;
                 }
+
+                let tile_pos = pos - view.loc;
+                let xray_pos = XrayPos::new(tile_pos, 1.);
+                tile.render(ctx.r(), tile_pos, xray_pos, false, &mut |elem| {
+                    let Some(elem) = CropRenderElement::from_element(elem, render_scale, view_bounds)
+                    else {
+                        return;
+                    };
+                    let elem = MonitorInnerRenderElement::FreeWindow(elem);
+                    let elem =
+                        RescaleRenderElement::from_element(elem, Point::from((0, 0)), 1.);
+                    let elem = RelocateRenderElement::from_element(
+                        elem,
+                        Point::from((0, 0)),
+                        Relocate::Relative,
+                    );
+                    elements.push(CastRenderElement::from(OutputRenderElements::from(elem)));
+                });
             }
 
-            self.render(ctx.r(), &output, false, &mut |elem| {
-                if let Some(elem) = wrap(elem) {
-                    elements.push(elem);
-                }
-            });
-
             let cursor_data =
-                CursorData::compute(&elements, elements.len(), Point::default(), buffer_scale);
+                CursorData::compute(&elements, elements.len(), Point::default(), render_scale);
 
-            if cast.dequeue_buffer_and_render(renderer, &elements, &cursor_data, size, buffer_scale)
+            if cast.dequeue_buffer_and_render(renderer, &elements, &cursor_data, size, render_scale)
             {
                 cast.record_frame_time(target_presentation_time);
             }
@@ -1039,8 +1007,5 @@ europa_render_elements! {
         Window = WindowCastRenderElements<R>,
         Pointer = PointerRenderElements<R>,
         RelocatedPointer = RelocateRenderElement<PointerRenderElements<R>>,
-        CroppedOutput = RelocateRenderElement<RescaleRenderElement<CropRenderElement<
-            OutputRenderElements<R>,
-        >>>,
     }
 }
