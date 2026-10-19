@@ -118,6 +118,32 @@ impl MergeWith<ClipboardPart> for Clipboard {
     }
 }
 
+/// Colors for the compositor-drawn screencast boxes.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Casts {
+    pub color: Color,
+}
+
+impl Default for Casts {
+    fn default() -> Self {
+        Self {
+            color: Color::from_rgba8_unpremul(155, 130, 235, 255),
+        }
+    }
+}
+
+#[derive(knuffel::Decode, Debug, Clone, Copy, PartialEq)]
+pub struct CastsPart {
+    #[knuffel(child)]
+    pub color: Option<Color>,
+}
+
+impl MergeWith<CastsPart> for Casts {
+    fn merge_with(&mut self, part: &CastsPart) {
+        merge_clone!((self, part), color);
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Overview {
     pub zoom: f64,

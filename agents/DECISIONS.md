@@ -420,3 +420,14 @@
   its portal was not serving ScreenCast at all. The Box tab requires the fork's backend to be the
   active ScreenCast backend (`resources/europa-portals.conf` + not running the gnome portal).
 - Reversible: yes
+
+- Progress (2026-10-19, first slice): `casts { color }` config added (`europa-config`, default
+  #9b82eb) and the inline parse snapshot updated; suites green. Next: ocean-side `CastBox`
+  (stream_id, title, rect; seeded from the target camera view / window rect), per-monitor render
+  (outline + filled title box + "screencast N" text via cairo/pango texture cache + SE arrow),
+  a `CastBoxGrab` (move on outline/title, resize on the arrow; deltas in view units), the press
+  hook before the window branches (no modifier), and `render_for_screen_cast` rendering the ocean
+  through the box rect (crop+rescale+relocate of the free-window tiles, stream size = box size,
+  gated to the first sorted output so it runs once per frame). Portal side: a third "Box" tab
+  (default) in the fork's picker with resolution presets, starting a box cast at the current
+  view; requires the fork's portal backend to own ScreenCast.

@@ -83,6 +83,7 @@ pub struct Config {
     pub blur: Blur,
     pub gestures: Gestures,
     pub overview: Overview,
+    pub casts: Casts,
     pub environment: Environment,
     pub xwayland_satellite: XwaylandSatellite,
     pub window_rules: Vec<WindowRule>,
@@ -204,6 +205,7 @@ where
                 "blur" => m_merge!(blur),
                 "gestures" => m_merge!(gestures),
                 "overview" => m_merge!(overview),
+                "casts" => m_merge!(casts),
                 "xwayland-satellite" => m_merge!(xwayland_satellite),
                 "switch-events" => m_merge!(switch_events),
                 "debug" => m_merge!(debug),
@@ -1724,6 +1726,14 @@ mod tests {
                         b: 0.0,
                         a: 0.3137255,
                     },
+                },
+            },
+            casts: Casts {
+                color: Color {
+                    r: 0.60784316,
+                    g: 0.50980395,
+                    b: 0.92156863,
+                    a: 1.0,
                 },
             },
             environment: Environment(
