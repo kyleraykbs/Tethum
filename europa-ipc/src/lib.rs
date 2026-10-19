@@ -372,7 +372,7 @@ pub enum Action {
     PanCameraDown {},
     /// Recenter the camera on the focused island.
     ResetCamera {},
-    /// Zoom the camera of the active output by a factor (greater than 1 zooms in).
+    /// Zoom the camera of the output under the cursor by a factor (greater than 1 zooms in).
     ZoomCamera {
         /// Zoom factor to apply.
         #[cfg_attr(feature = "clap", arg(allow_hyphen_values = true))]

@@ -241,9 +241,13 @@ impl<W: LayoutElement> Monitor<W> {
     /// Maps an output-local point to ocean-absolute coordinates.
     pub fn output_to_ocean(&self, ocean: &Ocean<W>, pos: Point<f64, Logical>) -> Point<f64, Logical> {
         // Free canvas: home is the ocean origin, no island centering offset.
-        let zoom = self.view_zoom();
+        //
+        // Exact inverse of `ocean_to_output`: undo the camera zoom about the view center, then
+        // divide by the *overview* zoom only (using `view_zoom` here would double-apply the
+        // camera zoom whenever it is not 1).
+        let overview = self.overview_zoom();
         let base = self.unzoom_about_center(pos);
-        self.camera_home_ocean(ocean) + self.camera.pan + base.downscale(zoom)
+        self.camera_home_ocean(ocean) + self.camera.pan + base.downscale(overview)
     }
 
     pub(super) fn set_overview_progress(&mut self, progress: Option<&super::OverviewProgress>) {
@@ -327,7 +331,7 @@ impl<W: LayoutElement> Monitor<W> {
         let mut rects = Vec::new();
 
         if let Some(x) = snap.x {
-            let loc = self.ocean_to_view_unzoomed(ocean, Point::from((x, 0.)));
+            let loc = self.ocean_to_output(ocean, Point::from((x, 0.)));
             let rect = Rectangle::new(
                 Point::from((loc.x, 0.)),
                 Size::from((THICKNESS, self.view_size.h)),
@@ -338,7 +342,7 @@ impl<W: LayoutElement> Monitor<W> {
         }
 
         if let Some(y) = snap.y {
-            let loc = self.ocean_to_view_unzoomed(ocean, Point::from((0., y)));
+            let loc = self.ocean_to_output(ocean, Point::from((0., y)));
             let rect = Rectangle::new(
                 Point::from((0., loc.y)),
                 Size::from((self.view_size.w, THICKNESS)),
@@ -405,6 +409,8 @@ impl<W: LayoutElement> Monitor<W> {
         focus_ring: bool,
         push: &mut dyn FnMut(MonitorRenderElement<R>),
     ) {
+        let zoom = self.view_zoom();
+
         // Windows playing their close animation first: they are on top of the living ones.
         for (closing, pos) in free.closing_windows() {
             let geo = self.free_window_output_geo(ocean, *pos, Size::from((0., 0.)));
@@ -417,9 +423,10 @@ impl<W: LayoutElement> Monitor<W> {
                 Rectangle::from_size(self.view_size),
                 smithay::utils::Scale::from(self.scale.fractional_scale()),
             );
-            let delta = geo.loc - *pos;
+            // Scale like the living windows and land exactly where `geo` (and hit-testing) says.
+            let delta = geo.loc - pos.upscale(zoom);
             let elem = MonitorInnerRenderElement::ClosingFreeWindow(elem);
-            let elem = RescaleRenderElement::from_element(elem, Point::from((0, 0)), 1.);
+            let elem = RescaleRenderElement::from_element(elem, Point::from((0, 0)), zoom);
             let elem = RelocateRenderElement::from_element(
                 elem,
                 delta.to_physical_precise_round(self.scale.fractional_scale()),
@@ -431,7 +438,6 @@ impl<W: LayoutElement> Monitor<W> {
         let _span = tracy_client::span!("Monitor::render_free_windows");
 
         let scale = self.scale.fractional_scale();
-        let zoom = self.view_zoom();
         let output_geo = Rectangle::from_size(self.view_size);
 
         let active = free.active_window_id();
@@ -445,6 +451,11 @@ impl<W: LayoutElement> Monitor<W> {
             let loc = self.ocean_to_view_unzoomed(ocean, pos);
             let focus_ring = focus_ring && Some(tile.window().id()) == active;
             let xray_pos = XrayPos::new(geo.loc, zoom);
+
+            // The rescale below scales about the origin, while hit-testing and clients go through
+            // `ocean_to_output`, which zooms about the view center. Relocate each window to that
+            // official position so what is drawn is exactly what is clicked.
+            let relocate = geo.loc - loc.upscale(zoom);
 
             tile.render(ctx.r(), loc, xray_pos, focus_ring, &mut |elem| {
                 // Free windows are culled per window, so crop to unbounded: the view's own
@@ -461,7 +472,7 @@ impl<W: LayoutElement> Monitor<W> {
                 let elem = RescaleRenderElement::from_element(elem, Point::from((0, 0)), zoom);
                 let elem = RelocateRenderElement::from_element(
                     elem,
-                    Point::from((0, 0)).to_physical_precise_round(scale),
+                    relocate.to_physical_precise_round(scale),
                     Relocate::Relative,
                 );
                 push(elem);
@@ -519,12 +530,6 @@ impl<W: LayoutElement> Monitor<W> {
 
         let ocean_pos = self.output_to_ocean(ocean, pos_within_output);
         ocean.free().resize_edges_under(ocean_pos)
-    }
-
-    /// Free canvas: windows are never above the top layer while switching,
-    /// and there are no switches, so draw normally when the view is still.
-    pub fn render_above_top_layer(&self, _ocean: &Ocean<W>) -> bool {
-        self.overview_progress.is_none()
     }
 
     /// Free canvas: no insert hints exist; dropping stays where the pointer is.

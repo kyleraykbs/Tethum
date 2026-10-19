@@ -721,7 +721,7 @@ impl Op {
                 let Some(output) = layout.outputs().find(|o| o.name() == name).cloned() else {
                     return;
                 };
-                layout.zoom_camera(&output, factor);
+                layout.zoom_camera(&output, factor, None);
             }
             Op::ResetCamera { output_id } => {
                 let name = format!("output{output_id}");
@@ -874,6 +874,42 @@ fn focus_moves_spatially() {
     layout.verify_invariants();
 }
 
+/// Zooming with an anchor (the cursor) keeps the ocean point under the anchor fixed.
+#[test]
+fn zoom_camera_keeps_the_anchor_point_fixed() {
+    let mut layout = check_ops([
+        Op::AddOutput(1),
+        Op::AddWindow {
+            params: TestWindowParams::new(1),
+        },
+    ]);
+
+    let output = layout.outputs().find(|o| o.name() == "output1").unwrap().clone();
+    let anchor = Point::from((300., 400.));
+
+    let before = layout.output_to_ocean(&output, anchor);
+    assert!(layout.zoom_camera(&output, 2., Some(anchor)));
+    let after = layout.output_to_ocean(&output, anchor);
+
+    assert_eq!(layout.monitor_for_output(&output).unwrap().camera.zoom, 2.);
+    assert!(
+        (before.x - after.x).abs() < 0.001 && (before.y - after.y).abs() < 0.001,
+        "anchor ocean point moved: {before:?} -> {after:?}"
+    );
+
+    // Without an anchor, the view center stays put instead.
+    let center = layout
+        .monitor_for_output(&output)
+        .unwrap()
+        .view_size()
+        .to_point()
+        .downscale(2.);
+    let before = layout.output_to_ocean(&output, center);
+    assert!(layout.zoom_camera(&output, 0.5, None));
+    let after = layout.output_to_ocean(&output, center);
+    assert!((before.x - after.x).abs() < 0.001 && (before.y - after.y).abs() < 0.001);
+}
+
 #[test]
 fn cameras_pan_and_zoom_independently() {
     let mut layout = Layout::default();
@@ -889,7 +925,7 @@ fn cameras_pan_and_zoom_independently() {
     let out1 = layout.outputs().find(|o| o.name() == "output1").cloned().unwrap();
     let out2 = layout.outputs().find(|o| o.name() == "output2").cloned().unwrap();
     assert!(layout.pan_camera(&out1, Point::from((240., -80.))));
-    assert!(layout.zoom_camera(&out2, 2.));
+    assert!(layout.zoom_camera(&out2, 2., None));
 
     // Both cameras still see the same free ocean, through different transforms.
     let view1 = layout.monitor_for_output(&out1).unwrap().ocean_view_rect(layout.ocean());

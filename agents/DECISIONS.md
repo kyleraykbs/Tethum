@@ -309,3 +309,21 @@
   `current_location() + delta` produced garbage absolute deltas, so the camera only jumped when
   the final delta landed.
 - Reversible: yes
+
+## [2026-10-18] One camera transform for render, input and layers; cursor-anchored zoom
+- Decision: everything on the ocean goes through `Monitor::ocean_to_output` (zoom about the view
+  center). `render_free_windows` relocates each window by `geo.loc - loc.upscale(zoom)` so the
+  drawn rect equals the hit-tested one; the interactive move drops its extra `- pan * zoom`; snap
+  guides use `ocean_to_output`; closing windows scale by `view_zoom` and land at `geo.loc`.
+- `Monitor::output_to_ocean` is the exact inverse again: it undid the camera zoom about the
+  center and then divided by `view_zoom`, double-applying the camera zoom whenever it was not 1.
+- Zoom takes an anchor: `Layout::zoom_camera(output, factor, Some(cursor))` corrects the pan so
+  the ocean point under the cursor stays put (test `zoom_camera_keeps_the_anchor_point_fixed`).
+  Camera pan/zoom/reset resolve their output from the pointer (`State::camera_action_target`),
+  falling back to the active output, so wheel zoom follows the monitor the cursor is on.
+- Layer-shell order restored to niri's canonical front-to-back: Overlay, Top, windows, Bottom,
+  Background. The fork pushed the top layer *below* the windows, so bars rendered under them.
+  `render_above_top_layer` is deleted (the free canvas has no view-switch animations) and the
+  keyboard-focus, pointer-contents and popup-grab order now match the render order.
+- Verified live nested: zoom 0.5 with the cursor at (120, 40) puts the window border at (68, 25),
+  matching the anchored prediction. Reversible: yes

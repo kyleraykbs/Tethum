@@ -719,8 +719,24 @@ impl State {
     fn move_active_island(&mut self, _dx: f64, _dy: f64) {
     }
 
+    /// The camera that pointer-driven actions (pan, zoom, reset) apply to: the one under the
+    /// cursor, with the cursor as the zoom anchor; the active camera with no anchor when the
+    /// pointer is over none.
+    fn camera_action_target(&self) -> Option<(Output, Option<Point<f64, Logical>>)> {
+        let location = self.europa.seat.get_pointer().unwrap().current_location();
+        match self.europa.output_under(location) {
+            Some((output, pos_within_output)) => Some((output.clone(), Some(pos_within_output))),
+            None => self
+                .europa
+                .layout
+                .active_output()
+                .cloned()
+                .map(|output| (output, None)),
+        }
+    }
+
     fn pan_camera(&mut self, dx: f64, dy: f64) {
-        let Some(output) = self.europa.layout.active_output().cloned() else {
+        let Some((output, _)) = self.camera_action_target() else {
             return;
         };
         let Some(view_size) = self
@@ -1261,15 +1277,15 @@ impl State {
             Action::PanCameraUp => self.pan_camera(0., -1.),
             Action::PanCameraDown => self.pan_camera(0., 1.),
             Action::ResetCamera => {
-                if let Some(output) = self.europa.layout.active_output().cloned() {
+                if let Some((output, _)) = self.camera_action_target() {
                     if self.europa.layout.reset_camera(&output) {
                         self.europa.queue_redraw(&output);
                     }
                 }
             }
             Action::ZoomCamera(factor) => {
-                if let Some(output) = self.europa.layout.active_output().cloned() {
-                    if self.europa.layout.zoom_camera(&output, factor.0) {
+                if let Some((output, anchor)) = self.camera_action_target() {
+                    if self.europa.layout.zoom_camera(&output, factor.0, anchor) {
                         self.europa.queue_redraw(&output);
                     }
                 }

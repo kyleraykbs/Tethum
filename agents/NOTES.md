@@ -118,6 +118,14 @@ Remaining diffs observed for this group (start here next pass):
 - Stash discipline: `git stash push --include-untracked` grabs debug edits too; the
   `.pending-snap` files insta leaves behind break `stash pop` — delete them first.
 
+## Ocean transforms: keep one convention (2026-10-18)
+- Single source of truth: `Monitor::ocean_to_output` (zoom about the view center;
+  `view_zoom()` = overview zoom * camera zoom) and its inverse `output_to_ocean` (undo the
+  camera zoom about the center, then divide by the *overview* zoom only).
+- Render elements are built by rescaling about the origin, so every element must be relocated by
+  `official_pos - origin_scaled_pos`; getting this wrong only shows up while zoomed (clicks land
+  past the window, bounding boxes sit in the wrong place).
+
 ## Pointer grabs must forward to the inner handle (2026-10-18)
 - A `PointerGrab` that does not call `handle.motion(data, None, event)` leaves the seat's pointer
   location frozen at the press point: the cursor stops following the mouse and

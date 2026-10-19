@@ -1662,12 +1662,31 @@ impl<W: LayoutElement> Layout<W> {
 
     /// Zooms the camera of the monitor showing `output` by `factor`.
     ///
+    /// With `anchor` (an output-local point, usually the cursor), the ocean point under the
+    /// anchor stays under it: the camera zooms about the pointer instead of the view center.
+    ///
     /// Returns `false` if there's no such monitor.
-    pub fn zoom_camera(&mut self, output: &Output, factor: f64) -> bool {
+    pub fn zoom_camera(
+        &mut self,
+        output: &Output,
+        factor: f64,
+        anchor: Option<Point<f64, Logical>>,
+    ) -> bool {
         let Some(mon) = self.monitor_set.monitor_for_output_mut(output) else {
             return false;
         };
+
+        let Some(anchor) = anchor else {
+            mon.camera.zoom_by(factor);
+            return true;
+        };
+
+        // Zooming keeps only the view center fixed; correct the pan by where the anchor's ocean
+        // point moved, so that point lands back under the anchor.
+        let before = mon.output_to_ocean(&self.ocean, anchor);
         mon.camera.zoom_by(factor);
+        let after = mon.output_to_ocean(&self.ocean, anchor);
+        mon.camera.pan += before - after;
         true
     }
 
@@ -3331,14 +3350,9 @@ impl<W: LayoutElement> Layout<W> {
             .map(|mon| mon.camera.zoom)
             .unwrap_or(1.);
         let zoom = self.overview_zoom() * camera_zoom;
-        // The dragged tile is tracked in view coordinates; subtract the camera pan (scaled by
-        // the camera zoom, like the layout it is being moved into) so it stays aligned with it.
-        let pan = self
-            .monitor_set
-            .monitor_for_output(output)
-            .map(|mon| mon.camera.pan.upscale(mon.camera.zoom))
-            .unwrap_or_default();
-        let pos_in_backdrop = move_.tile_render_location(zoom) - pan;
+        // The dragged tile is pinned to the pointer in output coordinates, and its ocean
+        // position already carries the camera pan, so no pan correction belongs here.
+        let pos_in_backdrop = move_.tile_render_location(zoom);
         let xray_pos = XrayPos::new(pos_in_backdrop, zoom);
 
         move_

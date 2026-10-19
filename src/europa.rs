@@ -1282,7 +1282,6 @@ impl State {
         } else if self.europa.window_mru_ui.is_open() {
             KeyboardFocus::Mru
         } else if let Some(output) = self.europa.layout.active_output() {
-            let mon = self.europa.layout.monitor_for_output(output).unwrap();
             let layers = layer_map_for_output(output);
 
             // Explicitly check for layer-shell popup grabs here, our keyboard focus will stay on
@@ -1355,27 +1354,23 @@ impl State {
 
             surface = surface.or_else(|| focus_on_layer(Layer::Overlay));
 
-            if mon.render_above_top_layer(self.europa.layout.ocean()) {
-                surface = surface.or_else(layout_focus);
-                surface = surface.or_else(|| focus_on_layer(Layer::Top));
-                surface = surface.or_else(|| focus_on_layer(Layer::Bottom));
-                surface = surface.or_else(|| focus_on_layer(Layer::Background));
-            } else {
-                surface = surface.or_else(|| focus_on_layer(Layer::Top));
+            // The free canvas always renders windows under the top layer, so the top layer takes
+            // focus before the layout does; niri's "render above the top layer" case does not
+            // exist here.
+            surface = surface.or_else(|| focus_on_layer(Layer::Top));
 
-                if is_overview_open {
-                    surface = Some(surface.unwrap_or(KeyboardFocus::Overview));
-                }
-
-                surface = surface.or_else(|| on_d_focus_on_layer(Layer::Bottom));
-                surface = surface.or_else(|| on_d_focus_on_layer(Layer::Background));
-                surface = surface.or_else(layout_focus);
-
-                // Bottom and background layers can only receive exclusive focus when there are no
-                // layout windows.
-                surface = surface.or_else(|| excl_focus_on_layer(Layer::Bottom));
-                surface = surface.or_else(|| excl_focus_on_layer(Layer::Background));
+            if is_overview_open {
+                surface = Some(surface.unwrap_or(KeyboardFocus::Overview));
             }
+
+            surface = surface.or_else(|| on_d_focus_on_layer(Layer::Bottom));
+            surface = surface.or_else(|| on_d_focus_on_layer(Layer::Background));
+            surface = surface.or_else(layout_focus);
+
+            // Bottom and background layers can only receive exclusive focus when there are no
+            // layout windows.
+            surface = surface.or_else(|| excl_focus_on_layer(Layer::Bottom));
+            surface = surface.or_else(|| excl_focus_on_layer(Layer::Background));
 
             surface.unwrap_or(KeyboardFocus::Layout { surface: None })
         } else {
@@ -3315,11 +3310,6 @@ impl Europa {
             return true;
         }
 
-        let mon = self.layout.monitor_for_output(output).unwrap();
-        if mon.render_above_top_layer(self.layout.ocean()) {
-            return false;
-        }
-
         if self.is_inside_hot_corner(output, pos_within_output) {
             return true;
         }
@@ -3548,50 +3538,36 @@ impl Europa {
                 .map(mapped_hit_data)
         };
 
-        let mon = self.layout.monitor_for_output(output).unwrap();
-
         let mut under =
             layer_popup_under(Layer::Overlay).or_else(|| layer_toplevel_under(Layer::Overlay));
 
         let is_overview_open = self.layout.is_overview_open();
 
-        // When rendering above the top layer, we put the regular monitor elements first.
-        // Otherwise, we will render all layer-shell pop-ups and the top layer on top.
-        if mon.render_above_top_layer(self.layout.ocean()) {
+        // Front-to-back, matching the render order: overlay, top layer, the window layer, then
+        // the bottom and background layers.
+        if self.is_inside_hot_corner(output, pos_within_output) {
+            rv.hot_corner = true;
+            return rv;
+        }
+
+        under = under
+            .or_else(|| layer_popup_under(Layer::Top))
+            .or_else(|| layer_toplevel_under(Layer::Top));
+
+        under = under.or_else(interactive_moved_window_under);
+
+        if !is_overview_open {
             under = under
-                .or_else(interactive_moved_window_under)
-                .or_else(window_under)
-                .or_else(|| layer_popup_under(Layer::Top))
-                .or_else(|| layer_toplevel_under(Layer::Top))
                 .or_else(|| layer_popup_under(Layer::Bottom))
-                .or_else(|| layer_popup_under(Layer::Background))
+                .or_else(|| layer_popup_under(Layer::Background));
+        }
+
+        under = under.or_else(window_under);
+
+        if !is_overview_open {
+            under = under
                 .or_else(|| layer_toplevel_under(Layer::Bottom))
                 .or_else(|| layer_toplevel_under(Layer::Background));
-        } else {
-            if self.is_inside_hot_corner(output, pos_within_output) {
-                rv.hot_corner = true;
-                return rv;
-            }
-
-            under = under
-                .or_else(|| layer_popup_under(Layer::Top))
-                .or_else(|| layer_toplevel_under(Layer::Top));
-
-            under = under.or_else(interactive_moved_window_under);
-
-            if !is_overview_open {
-                under = under
-                    .or_else(|| layer_popup_under(Layer::Bottom))
-                    .or_else(|| layer_popup_under(Layer::Background));
-            }
-
-            under = under.or_else(window_under);
-
-            if !is_overview_open {
-                under = under
-                    .or_else(|| layer_toplevel_under(Layer::Bottom))
-                    .or_else(|| layer_toplevel_under(Layer::Background));
-            }
         }
 
         let Some((mut surface_and_pos, (window, layer))) = under else {
@@ -4484,11 +4460,8 @@ impl Europa {
         self.window_mru_ui
             .render_output(self, output, ctx.r(), &mut |elem| push(elem.into()));
 
-        // Don't draw the focus ring on the workspaces while interactively moving above those
-        // workspaces, since the interactively-moved window already has a focus ring. When a
-        // free window holds focus, island windows draw none: focus follows the free window.
-        let focus_ring = !self.layout.interactive_move_is_moving_above_output(output)
-            && !self.layout.focus_is_free_window();
+        // Don't draw focus rings while interactively moving a window above this output, since
+        // the interactively-moved window already has one.
         let focus_ring_free = !self.layout.interactive_move_is_moving_above_output(output);
 
         // Get monitor elements.
@@ -4557,84 +4530,38 @@ impl Europa {
         push_popups_from_layer!(Layer::Overlay);
         push_normal_from_layer!(Layer::Overlay);
 
-        // When rendering above the top layer, we put the regular monitor elements first.
-        // Otherwise, we will render all layer-shell pop-ups and the top layer on top.
-        if mon.render_above_top_layer(self.layout.ocean()) {
-            self.layout
-                .render_interactive_move_for_output(ctx.r(), output, &mut |elem| push(elem.into()));
+        // Then the top layer. The free canvas has no view-switch animations, so the window layer
+        // always renders under the bar: niri's "render above the top layer" case does not exist.
+        push_popups_from_layer!(Layer::Top);
+        push_normal_from_layer!(Layer::Top);
 
-            // Free canvas: no islands or insert hints; this camera draws free windows.
-            mon.render_free_windows(
-                self.layout.ocean(),
-                self.layout.ocean().free(),
-                ctx.r(),
-                focus_ring_free,
-                &mut |elem| push(elem.into()),
-            );
+        // The interactively-moved window draws above the rest of the window layer.
+        self.layout
+            .render_interactive_move_for_output(ctx.r(), output, &mut |elem| push(elem.into()));
 
-            // Snap guides while dragging a free window.
-            if let Some(snap) = self.layout.free_snap_guides() {
-                for rect in mon.snap_guide_rects(self.layout.ocean(), snap) {
-                    let buffer = SolidColorBuffer::new(rect.size, SNAP_GUIDE_COLOR);
-                    let elem = SolidColorRenderElement::from_buffer(
-                        &buffer,
-                        rect.loc,
-                        1.,
-                        Kind::Unspecified,
-                    );
-                    push(elem.into());
-                }
+        // Free windows are ocean-level, so this camera draws the ones it can see.
+        mon.render_free_windows(
+            self.layout.ocean(),
+            self.layout.ocean().free(),
+            ctx.r(),
+            focus_ring_free,
+            &mut |elem| push(elem.into()),
+        );
+
+        // Snap guides while dragging a free window.
+        if let Some(snap) = self.layout.free_snap_guides() {
+            for rect in mon.snap_guide_rects(self.layout.ocean(), snap) {
+                let buffer = SolidColorBuffer::new(rect.size, SNAP_GUIDE_COLOR);
+                let elem =
+                    SolidColorRenderElement::from_buffer(&buffer, rect.loc, 1., Kind::Unspecified);
+                push(elem.into());
             }
-
-            push_popups_from_layer!(Layer::Top);
-            push_normal_from_layer!(Layer::Top);
-
-            push_popups_from_layer!(Layer::Bottom);
-            push_popups_from_layer!(Layer::Background);
-            push_normal_from_layer!(Layer::Bottom);
-            push_normal_from_layer!(Layer::Background);
-
-            // Free canvas: no workspace backgrounds exist.
-        } else {
-            push_popups_from_layer!(Layer::Top);
-            push_normal_from_layer!(Layer::Top);
-
-            self.layout
-                .render_interactive_move_for_output(ctx.r(), output, &mut |elem| push(elem.into()));
-
-            // Free canvas: no islands; this camera draws free windows.
-
-            // Free canvas: no islands; this camera draws free windows.
-
-            mon.render_workspaces(self.layout.ocean(), ctx.r(), focus_ring, &mut |elem| push(elem.into()));
-
-            // Free windows are ocean-level, so this camera draws the ones it can see.
-            mon.render_free_windows(
-                self.layout.ocean(),
-                self.layout.ocean().free(),
-                ctx.r(),
-                focus_ring_free,
-                &mut |elem| push(elem.into()),
-            );
-
-            // Snap guides while dragging a free window.
-            if let Some(snap) = self.layout.free_snap_guides() {
-                for rect in mon.snap_guide_rects(self.layout.ocean(), snap) {
-                    let buffer = SolidColorBuffer::new(rect.size, SNAP_GUIDE_COLOR);
-                    let elem = SolidColorRenderElement::from_buffer(
-                        &buffer,
-                        rect.loc,
-                        1.,
-                        Kind::Unspecified,
-                    );
-                    push(elem.into());
-                }
-            }
-
-            // Free canvas: no islands or workspace backgrounds exist.
         }
 
-        mon.render_workspace_shadows(self.layout.ocean(), ctx.renderer, &mut |elem| push(elem.into()));
+        push_popups_from_layer!(Layer::Bottom);
+        push_popups_from_layer!(Layer::Background);
+        push_normal_from_layer!(Layer::Bottom);
+        push_normal_from_layer!(Layer::Background);
 
         // Then the backdrop.
         push_popups_from_layer!(Layer::Background, true);

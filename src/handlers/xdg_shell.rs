@@ -378,9 +378,9 @@ impl XdgShellHandler for State {
                     return;
                 }
 
-                let mon = self.europa.layout.monitor_for_output(output).unwrap();
-                if !mon.render_above_top_layer(self.europa.layout.ocean())
-                    && layers.layers_on(Layer::Top).any(|l| {
+                // The free canvas renders windows under the top layer, so a focused top layer
+                // always wins the popup grab.
+                if layers.layers_on(Layer::Top).any(|l| {
                         (l.cached_state().keyboard_interactivity
                             == wlr_layer::KeyboardInteractivity::Exclusive
                             || Some(l) == self.europa.layer_shell_on_demand_focus.as_ref())
