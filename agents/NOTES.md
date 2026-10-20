@@ -284,3 +284,12 @@ Remaining diffs observed for this group (start here next pass):
   to the press-time origin and drift remained.
 - ClickGrab now accepts a refreshed origin when the current and original pointer surfaces share the
   same root surface, while retaining the original focus for a different window/tree or no focus.
+
+## Active monitor follows pointer crossing (2026-10-20)
+- `Layout::active_output()` was only updated by keyboard/window focus operations and optional
+  focus-follows-mouse. Pointer motion itself never changed the active camera, so launcher clients
+  using active output (notably Vicinae) opened on the last keyboard-focused monitor.
+- `on_pointer_motion` now checks `global_space.output_under(new_pos)` immediately after pointer
+  bounds handling and calls `layout.focus_output` when the pointer enters a different output. This
+  does not activate a window or steal keyboard focus; it only updates the active monitor used for
+  pointer-default actions and launcher placement.

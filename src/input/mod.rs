@@ -2742,6 +2742,16 @@ impl State {
             }
         }
 
+        // The active monitor follows the physical pointer independently of keyboard focus. This is
+        // deliberately before `contents_under()`/focus-follows-mouse: launcher clients such as
+        // Vicinae use `active_output()` when they open, and should target the monitor the pointer
+        // just entered even when focus-follows-mouse is disabled or the pointer is over empty ocean.
+        if let Some(output) = self.europa.global_space.output_under(new_pos).next().cloned() {
+            if self.europa.layout.active_output() != Some(&output) {
+                self.europa.layout.focus_output(&output);
+            }
+        }
+
         let under = self.europa.contents_under(new_pos);
 
         // Handle confined pointer.

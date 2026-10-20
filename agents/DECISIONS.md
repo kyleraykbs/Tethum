@@ -570,3 +570,11 @@
 - Why: text selection can cross subsurfaces inside one client window. Exact WlSurface equality made
   the previous zoom fix fall back to the stale press-time origin and selection still drifted.
 - Reversible: yes
+
+## [2026-10-20] Active monitor follows pointer crossings
+- Decision: update `Layout::active_output` on every pointer motion that enters a different output,
+  independently of focus-follows-mouse and keyboard focus.
+- Why: launcher clients such as Vicinae use the active output for placement; without this, moving
+  the pointer alone left launchers opening on the last keyboard-focused monitor. This changes only
+  the active camera target, not window activation or keyboard focus.
+- Reversible: yes
