@@ -267,3 +267,13 @@ Remaining diffs observed for this group (start here next pass):
 - `seed_cast_box` now removes any existing box for `Output`/`Window`; only `Virtual` creates one.
   This keeps Display/Window captures on the native paths and makes a retargeted monitor follow its
   monitor camera again.
+
+## Zoomed text selection drift (2026-10-20)
+- Client click selection uses Smithay's `ClickGrab`, which intentionally keeps the clicked surface
+  grabbed while motion focus changes. Under the ocean camera, window focus origins are
+  cursor-dependent (`Monitor::pointer_focus_location`) because the client receives unscaled local
+  coordinates. Keeping the press-time origin makes a drag selection drift progressively farther
+  from the mouse at non-1x zoom.
+- `ClickGrab::motion` now refreshes its stored focus origin only when hit-testing still reports the
+  same surface; it keeps the original focus during transient no-focus/camera-scroll states. Layer
+  surfaces and different surfaces do not get substituted.

@@ -556,3 +556,10 @@
   made a retargeted monitor/window continue using the stale ocean viewport instead of following the
   selected monitor or window.
 - Reversible: yes
+
+## [2026-10-20] Refresh click-grab origin during zoomed client selection
+- Decision: ClickGrab accepts the current focus origin when it is still the same surface, while
+  retaining the original grab for transient no-focus states.
+- Why: the camera makes window focus origins cursor-dependent; retaining the initial origin caused
+  text-selection drags to drift farther from the pointer as the drag distance grew when zoomed.
+- Reversible: yes

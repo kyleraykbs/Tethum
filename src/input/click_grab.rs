@@ -7,14 +7,10 @@ use smithay::input::pointer::{
 use smithay::input::SeatHandler;
 use smithay::utils::{Logical, Point};
 
-// ClickGrab from Smithay, but without the grab location updates.
-//
-// When clicking on a partially off-screen window, such that it will scroll into the view, updating
-// the focus location will cause a move event, essentially a short DnD, which might result in some
-// unintended action.
-//
-// Not updating in this case avoids any unintentional DnD. It does cause offset cursor movement if
-// you hold and keep moving, but that can't cause mistakes as easily, so it's the lesser evil.
+// ClickGrab from Smithay. Keep the clicked surface captured, but accept the current focus origin
+// from the compositor when it is still the same surface. Window focus origins are cursor-dependent
+// under the ocean camera transform; keeping the initial origin makes client-local pointer motion
+// drift farther from the mouse at non-1x zoom.
 pub struct ClickGrab<D: SeatHandler> {
     start_data: GrabStartData<D>,
     focus: Option<(D::PointerFocus, Point<f64, Logical>)>,
@@ -29,15 +25,28 @@ impl<D: SeatHandler> ClickGrab<D> {
     }
 }
 
-impl<D: SeatHandler + 'static> PointerGrab<D> for ClickGrab<D> {
+impl<D: SeatHandler + 'static> PointerGrab<D> for ClickGrab<D>
+where
+    D::PointerFocus: PartialEq,
+{
     fn motion(
         &mut self,
         data: &mut D,
         handle: &mut PointerInnerHandle<'_, D>,
-        _focus: Option<(<D as SeatHandler>::PointerFocus, Point<f64, Logical>)>,
+        focus: Option<(<D as SeatHandler>::PointerFocus, Point<f64, Logical>)>,
         event: &MotionEvent,
     ) {
-        handle.motion(data, self.focus.clone(), event);
+        // Keep the clicked surface captured. When hit-testing still reports that same surface,
+        // refresh its origin: camera zoom makes the origin cursor-dependent, so retaining the
+        // press-time origin makes text selection drift farther from the pointer.
+        let focus = match (self.focus.as_ref(), focus) {
+            (Some((old_surface, _)), Some((surface, location))) if old_surface == &surface => {
+                self.focus = Some((surface, location));
+                self.focus.clone()
+            }
+            _ => self.focus.clone(),
+        };
+        handle.motion(data, focus, event);
     }
 
     fn relative_motion(
