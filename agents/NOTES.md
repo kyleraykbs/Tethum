@@ -202,3 +202,30 @@ Remaining diffs observed for this group (start here next pass):
 - Fix: the pinned background elements are wrapped in a `CropRenderElement` bound to the fitted
   content rect in frame pixels (`content_bounds`), so the band stays the flat band colour pushed
   last. `CastRenderElement` gained `CroppedPinnedOutput`; the now-unused `PinnedOutput` is gone.
+
+## The screencast picker backend (2026-10-19)
+- `europa-portal-picker` is a new crate: one binary with two roles — `--dialog` (GTK4/adw picker,
+  `PickRequest` JSON on stdin, `Selection` JSON on stdout) and `--backend` (the
+  `org.freedesktop.impl.portal.ScreenCast` impl that `xdg-desktop-portal` calls). The backend
+  spawns the dialog on `Start` (like GNOME's portal does), so the GTK app stays out of the portal
+  process. `--choose '<selection json>'` skips the dialog (scripts, tests, headless casts).
+- Box is the *virtual* portal source type (bit 4) and maps to europa's new
+  `org.gnome.Mutter.ScreenCast.Session.RecordVirtual`, whose `size (ii)` and `frame-rate (u)`
+  properties are europa extensions: unset means `CAST_RESOLUTION` and the active monitor's refresh.
+  europa clamps whatever arrives (`clamp_cast_resolution`: 16..16384, even sides). Box is offered
+  for every request, Window/Display follow the client's `types` mask.
+- Files: `resources/europa.portal` (DBusName `org.freedesktop.impl.portal.desktop.europa`),
+  `resources/org.freedesktop.impl.portal.desktop.europa.service` (Exec rewritten to the store path
+  by the flake), `resources/europa-portals.conf` (ScreenCast → europa). The flake builds the
+  workspace (`cargoBuildFlags = [ "--workspace" ]`) and installs the picker binary.
+- Verification, cheap and self-contained: `dbus-run-session -- <wrapper>` that starts a *nested*
+  europa with a throwaway config containing `debug { dbus-interfaces-in-non-session-instances }`
+  (nested instances do not serve the D-Bus interfaces otherwise) plus `--backend --choose ...`,
+  then drive CreateSession/SelectSources/Start from a script. Subscribe to the *predicted* request
+  path before each call: the impl answers inside the method, so subscribing afterwards misses it.
+  Check `msg casts` (Target: virtual (box)) and `pw-dump <node>` (EnumFormat = the requested size).
+- The dialog itself: run it on the live session and `msg action screenshot-window` (the *focused*
+  window), then read the PNG. Do not let a second instance request `org.gnome.Mutter.ScreenCast`
+  on the *live* bus — the name is requested with ReplaceExisting, so a nested instance started
+  outside `dbus-run-session` steals it (the live instance reclaims it via its name monitor, but do
+  not rely on that).

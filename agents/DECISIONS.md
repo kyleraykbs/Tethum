@@ -518,3 +518,18 @@
 - Why: "cover" overflows on the short axis, and the overflow was painting the band, so the band
   colour was invisible around a non-16:9 box (user: "at the edges it still shows wallpaper").
 - Reversible: yes
+
+## [2026-10-19] The picker is our own portal backend (Box | Window | Display)
+- Decision (user): europa ships `europa-portal-picker`, a portal ScreenCast backend + GTK4 picker,
+  with a Box tab (default, resolution + frame rate) next to Window and Display. Box is the portal's
+  *virtual* source type, implemented as `RecordVirtual` on europa's Mutter interface with `size`
+  and `frame-rate` extension properties; the box seeds from the active monitor's view (user's
+  choice) and streams exactly the requested resolution.
+- Why not patch xdg-desktop-portal-gnome: its dialog is compiled into that package (no UI files),
+  so adding a tab means patching upstream C on a moving target, and the box plumbing would still
+  have to be invented. Our own backend is ~800 lines and follows the same protocol.
+- Consequences: the session must route ScreenCast to us (`europa-portals.conf` /
+  `xdg.portal.config`) and install our `.portal` + service file; gnome's portal keeps the other
+  interfaces. Window/Display show no live previews yet, and "Remember this selection" persistence
+  is not implemented (every request shows the picker).
+- Reversible: yes

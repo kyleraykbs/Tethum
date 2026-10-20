@@ -150,6 +150,9 @@
             ++ lib.optional withSystemd "systemd";
           buildNoDefaultFeatures = true;
 
+          # Also build the screencast picker (a workspace member, not a dependency of europa).
+          cargoBuildFlags = [ "--workspace" ];
+
           # ever since this commit:
           # https://github.com/niri-wm/niri/commit/771ea1e81557ffe7af9cbdbec161601575b64d81
           # europa now runs an actual instance of the real compositor (with a mock backend) during tests
@@ -175,6 +178,15 @@
 
               install -Dm644 resources/europa.desktop -t $out/share/wayland-sessions
               install -Dm644 resources/europa-portals.conf -t $out/share/xdg-desktop-portal
+              install -Dm644 resources/europa.portal \
+                -t $out/share/xdg-desktop-portal/portals
+              install -Dm755 "''${CARGO_TARGET_DIR:-target}/release/europa-portal-picker" \
+                $out/bin/europa-portal-picker
+              install -Dm644 resources/org.freedesktop.impl.portal.desktop.europa.service \
+                -t $out/share/dbus-1/services
+              substituteInPlace \
+                $out/share/dbus-1/services/org.freedesktop.impl.portal.desktop.europa.service \
+                --replace-fail 'Exec=europa-portal-picker' "Exec=$out/bin/europa-portal-picker"
             ''
             + lib.optionalString withSystemd ''
               install -Dm755 resources/europa-session $out/bin/europa-session
@@ -540,10 +552,13 @@
               services.gnome-keyring.enable = true;
               xdg.portal = {
                 enable = true;
-                extraPortals = nixpkgs.lib.mkIf (
-                  !cfg.package.cargoBuildNoDefaultFeatures
-                  || nixpkgs.lib.elem "xdp-gnome-screencast" cfg.package.cargoBuildFeatures
-                ) [ pkgs.xdg-desktop-portal-gnome ];
+                # Our own package provides the picker backend (screencast boxes); gnome's portal
+                # stays around for the other interfaces it handles.
+                extraPortals = [ cfg.package ]
+                  ++ nixpkgs.lib.optional (
+                    !cfg.package.cargoBuildNoDefaultFeatures
+                    || nixpkgs.lib.elem "xdp-gnome-screencast" cfg.package.cargoBuildFeatures
+                  ) pkgs.xdg-desktop-portal-gnome;
                 configPackages = [ cfg.package ];
               };
             };
@@ -598,10 +613,13 @@
 
               xdg.portal = {
                 enable = true;
-                extraPortals = nixpkgs.lib.mkIf (
-                  !cfg.package.cargoBuildNoDefaultFeatures
-                  || nixpkgs.lib.elem "xdp-gnome-screencast" cfg.package.cargoBuildFeatures
-                ) [ pkgs.xdg-desktop-portal-gnome ];
+                # Our own package provides the picker backend (screencast boxes); gnome's portal
+                # stays around for the other interfaces it handles.
+                extraPortals = [ cfg.package ]
+                  ++ nixpkgs.lib.optional (
+                    !cfg.package.cargoBuildNoDefaultFeatures
+                    || nixpkgs.lib.elem "xdp-gnome-screencast" cfg.package.cargoBuildFeatures
+                  ) pkgs.xdg-desktop-portal-gnome;
                 configPackages = [ cfg.package ];
               };
 
