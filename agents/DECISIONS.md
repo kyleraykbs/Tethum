@@ -563,3 +563,10 @@
 - Why: the camera makes window focus origins cursor-dependent; retaining the initial origin caused
   text-selection drags to drift farther from the pointer as the drag distance grew when zoomed.
 - Reversible: yes
+
+## [2026-10-20] Click grabs match surface trees, not exact subsurfaces
+- Decision: refresh a zoomed click grab's focus origin when the current hit surface has the same
+  root surface as the clicked surface; keep the original focus for another tree or no focus.
+- Why: text selection can cross subsurfaces inside one client window. Exact WlSurface equality made
+  the previous zoom fix fall back to the stale press-time origin and selection still drifted.
+- Reversible: yes

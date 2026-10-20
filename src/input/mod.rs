@@ -45,6 +45,7 @@ use self::pick_color_grab::PickColorGrab;
 use self::pick_window_grab::PickWindowGrab;
 use self::camera_pan_grab::CameraPanGrab;
 use self::cast_box_grab::CastBoxGrab;
+use self::click_grab::ClickGrabHandler;
 use self::resize_grab::ResizeGrab;
 use self::spatial_movement_grab::SpatialMovementGrab;
 #[cfg(feature = "dbus")]
@@ -53,6 +54,23 @@ use crate::layout::scrolling::ScrollDirection;
 use crate::layout::monitor::CastBoxHit;
 use crate::layout::{ActivateWindow, LayoutElement as _};
 use crate::europa::{CastTarget, PointerVisibility, State};
+
+impl ClickGrabHandler for State {
+    fn click_grab_same_surface_tree(
+        &self,
+        old: &Self::PointerFocus,
+        new: &Self::PointerFocus,
+    ) -> bool {
+        let root = |surface: &WlSurface| {
+            let mut root = surface.clone();
+            while let Some(parent) = smithay::wayland::compositor::get_parent(&root) {
+                root = parent;
+            }
+            root
+        };
+        root(old) == root(new)
+    }
+}
 use crate::ui::mru::{WindowMru, WindowMruUi};
 use crate::ui::screenshot_ui::ScreenshotUi;
 use crate::utils::spawning::{spawn, spawn_sh};

@@ -7,10 +7,20 @@ use smithay::input::pointer::{
 use smithay::input::SeatHandler;
 use smithay::utils::{Logical, Point};
 
+/// State-specific surface-tree identity used by ClickGrab.
+pub trait ClickGrabHandler: SeatHandler {
+    fn click_grab_same_surface_tree(
+        &self,
+        old: &Self::PointerFocus,
+        new: &Self::PointerFocus,
+    ) -> bool;
+}
+
+
 // ClickGrab from Smithay. Keep the clicked surface captured, but accept the current focus origin
-// from the compositor when it is still the same surface. Window focus origins are cursor-dependent
-// under the ocean camera transform; keeping the initial origin makes client-local pointer motion
-// drift farther from the mouse at non-1x zoom.
+// from the compositor when it is still in the same surface tree. Window focus origins are cursor-
+// dependent under the ocean camera; retaining the press-time origin makes client-local pointer
+// motion drift farther from the pointer at non-1x zoom.
 pub struct ClickGrab<D: SeatHandler> {
     start_data: GrabStartData<D>,
     focus: Option<(D::PointerFocus, Point<f64, Logical>)>,
@@ -25,10 +35,7 @@ impl<D: SeatHandler> ClickGrab<D> {
     }
 }
 
-impl<D: SeatHandler + 'static> PointerGrab<D> for ClickGrab<D>
-where
-    D::PointerFocus: PartialEq,
-{
+impl<D: ClickGrabHandler + 'static> PointerGrab<D> for ClickGrab<D> {
     fn motion(
         &mut self,
         data: &mut D,
@@ -36,12 +43,14 @@ where
         focus: Option<(<D as SeatHandler>::PointerFocus, Point<f64, Logical>)>,
         event: &MotionEvent,
     ) {
-        // Keep the clicked surface captured. When hit-testing still reports that same surface,
-        // refresh its origin: camera zoom makes the origin cursor-dependent, so retaining the
-        // press-time origin makes text selection drift farther from the pointer.
+        // Keep the clicked surface captured. When hit-testing still reports a surface in the same
+        // tree, refresh its origin: camera zoom makes the origin cursor-dependent, so retaining
+        // the press-time origin makes text selection drift farther from the pointer.
         let focus = match (self.focus.as_ref(), focus) {
-            (Some((old_surface, _)), Some((surface, location))) if old_surface == &surface => {
-                self.focus = Some((surface, location));
+            (Some((old_surface, _)), Some((surface, location)))
+                if data.click_grab_same_surface_tree(old_surface, &surface) =>
+            {
+                self.focus = Some((old_surface.clone(), location));
                 self.focus.clone()
             }
             _ => self.focus.clone(),

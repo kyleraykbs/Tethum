@@ -277,3 +277,10 @@ Remaining diffs observed for this group (start here next pass):
 - `ClickGrab::motion` now refreshes its stored focus origin only when hit-testing still reports the
   same surface; it keeps the original focus during transient no-focus/camera-scroll states. Layer
   surfaces and different surfaces do not get substituted.
+
+## Zoomed text selection surface-tree fix (2026-10-20)
+- The first ClickGrab fix only refreshed focus when the exact WlSurface matched. During text drags,
+  hit-testing can move between a toplevel and its subsurfaces, so the exact-surface check fell back
+  to the press-time origin and drift remained.
+- ClickGrab now accepts a refreshed origin when the current and original pointer surfaces share the
+  same root surface, while retaining the original focus for a different window/tree or no focus.
