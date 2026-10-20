@@ -70,6 +70,20 @@ pub struct PendingCast {
 /// [`fit_capture_in_frame`].
 pub const CAST_RESOLUTION: (i32, i32) = (1280, 720);
 
+/// Smallest and largest stream side the picker may ask for, in stream pixels.
+const MIN_CAST_SIDE: i32 = 16;
+const MAX_CAST_SIDE: i32 = 16384;
+
+/// Clamps a requested cast resolution to something a consumer can encode.
+///
+/// Takes raw integers because the request comes from a D-Bus property: negative or absurd sides
+/// must be clamped before a `Size` is constructed (smithay panics on negative sizes). Encoders want
+/// even dimensions, and SPA wants sizes that fit a rectangle.
+pub(crate) fn clamp_cast_resolution(width: i32, height: i32) -> Size<i32, Physical> {
+    let clamp = |side: i32| side.clamp(MIN_CAST_SIDE, MAX_CAST_SIDE) & !1;
+    Size::from((clamp(width), clamp(height)))
+}
+
 /// Fits a box's capture rectangle into the stream's frame (normally [`CAST_RESOLUTION`]).
 ///
 /// The content's long axis fills the frame and the result is centred, so the short axis leaves a
@@ -117,6 +131,16 @@ impl Screencasting {
 }
 
 impl State {
+    /// The frame rate to fall back to: the active monitor's output refresh, else 60.
+    fn default_cast_refresh(&self) -> u32 {
+        self.europa
+            .layout
+            .active_monitor_ref()
+            .and_then(|mon| mon.output().current_mode())
+            .map(|mode| mode.refresh as u32)
+            .unwrap_or(60)
+    }
+
     fn prepare_pw_cast(&mut self) -> anyhow::Result<Option<(GbmDevice<DeviceFd>, FormatSet)>> {
         // Ensure PipeWire is initialized.
         if self.europa.casting.pipewire.is_none() {
@@ -202,6 +226,17 @@ impl State {
             }
             CastTarget::Output { output, .. } => {
                 if let Some(output) = output.upgrade() {
+                    self.europa.queue_redraw(&output);
+                }
+                return;
+            }
+            CastTarget::Virtual => {
+                let output = self
+                    .europa
+                    .layout
+                    .active_monitor_ref()
+                    .map(|mon| mon.output().clone());
+                if let Some(output) = output {
                     self.europa.queue_redraw(&output);
                 }
                 return;
@@ -311,6 +346,12 @@ impl State {
                 let mon = self.europa.layout.monitor_for_output(&output)?;
                 Some(mon.ocean_view_rect(self.europa.layout.ocean()))
             }),
+            // A virtual cast has no target of its own: start it where the user is looking.
+            CastTarget::Virtual => self
+                .europa
+                .layout
+                .active_monitor_ref()
+                .map(|mon| mon.ocean_view_rect(self.europa.layout.ocean())),
             CastTarget::Window { id } => self
                 .europa
                 .layout
@@ -345,6 +386,8 @@ impl State {
                     refresh = Some(output.current_mode().unwrap().refresh as u32);
                 }
             }
+            // Virtual casts are not dynamic targets; take the active monitor's refresh.
+            CastTarget::Virtual => refresh = Some(self.default_cast_refresh()),
             CastTarget::Window { id } => {
                 let mut windows = self.europa.layout.windows();
                 if let Some((_, mapped)) = windows.find(|(_, mapped)| mapped.id().get() == *id) {
@@ -416,6 +459,7 @@ impl State {
                 };
                 refresh
             }
+            CastTarget::Virtual => self.default_cast_refresh(),
         };
 
         let gbm = match self.prepare_pw_cast() {
@@ -489,7 +533,7 @@ impl State {
                 let _span = tracy_client::span!("StartCast");
                 let _span = debug_span!("StartCast", %session_id, %stream_id).entered();
 
-                let (target, refresh, alpha) = match target {
+                let (target, size, refresh, alpha) = match target {
                     StreamTargetId::Output { name } => {
                         let global_space = &self.europa.global_space;
                         let output = global_space.outputs().find(|out| out.name() == name);
@@ -500,7 +544,12 @@ impl State {
                         };
 
                         let refresh = output_refresh(output);
-                        (CastTarget::output(output), refresh, false)
+                        (
+                            CastTarget::output(output),
+                            Size::from(CAST_RESOLUTION),
+                            refresh,
+                            false,
+                        )
                     }
                     StreamTargetId::Window { id }
                         if id == self.europa.casting.dynamic_cast_id_for_portal.get() =>
@@ -520,7 +569,17 @@ impl State {
                             self.europa.stop_cast(session_id);
                             return;
                         };
-                        (CastTarget::Window { id }, refresh, true)
+                        (CastTarget::Window { id }, Size::from(CAST_RESOLUTION), refresh, true)
+                    }
+                    StreamTargetId::Virtual { size, frame_rate } => {
+                        // The picker's Box tab: stream exactly the requested resolution, at the
+                        // requested frame rate (defaults: CAST_RESOLUTION, the active refresh).
+                        let (width, height) = size.unwrap_or(CAST_RESOLUTION);
+                        let size = clamp_cast_resolution(width, height);
+                        let refresh = frame_rate
+                            .map(|refresh| refresh.clamp(1, 500))
+                            .unwrap_or_else(|| self.default_cast_refresh());
+                        (CastTarget::Virtual, size, refresh, false)
                     }
                 };
 
@@ -539,7 +598,7 @@ impl State {
                     session_id,
                     stream_id,
                     target,
-                    Size::from(CAST_RESOLUTION),
+                    size,
                     refresh,
                     alpha,
                     cursor_mode,
@@ -1110,6 +1169,40 @@ mod tests {
 
     fn close(a: f64, b: f64) -> bool {
         (a - b).abs() < 1e-9
+    }
+
+    /// A virtual cast keeps its identity through the IPC target round-trip, and never claims to
+    /// be an output cast (that flag drives the per-output render paths).
+    #[test]
+    fn virtual_casts_round_trip_through_ipc() {
+        let target = CastTarget::Virtual;
+        assert!(target.matches(&europa_ipc::CastTarget::Virtual {}));
+        assert_eq!(target.make_ipc(), europa_ipc::CastTarget::Virtual {});
+        assert!(!target.matches(&europa_ipc::CastTarget::Nothing {}));
+        assert!(!target.matches(&europa_ipc::CastTarget::Window { id: 0 }));
+    }
+
+    /// The picker can ask for any resolution; europa clamps it to encodable sizes.
+    #[test]
+    fn cast_resolution_is_clamped_to_encodable_sizes() {
+        let size = |w, h| Size::from((w, h));
+
+        assert_eq!(clamp_cast_resolution(1920, 1080), size(1920, 1080));
+        assert_eq!(
+            clamp_cast_resolution(1281, 721),
+            size(1280, 720),
+            "odd sides round down"
+        );
+        assert_eq!(
+            clamp_cast_resolution(0, -5),
+            size(MIN_CAST_SIDE, MIN_CAST_SIDE),
+            "garbage sides clamp to the minimum instead of panicking"
+        );
+        assert_eq!(
+            clamp_cast_resolution(99_999, i32::MIN),
+            size(MAX_CAST_SIDE, MIN_CAST_SIDE),
+            "absurd sides clamp, per axis"
+        );
     }
 
     /// A capture with the frame's aspect fills it exactly; anything else fills the long axis and

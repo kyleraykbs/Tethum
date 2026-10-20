@@ -1638,6 +1638,8 @@ pub enum CastTarget {
         /// ID of the screencasted window.
         id: u64,
     },
+    /// Casting a box: a viewport on the ocean, streamed at the requested resolution and frame rate.
+    Virtual {},
 }
 
 /// A compositor event.

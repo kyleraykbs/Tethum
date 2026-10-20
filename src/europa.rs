@@ -625,6 +625,11 @@ pub enum CastTarget {
     Window {
         id: u64,
     },
+    /// A virtual (box) source: the picker asked for a box at a chosen resolution and frame rate.
+    ///
+    /// The capture rect is seeded from the active monitor's view and is the user's to drag; the
+    /// stream's size is the requested resolution (see `CAST_RESOLUTION` for the default).
+    Virtual,
 }
 
 impl CastTarget {
@@ -647,6 +652,7 @@ impl CastTarget {
                 name == ipc_name
             }
             (Window { id }, europa_ipc::CastTarget::Window { id: ipc_id }) => id == ipc_id,
+            (Virtual, europa_ipc::CastTarget::Virtual {}) => true,
             _ => false,
         }
     }
@@ -657,6 +663,7 @@ impl CastTarget {
             Nothing => europa_ipc::CastTarget::Nothing {},
             Output { name, .. } => europa_ipc::CastTarget::Output { name: name.clone() },
             Window { id } => europa_ipc::CastTarget::Window { id: *id },
+            Virtual => europa_ipc::CastTarget::Virtual {},
         }
     }
 }

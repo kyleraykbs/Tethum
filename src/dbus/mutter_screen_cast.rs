@@ -1,7 +1,9 @@
 use std::collections::HashMap;
 use std::mem;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex as StdMutex};
+
+use parking_lot::Mutex;
 
 use serde::Deserialize;
 use zbus::object_server::{InterfaceRef, SignalEmitter};
@@ -10,11 +12,12 @@ use zbus::{fdo, interface, ObjectServer};
 
 use super::{request_name, Start};
 use crate::backend::IpcOutputMap;
+use crate::screencasting::{clamp_cast_resolution, CAST_RESOLUTION};
 use crate::utils::{CastSessionId, CastStreamId};
 
 #[derive(Clone)]
 pub struct ScreenCast {
-    ipc_outputs: Arc<Mutex<IpcOutputMap>>,
+    ipc_outputs: Arc<StdMutex<IpcOutputMap>>,
     to_europa: calloop::channel::Sender<ScreenCastToEuropa>,
     #[allow(clippy::type_complexity)]
     sessions: Arc<Mutex<Vec<(Session, InterfaceRef<Session>)>>>,
@@ -23,7 +26,7 @@ pub struct ScreenCast {
 #[derive(Clone)]
 pub struct Session {
     id: CastSessionId,
-    ipc_outputs: Arc<Mutex<IpcOutputMap>>,
+    ipc_outputs: Arc<StdMutex<IpcOutputMap>>,
     to_europa: calloop::channel::Sender<ScreenCastToEuropa>,
     #[allow(clippy::type_complexity)]
     streams: Arc<Mutex<Vec<(Stream, InterfaceRef<Stream>)>>>,
@@ -58,6 +61,24 @@ struct RecordWindowProperties {
     _is_recording: Option<bool>,
 }
 
+#[derive(Debug, DeserializeDict, Type)]
+#[zvariant(signature = "dict")]
+struct RecordVirtualProperties {
+    /// Requested stream resolution; defaults to `CAST_RESOLUTION` when unset.
+    ///
+    /// An extension over mutter's own properties (which only carry cursor-mode/is-recording): the
+    /// virtual monitor's size is what the consumer gets, and a box cast streams at exactly this
+    /// resolution regardless of its rect.
+    size: Option<(i32, i32)>,
+    /// Requested frame rate; defaults to the active monitor's refresh when unset.
+    #[zvariant(rename = "frame-rate")]
+    frame_rate: Option<u32>,
+    #[zvariant(rename = "cursor-mode")]
+    cursor_mode: Option<CursorMode>,
+    #[zvariant(rename = "is-recording")]
+    _is_recording: Option<bool>,
+}
+
 #[derive(Clone)]
 pub struct Stream {
     id: CastStreamId,
@@ -73,12 +94,20 @@ enum StreamTarget {
     // FIXME: update on scale changes and whatnot.
     Output(europa_ipc::Output),
     Window { id: u64 },
+    Virtual {
+        size: Option<(i32, i32)>,
+        frame_rate: Option<u32>,
+    },
 }
 
 #[derive(Debug, Clone)]
 pub enum StreamTargetId {
     Output { name: String },
     Window { id: u64 },
+    Virtual {
+        size: Option<(i32, i32)>,
+        frame_rate: Option<u32>,
+    },
 }
 
 #[derive(Debug, SerializeDict, Type, Value)]
@@ -124,7 +153,7 @@ impl ScreenCast {
         match server.at(&path, session.clone()).await {
             Ok(true) => {
                 let iface = server.interface(&path).await.unwrap();
-                self.sessions.lock().unwrap().push((session, iface));
+                self.sessions.lock().push((session, iface));
             }
             Ok(false) => return Err(fdo::Error::Failed("session path already exists".to_owned())),
             Err(err) => {
@@ -148,7 +177,7 @@ impl Session {
     async fn start(&self) {
         debug!("start");
 
-        for (stream, iface) in &*self.streams.lock().unwrap() {
+        for (stream, iface) in &*self.streams.lock() {
             stream.start(iface.signal_emitter().clone());
         }
     }
@@ -173,7 +202,7 @@ impl Session {
             warn!("error sending StopCast to europa: {err:?}");
         }
 
-        let streams = mem::take(&mut *self.streams.lock().unwrap());
+        let streams = mem::take(&mut *self.streams.lock());
         for (_, iface) in streams.iter() {
             server
                 .remove::<Stream, _>(iface.signal_emitter().path())
@@ -204,34 +233,8 @@ impl Session {
             return Err(fdo::Error::Failed("monitor is disabled".to_owned()));
         }
 
-        let stream_id = CastStreamId::next();
-        let path = format!("/org/gnome/Mutter/ScreenCast/Stream/u{}", stream_id.get());
-        let path = OwnedObjectPath::try_from(path).unwrap();
-
-        let cursor_mode = properties.cursor_mode.unwrap_or_default();
-
-        let target = StreamTarget::Output(output);
-        let stream = Stream::new(
-            stream_id,
-            self.id,
-            target,
-            cursor_mode,
-            self.to_europa.clone(),
-        );
-        match server.at(&path, stream.clone()).await {
-            Ok(true) => {
-                let iface = server.interface(&path).await.unwrap();
-                self.streams.lock().unwrap().push((stream, iface));
-            }
-            Ok(false) => return Err(fdo::Error::Failed("stream path already exists".to_owned())),
-            Err(err) => {
-                return Err(fdo::Error::Failed(format!(
-                    "error creating stream object: {err:?}"
-                )))
-            }
-        }
-
-        Ok(path)
+        self.add_stream(server, StreamTarget::Output(output), properties.cursor_mode)
+            .await
     }
 
     async fn record_window(
@@ -241,36 +244,38 @@ impl Session {
     ) -> fdo::Result<OwnedObjectPath> {
         debug!(?properties, "record_window");
 
-        let stream_id = CastStreamId::next();
-        let path = format!("/org/gnome/Mutter/ScreenCast/Stream/u{}", stream_id.get());
-        let path = OwnedObjectPath::try_from(path).unwrap();
+        self.add_stream(
+            server,
+            StreamTarget::Window {
+                id: properties.window_id,
+            },
+            properties.cursor_mode,
+        )
+        .await
+    }
 
-        let cursor_mode = properties.cursor_mode.unwrap_or_default();
+    /// Records a virtual source: in europa, a box on the ocean streamed at the requested size.
+    ///
+    /// Mutter creates a virtual monitor here; we instead create a cast box and stream exactly the
+    /// requested resolution (`size`), fitting the box's rect into it. `size` and `frame-rate` are
+    /// europa extensions to mutter's property set — unset means `CAST_RESOLUTION` and the active
+    /// monitor's refresh.
+    async fn record_virtual(
+        &mut self,
+        #[zbus(object_server)] server: &ObjectServer,
+        properties: RecordVirtualProperties,
+    ) -> fdo::Result<OwnedObjectPath> {
+        debug!(?properties, "record_virtual");
 
-        let target = StreamTarget::Window {
-            id: properties.window_id,
-        };
-        let stream = Stream::new(
-            stream_id,
-            self.id,
-            target,
-            cursor_mode,
-            self.to_europa.clone(),
-        );
-        match server.at(&path, stream.clone()).await {
-            Ok(true) => {
-                let iface = server.interface(&path).await.unwrap();
-                self.streams.lock().unwrap().push((stream, iface));
-            }
-            Ok(false) => return Err(fdo::Error::Failed("stream path already exists".to_owned())),
-            Err(err) => {
-                return Err(fdo::Error::Failed(format!(
-                    "error creating stream object: {err:?}"
-                )))
-            }
-        }
-
-        Ok(path)
+        self.add_stream(
+            server,
+            StreamTarget::Virtual {
+                size: properties.size,
+                frame_rate: properties.frame_rate,
+            },
+            properties.cursor_mode,
+        )
+        .await
     }
 
     #[zbus(signal)]
@@ -300,13 +305,23 @@ impl Stream {
                     size: (1, 1),
                 }
             }
+            StreamTarget::Virtual { size, .. } => {
+                // A virtual source in europa is a box; the consumer gets exactly the size that was
+                // asked for (mutter would create a virtual monitor instead).
+                let (width, height) = size.unwrap_or(CAST_RESOLUTION);
+                let size = clamp_cast_resolution(width, height);
+                StreamParameters {
+                    position: (0, 0),
+                    size: (size.w, size.h),
+                }
+            }
         }
     }
 }
 
 impl ScreenCast {
     pub fn new(
-        ipc_outputs: Arc<Mutex<IpcOutputMap>>,
+        ipc_outputs: Arc<StdMutex<IpcOutputMap>>,
         to_europa: calloop::channel::Sender<ScreenCastToEuropa>,
     ) -> Self {
         Self {
@@ -331,7 +346,7 @@ impl Start for ScreenCast {
 impl Session {
     pub fn new(
         id: CastSessionId,
-        ipc_outputs: Arc<Mutex<IpcOutputMap>>,
+        ipc_outputs: Arc<StdMutex<IpcOutputMap>>,
         to_europa: calloop::channel::Sender<ScreenCastToEuropa>,
     ) -> Self {
         Self {
@@ -341,6 +356,41 @@ impl Session {
             to_europa,
             stopped: Arc::new(AtomicBool::new(false)),
         }
+    }
+
+    /// Registers a stream object for this session, returning its path.
+    async fn add_stream(
+        &mut self,
+        server: &ObjectServer,
+        target: StreamTarget,
+        cursor_mode: Option<CursorMode>,
+    ) -> fdo::Result<OwnedObjectPath> {
+        let stream_id = CastStreamId::next();
+        let path = format!("/org/gnome/Mutter/ScreenCast/Stream/u{}", stream_id.get());
+        let path = OwnedObjectPath::try_from(path).unwrap();
+
+        let stream = Stream::new(
+            stream_id,
+            self.id,
+            target,
+            cursor_mode.unwrap_or_default(),
+            self.to_europa.clone(),
+        );
+
+        match server.at(&path, stream.clone()).await {
+            Ok(true) => {
+                let iface = server.interface(&path).await.unwrap();
+                self.streams.lock().push((stream, iface));
+            }
+            Ok(false) => return Err(fdo::Error::Failed("stream path already exists".to_owned())),
+            Err(err) => {
+                return Err(fdo::Error::Failed(format!(
+                    "error creating stream object: {err:?}"
+                )))
+            }
+        }
+
+        Ok(path)
     }
 }
 
@@ -396,6 +446,10 @@ impl StreamTarget {
                 name: output.name.clone(),
             },
             StreamTarget::Window { id } => StreamTargetId::Window { id: *id },
+            StreamTarget::Virtual { size, frame_rate } => StreamTargetId::Virtual {
+                size: *size,
+                frame_rate: *frame_rate,
+            },
         }
     }
 }

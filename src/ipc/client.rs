@@ -794,6 +794,9 @@ fn print_cast(cast: &Cast) {
         CastTarget::Window { id } => {
             println!("  Target: window {id}");
         }
+        CastTarget::Virtual {} => {
+            println!("  Target: virtual (box)");
+        }
     }
 
     if cast.is_dynamic_target {

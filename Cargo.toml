@@ -2,6 +2,7 @@
 members = [
     "europa-config",
     "europa-ipc",
+    "europa-portal-picker",
     "europa-visual-tests",
 ]
 
@@ -74,6 +75,7 @@ input = { version = "0.10.0", features = ["libinput_1_21"] }
 keyframe = { version = "1.1.1", default-features = false }
 libc = "0.2.189"
 libdisplay-info = "0.3.0"
+parking_lot = "0.12.4"
 log = { version = "0.4", features = ["max_level_trace", "release_max_level_debug"] }
 europa-config = { version = "26.4.0", path = "europa-config" }
 europa-ipc = { version = "26.4.0", path = "europa-ipc", features = ["clap"] }
@@ -170,6 +172,9 @@ assets = [
     { source = "resources/europa-session", dest = "/usr/bin/", mode = "755" },
     { source = "resources/europa.desktop", dest = "/usr/share/wayland-sessions/", mode = "644" },
     { source = "resources/europa-portals.conf", dest = "/usr/share/xdg-desktop-portal/", mode = "644" },
+    { source = "resources/europa.portal", dest = "/usr/share/xdg-desktop-portal/portals/", mode = "644" },
+    { source = "resources/org.freedesktop.impl.portal.desktop.europa.service", dest = "/usr/share/dbus-1/services/", mode = "644" },
+    { source = "target/release/europa-portal-picker", dest = "/usr/bin/", mode = "755" },
     { source = "resources/europa.service", dest = "/usr/lib/systemd/user/", mode = "644" },
     { source = "resources/europa-shutdown.target", dest = "/usr/lib/systemd/user/", mode = "644" },
 ]
@@ -184,6 +189,9 @@ assets = [
     ["resources/europa-session", "usr/bin/", "755"],
     ["resources/europa.desktop", "/usr/share/wayland-sessions/", "644"],
     ["resources/europa-portals.conf", "/usr/share/xdg-desktop-portal/", "644"],
+    ["resources/europa.portal", "/usr/share/xdg-desktop-portal/portals/", "644"],
+    ["resources/org.freedesktop.impl.portal.desktop.europa.service", "/usr/share/dbus-1/services/", "644"],
+    ["target/release/europa-portal-picker", "/usr/bin/", "755"],
     ["resources/europa.service", "/usr/lib/systemd/user/", "644"],
     ["resources/europa-shutdown.target", "/usr/lib/systemd/user/", "644"],
 ]
