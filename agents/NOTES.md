@@ -259,3 +259,11 @@ Remaining diffs observed for this group (start here next pass):
 - Picker `Display` → `CastTarget::Output`: native `render_for_screen_cast`, native output mode size.
 - Picker `Box` → `CastTarget::Virtual`: only this path seeds an ocean CastBox and uses the chosen
   resolution/frame rate. `seed_cast_box` deliberately returns no box for Output/Window.
+
+## Native casts after retargeting (2026-10-20)
+- A cast can change target through the dynamic target path. When `Output`/`Window` replaced a
+  previous `Virtual` target, the old `CastBox` stayed in `Ocean`, so `render_for_screen_cast` skipped
+  the cast and the stream remained pinned to the old ocean viewport.
+- `seed_cast_box` now removes any existing box for `Output`/`Window`; only `Virtual` creates one.
+  This keeps Display/Window captures on the native paths and makes a retargeted monitor follow its
+  monitor camera again.

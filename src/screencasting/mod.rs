@@ -354,9 +354,12 @@ impl State {
                 .layout
                 .active_monitor_ref()
                 .map(|mon| mon.ocean_view_rect(self.europa.layout.ocean())),
-            // Monitor/window casts use their native compositor render paths; only Box/Virtual
-            // casts get a draggable ocean viewport.
-            CastTarget::Output { .. } | CastTarget::Window { .. } => None,
+            // Monitor/window casts use their native compositor render paths. Remove a box left
+            // by a previous Virtual target before returning to those paths.
+            CastTarget::Output { .. } | CastTarget::Window { .. } => {
+                self.europa.layout.ocean_mut().remove_cast(stream_id);
+                return;
+            }
         };
 
         let Some(seeded) = seeded else {

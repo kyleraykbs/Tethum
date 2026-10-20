@@ -548,3 +548,11 @@
 - Why: selecting Display or Window in the picker must preserve the original niri behavior; the Box
   tab is the opt-in feature that asks for a fitted ocean viewport at a chosen resolution/fps.
 - Reversible: yes
+
+## [2026-10-20] Retargeting to Display/Window removes a prior Box
+- Decision: when a cast target changes from Virtual to Output or Window, remove its existing
+  `CastBox` before selecting the native render path.
+- Why: the native renderer intentionally skips casts that have an Ocean box; leaving the old box
+  made a retargeted monitor/window continue using the stale ocean viewport instead of following the
+  selected monitor or window.
+- Reversible: yes
