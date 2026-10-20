@@ -540,3 +540,11 @@
 - Why: the first implementation passed 60 directly into `make_video_params`, which advertises a
   fraction of 60/1000 = 0.06 FPS; OBS consequently received one frame every ~16–20 seconds.
 - Reversible: yes
+
+## [2026-10-20] Only Box/Virtual casts create ocean boxes
+- Decision: `CastTarget::Output` and `CastTarget::Window` keep their native screencast paths and
+  native stream sizes; `CastTarget::Virtual` is the only target that seeds and renders a draggable
+  ocean `CastBox`.
+- Why: selecting Display or Window in the picker must preserve the original niri behavior; the Box
+  tab is the opt-in feature that asks for a fitted ocean viewport at a chosen resolution/fps.
+- Reversible: yes

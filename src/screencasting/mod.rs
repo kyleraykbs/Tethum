@@ -348,24 +348,15 @@ impl State {
                 self.europa.layout.ocean_mut().remove_cast(stream_id);
                 return;
             }
-            CastTarget::Output { output, .. } => output.upgrade().and_then(|output| {
-                let mon = self.europa.layout.monitor_for_output(&output)?;
-                Some(mon.ocean_view_rect(self.europa.layout.ocean()))
-            }),
             // A virtual cast has no target of its own: start it where the user is looking.
             CastTarget::Virtual => self
                 .europa
                 .layout
                 .active_monitor_ref()
                 .map(|mon| mon.ocean_view_rect(self.europa.layout.ocean())),
-            CastTarget::Window { id } => self
-                .europa
-                .layout
-                .ocean()
-                .free()
-                .tiles_with_positions()
-                .find(|(tile, _)| tile.window().id().get() == *id)
-                .map(|(tile, pos)| Rectangle::new(pos, tile.tile_size())),
+            // Monitor/window casts use their native compositor render paths; only Box/Virtual
+            // casts get a draggable ocean viewport.
+            CastTarget::Output { .. } | CastTarget::Window { .. } => None,
         };
 
         let Some(seeded) = seeded else {
@@ -451,21 +442,24 @@ impl State {
         let _span = tracy_client::span!("State::start_pending_dynamic_casts");
 
         // We don't stop dynamic casts on missing output/window.
-        let refresh = match target {
+        let (size, refresh) = match target {
             CastTarget::Nothing => panic!("dynamic cast starting target must not be Nothing"),
             CastTarget::Output { output, .. } => {
                 let Some(output) = output.upgrade() else {
                     return;
                 };
-                output_refresh(&output)
+                cast_params_for_output(&output)
             }
             CastTarget::Window { id } => {
-                let Some(refresh) = self.europa.cast_refresh_for_window(*id) else {
+                let Some(params) = self.europa.cast_params_for_window(*id) else {
                     return;
                 };
-                refresh
+                params
             }
-            CastTarget::Virtual => self.default_cast_refresh(),
+            CastTarget::Virtual => (
+                Size::from(CAST_RESOLUTION),
+                self.default_cast_refresh(),
+            ),
         };
 
         let gbm = match self.prepare_pw_cast() {
@@ -496,7 +490,7 @@ impl State {
                 pending.session_id,
                 pending.stream_id,
                 target.clone(),
-                Size::from(CAST_RESOLUTION),
+                size,
                 refresh,
                 alpha,
                 pending.cursor_mode,
@@ -536,9 +530,6 @@ impl State {
                 cursor_mode,
                 signal_ctx,
             } => {
-                let _span = tracy_client::span!("StartCast");
-                let _span = debug_span!("StartCast", %session_id, %stream_id).entered();
-
                 let (target, size, refresh, alpha) = match target {
                     StreamTargetId::Output { name } => {
                         let global_space = &self.europa.global_space;
@@ -549,13 +540,8 @@ impl State {
                             return;
                         };
 
-                        let refresh = output_refresh(output);
-                        (
-                            CastTarget::output(output),
-                            Size::from(CAST_RESOLUTION),
-                            refresh,
-                            false,
-                        )
+                        let (size, refresh) = cast_params_for_output(output);
+                        (CastTarget::output(output), size, refresh, false)
                     }
                     StreamTargetId::Window { id }
                         if id == self.europa.casting.dynamic_cast_id_for_portal.get() =>
@@ -570,17 +556,14 @@ impl State {
                         return;
                     }
                     StreamTargetId::Window { id } => {
-                        let Some(refresh) = self.europa.cast_refresh_for_window(id) else {
+                        let Some((size, refresh)) = self.europa.cast_params_for_window(id) else {
                             warn!("error starting screencast: requested window is missing");
                             self.europa.stop_cast(session_id);
                             return;
                         };
-                        (CastTarget::Window { id }, Size::from(CAST_RESOLUTION), refresh, true)
+                        (CastTarget::Window { id }, size, refresh, true)
                     }
                     StreamTargetId::Virtual { size, frame_rate } => {
-                        // The picker uses human Hz (60); PipeWire's framerate convention in
-                        // this compositor is milli-Hz (60_000). Without this conversion a 60 fps
-                        // request becomes 0.06 fps — one frame every roughly 16 seconds.
                         let (width, height) = size.unwrap_or(CAST_RESOLUTION);
                         let size = clamp_cast_resolution(width, height);
                         let refresh = frame_rate
@@ -1141,20 +1124,26 @@ impl Europa {
         }
     }
 
-    /// The refresh rate a window cast should run at: its output's.
-    fn cast_refresh_for_window(&self, window_id: u64) -> Option<u32> {
+    fn cast_params_for_window(&self, window_id: u64) -> Option<(Size<i32, Physical>, u32)> {
         let (_, mapped) = self
             .layout
             .windows()
             .find(|(_, m)| m.id().get() == window_id)?;
         let output = self.casting.mapped_cast_output.get(&mapped.window)?;
-        Some(output.current_mode().unwrap().refresh as u32)
+        let scale = Scale::from(output.current_scale().fractional_scale());
+        let bbox = mapped
+            .window
+            .bbox_with_popups()
+            .to_physical_precise_up(scale);
+        Some((bbox.size, output.current_mode().unwrap().refresh as u32))
     }
 }
 
-/// The refresh rate an output cast should run at.
-fn output_refresh(output: &Output) -> u32 {
-    output.current_mode().unwrap().refresh as u32
+/// The native stream size and refresh rate of an output cast.
+fn cast_params_for_output(output: &Output) -> (Size<i32, Physical>, u32) {
+    let mode = output.current_mode().unwrap();
+    let size = output.current_transform().transform_size(mode.size);
+    (size, mode.refresh as u32)
 }
 
 europa_render_elements! {

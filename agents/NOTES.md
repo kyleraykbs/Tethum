@@ -253,3 +253,9 @@ Remaining diffs observed for this group (start here next pass):
   frame every 16–20 seconds. Convert at the `StreamTargetId::Virtual` boundary; monitor/window
   paths already receive the compositor's milli-Hz mode refresh unchanged.
 - Regression test: `screencasting::tests::picker_frame_rate_converts_to_pipewire_units`.
+
+## Native Display/Window versus Box casts (2026-10-20)
+- Picker `Window` → `CastTarget::Window`: native `render_windows_for_screen_cast`, native bbox size.
+- Picker `Display` → `CastTarget::Output`: native `render_for_screen_cast`, native output mode size.
+- Picker `Box` → `CastTarget::Virtual`: only this path seeds an ocean CastBox and uses the chosen
+  resolution/frame rate. `seed_cast_box` deliberately returns no box for Output/Window.
