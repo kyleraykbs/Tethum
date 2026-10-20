@@ -74,6 +74,12 @@ pub const CAST_RESOLUTION: (i32, i32) = (1280, 720);
 const MIN_CAST_SIDE: i32 = 16;
 const MAX_CAST_SIDE: i32 = 16384;
 
+/// Converts the picker's human Hz value to the milli-Hz convention used by PipeWire and output
+/// modes (`60` → `60_000`).
+fn frame_rate_to_pipewire(frame_rate_hz: u32) -> u32 {
+    frame_rate_hz.saturating_mul(1000).clamp(1_000, 500_000)
+}
+
 /// Clamps a requested cast resolution to something a consumer can encode.
 ///
 /// Takes raw integers because the request comes from a D-Bus property: negative or absurd sides
@@ -572,12 +578,13 @@ impl State {
                         (CastTarget::Window { id }, Size::from(CAST_RESOLUTION), refresh, true)
                     }
                     StreamTargetId::Virtual { size, frame_rate } => {
-                        // The picker's Box tab: stream exactly the requested resolution, at the
-                        // requested frame rate (defaults: CAST_RESOLUTION, the active refresh).
+                        // The picker uses human Hz (60); PipeWire's framerate convention in
+                        // this compositor is milli-Hz (60_000). Without this conversion a 60 fps
+                        // request becomes 0.06 fps — one frame every roughly 16 seconds.
                         let (width, height) = size.unwrap_or(CAST_RESOLUTION);
                         let size = clamp_cast_resolution(width, height);
                         let refresh = frame_rate
-                            .map(|refresh| refresh.clamp(1, 500))
+                            .map(frame_rate_to_pipewire)
                             .unwrap_or_else(|| self.default_cast_refresh());
                         (CastTarget::Virtual, size, refresh, false)
                     }
@@ -1203,6 +1210,12 @@ mod tests {
             size(MAX_CAST_SIDE, MIN_CAST_SIDE),
             "absurd sides clamp, per axis"
         );
+    }
+    #[test]
+    fn picker_frame_rate_converts_to_pipewire_units() {
+        assert_eq!(frame_rate_to_pipewire(30), 30_000);
+        assert_eq!(frame_rate_to_pipewire(60), 60_000);
+        assert_eq!(frame_rate_to_pipewire(500), 500_000);
     }
 
     /// A capture with the frame's aspect fills it exactly; anything else fills the long axis and

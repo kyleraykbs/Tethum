@@ -245,3 +245,11 @@ Remaining diffs observed for this group (start here next pass):
   expected a{sv}` in the xdg-desktop-portal journal, and the client reports "denied or cancelled".
 - Frontend request paths: sender with `:` stripped and dots to underscores (`1_123834/token`);
   the impl no longer needs to predict them.
+
+## Box frame-rate units (2026-10-20)
+- The Box picker emits human Hz (`60`), but europa's PipeWire/output refresh convention is
+  milli-Hz (`60_000`); `make_video_params` writes the refresh directly as the fraction numerator.
+- Before `frame_rate_to_pipewire`, a Box cast negotiated `60/1000 = 0.06 FPS`, so OBS got roughly one
+  frame every 16–20 seconds. Convert at the `StreamTargetId::Virtual` boundary; monitor/window
+  paths already receive the compositor's milli-Hz mode refresh unchanged.
+- Regression test: `screencasting::tests::picker_frame_rate_converts_to_pipewire_units`.

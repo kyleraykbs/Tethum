@@ -533,3 +533,10 @@
   interfaces. Window/Display show no live previews yet, and "Remember this selection" persistence
   is not implemented (every request shows the picker).
 - Reversible: yes
+
+## [2026-10-20] Convert Box picker Hz to PipeWire milli-Hz
+- Decision: `RecordVirtual` accepts the picker's human frame rate (60), then converts it to the
+  compositor/PipeWire milli-Hz convention (60_000) before `PipeWire::start_cast`.
+- Why: the first implementation passed 60 directly into `make_video_params`, which advertises a
+  fraction of 60/1000 = 0.06 FPS; OBS consequently received one frame every ~16–20 seconds.
+- Reversible: yes
