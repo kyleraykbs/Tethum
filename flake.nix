@@ -71,6 +71,8 @@
           libGL,
           libdisplay-info_0_3,
           libinput,
+          gtk4,
+          libadwaita,
           seatd,
           libxkbcommon,
           libgbm,
@@ -96,6 +98,7 @@
             fileset = lib.fileset.unions [
               ./europa-config
               ./europa-ipc
+              ./europa-portal-picker
               ./europa-visual-tests
               ./resources
               ./src
@@ -138,6 +141,12 @@
               pango
               wayland
             ]
+            # The picker (see cargoBuildFlags below) is a GTK4/libadwaita app; the compositor
+            # itself needs neither.
+            ++ [
+              libadwaita
+              gtk4
+            ]
             ++ lib.optional (withDbus || withScreencastSupport || withSystemd) dbus
             ++ lib.optional withScreencastSupport pipewire
             # Also includes libudev
@@ -150,8 +159,9 @@
             ++ lib.optional withSystemd "systemd";
           buildNoDefaultFeatures = true;
 
-          # Also build the screencast picker (a workspace member, not a dependency of europa).
-          cargoBuildFlags = [ "--workspace" ];
+          # Also build the screencast picker (a workspace member, not a dependency of europa);
+          # europa-visual-tests is left out, it is a GTK app that lives on its own.
+          cargoBuildFlags = [ "-p" "europa" "-p" "europa-portal-picker" ];
 
           # ever since this commit:
           # https://github.com/niri-wm/niri/commit/771ea1e81557ffe7af9cbdbec161601575b64d81
@@ -180,8 +190,9 @@
               install -Dm644 resources/europa-portals.conf -t $out/share/xdg-desktop-portal
               install -Dm644 resources/europa.portal \
                 -t $out/share/xdg-desktop-portal/portals
-              install -Dm755 "''${CARGO_TARGET_DIR:-target}/release/europa-portal-picker" \
-                $out/bin/europa-portal-picker
+              # The build hook passes --target, so the binary lands under a triple directory.
+              picker="$(find "''${CARGO_TARGET_DIR:-target}" -name europa-portal-picker -type f | head -n1)"
+              install -Dm755 "$picker" $out/bin/europa-portal-picker
               install -Dm644 resources/org.freedesktop.impl.portal.desktop.europa.service \
                 -t $out/share/dbus-1/services
               substituteInPlace \
