@@ -229,3 +229,19 @@ Remaining diffs observed for this group (start here next pass):
   on the *live* bus — the name is requested with ReplaceExisting, so a nested instance started
   outside `dbus-run-session` steals it (the live instance reclaims it via its name monitor, but do
   not rely on that).
+
+## Portal impl API is the (handle, session_handle, app_id, ...) -> (response, results) shape (2026-10-19)
+- Signature I first implemented (CreateSession/SelectSources/Start -> request object + a separate
+  Response signal) is the *old* impl API. xdg-desktop-portal 1.20's
+  `share/dbus-1/interfaces/org.freedesktop.impl.portal.ScreenCast.xml` (installed next to the
+  frontend — read that file, not the docs on the web) says:
+  `CreateSession(o handle, o session_handle, s app_id, a{sv} options) -> (u response, a{sv} results)`,
+  same for `SelectSources`, and `Start(o handle, o session_handle, s app_id, s parent_window, a{sv} options)`.
+  The *frontend* invents `handle` and `session_handle`; the impl must serve
+  `org.freedesktop.impl.portal.Session` at that session path. No impl-side Request objects.
+- The frontend sets an unlimited timeout for backend calls, so answering inline (after the dialog)
+  is correct — that is how GNOME's portal shows its picker too.
+- Symptom of getting it wrong: `A backend call failed: Signature mismatch: got (oosa{sv}),
+  expected a{sv}` in the xdg-desktop-portal journal, and the client reports "denied or cancelled".
+- Frontend request paths: sender with `:` stripped and dots to underscores (`1_123834/token`);
+  the impl no longer needs to predict them.

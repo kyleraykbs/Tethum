@@ -1,8 +1,10 @@
 //! The ScreenCast portal backend: what makes our picker dialog the one apps see.
 //!
-//! Implements `org.freedesktop.impl.portal.ScreenCast` (the *impl* side that
-//! `xdg-desktop-portal` calls into), plus the per-session `org.freedesktop.impl.portal.Session`
-//! and per-call `org.freedesktop.impl.portal.Request` objects those calls hand back.
+//! Implements `org.freedesktop.impl.portal.ScreenCast` — the *impl* side that `xdg-desktop-portal`
+//! calls into — plus an `org.freedesktop.impl.portal.Session` object at the session path the
+//! frontend picks. The impl methods answer inline (the frontend sets an unlimited timeout for
+//! backend calls), which is also how GNOME's portal shows its picker: `Start` returns only after
+//! the user has chosen.
 //!
 //! The source of truth for a stream is europa's `org.gnome.Mutter.ScreenCast` interface, exactly
 //! like in GNOME's portal: this backend only picks *what* to record, then forwards the PipeWire
@@ -12,13 +14,12 @@ use std::collections::HashMap;
 use std::io::Write as _;
 use std::path::PathBuf;
 use std::process::Stdio;
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
-use anyhow::{anyhow, Context as _};
+use anyhow::Context as _;
 use parking_lot::Mutex;
 use zbus::object_server::{ObjectServer, SignalEmitter};
-use zbus::zvariant::{ObjectPath, OwnedObjectPath, Value};
+use zbus::zvariant::{OwnedObjectPath, Value};
 use zbus::{interface, Connection};
 
 use crate::mutter::MutterCast;
@@ -29,6 +30,8 @@ use crate::sources;
 const TYPE_MONITOR: u32 = 1;
 const TYPE_WINDOW: u32 = 2;
 const TYPE_VIRTUAL: u32 = 4;
+/// Everything a client can ask for.
+const ALL_TYPES: u32 = TYPE_MONITOR | TYPE_WINDOW | TYPE_VIRTUAL;
 
 pub const BUS_NAME: &str = "org.freedesktop.impl.portal.desktop.europa";
 pub const OBJECT_PATH: &str = "/org/freedesktop/portal/desktop";
@@ -45,7 +48,6 @@ struct Inner {
     dialog: PathBuf,
     /// Scripted selection, used instead of the dialog when set.
     choose: Option<Selection>,
-    next_session: AtomicU64,
     sessions: Mutex<HashMap<OwnedObjectPath, SessionState>>,
 }
 
@@ -68,7 +70,6 @@ impl ScreenCastPortal {
             conn,
             dialog,
             choose,
-            next_session: AtomicU64::new(1),
             sessions: Mutex::new(HashMap::new()),
         });
         Self { inner }
@@ -85,15 +86,18 @@ impl ScreenCastPortal {
         Ok(())
     }
 
+    fn session(&self, path: &OwnedObjectPath) -> Option<SessionState> {
+        self.inner.sessions.lock().get(path).cloned()
+    }
+
     /// Asks the user what to share, by running the dialog (or using the scripted choice).
     async fn pick(&self, session: &SessionState) -> anyhow::Result<Option<Selection>> {
         if let Some(choice) = &self.inner.choose {
             return Ok(Some(choice.clone()));
         }
 
-        let types = session.types();
         let request = PickRequest {
-            types,
+            types: session.types(),
             monitors: sources::monitors(&self.inner.conn)
                 .await
                 .unwrap_or_default(),
@@ -169,6 +173,26 @@ impl ScreenCastPortal {
     }
 }
 
+/// Runs the dialog process, feeding it the request and reading back the choice.
+fn run_dialog(dialog: &PathBuf, request: &[u8]) -> anyhow::Result<std::process::Output> {
+    let mut child = std::process::Command::new(dialog)
+        .arg("--dialog")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .with_context(|| format!("error launching {}", dialog.display()))?;
+
+    let mut stdin = child.stdin.take().expect("stdin was piped");
+    stdin
+        .write_all(request)
+        .context("error sending the picker request")?;
+    drop(stdin);
+
+    child
+        .wait_with_output()
+        .context("error waiting for the picker")
+}
+
 impl SessionState {
     fn new(types: u32) -> Self {
         Self {
@@ -194,93 +218,6 @@ impl SessionState {
     }
 }
 
-/// Runs the dialog process, feeding it the request and reading back the choice.
-fn run_dialog(dialog: &PathBuf, request: &[u8]) -> anyhow::Result<std::process::Output> {
-    let mut child = std::process::Command::new(dialog)
-        .arg("--dialog")
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .spawn()
-        .with_context(|| format!("error launching {}", dialog.display()))?;
-
-    let mut stdin = child.stdin.take().expect("stdin was piped");
-    stdin
-        .write_all(request)
-        .context("error sending the picker request")?;
-    drop(stdin);
-
-    child
-        .wait_with_output()
-        .context("error waiting for the picker")
-}
-
-/// Replies to a request call by emitting `Response` on its request object and dropping it.
-async fn respond(
-    server: &ObjectServer,
-    request: &OwnedObjectPath,
-    response: u32,
-    results: HashMap<String, Value<'_>>,
-) -> anyhow::Result<()> {
-    let iface = server
-        .interface::<_, Request>(request)
-        .await
-        .context("request object vanished before responding")?;
-    Request::response(iface.signal_emitter(), response, results).await?;
-    server.remove::<Request, _>(request).await?;
-    Ok(())
-}
-
-/// Creates the request object for a call and returns its path.
-async fn new_request(
-    server: &ObjectServer,
-    sender: &str,
-    options: &HashMap<String, Value<'_>>,
-) -> anyhow::Result<OwnedObjectPath> {
-    let token = options
-        .get("handle_token")
-        .and_then(|value| value.downcast_ref::<&str>().ok())
-        .ok_or_else(|| anyhow!("missing handle_token"))?;
-
-    let path = OwnedObjectPath::try_from(format!(
-        "/org/freedesktop/portal/desktop/request/{}/{}",
-        sanitize(sender),
-        sanitize(token)
-    ))?;
-
-    server
-        .at(&path, Request)
-        .await
-        .context("error exporting the request object")?;
-    Ok(path)
-}
-
-fn sanitize(name: &str) -> String {
-    name.replace([':', '.'], "_")
-}
-
-/// The impl-side request object: the frontend waits for `Response` here.
-struct Request;
-
-#[interface(name = "org.freedesktop.impl.portal.Request")]
-impl Request {
-    /// The caller (or the user) cancelled the call.
-    async fn close(
-        &self,
-        #[zbus(object_server)] server: &ObjectServer,
-        #[zbus(signal_context)] ctxt: SignalEmitter<'_>,
-    ) {
-        let path = OwnedObjectPath::from(ctxt.path().to_owned());
-        let _ = server.remove::<Request, _>(&path).await;
-    }
-
-    #[zbus(signal)]
-    async fn response(
-        ctxt: &SignalEmitter<'_>,
-        response: u32,
-        results: HashMap<String, Value<'_>>,
-    ) -> zbus::Result<()>;
-}
-
 #[interface(name = "org.freedesktop.impl.portal.Session")]
 impl SessionState {
     async fn close(
@@ -299,72 +236,43 @@ impl SessionState {
     async fn closed(ctxt: &SignalEmitter<'_>) -> zbus::Result<()>;
 }
 
-impl SessionState {}
-
 #[interface(name = "org.freedesktop.impl.portal.ScreenCast")]
 impl ScreenCastPortal {
+    /// Creates the session object at the path the frontend picked; it expects to find us there.
     async fn create_session(
         &self,
         #[zbus(object_server)] server: &ObjectServer,
-        #[zbus(header)] header: zbus::message::Header<'_>,
-        options: HashMap<String, Value<'_>>,
-    ) -> zbus::fdo::Result<OwnedObjectPath> {
-        let sender = header
-            .sender()
-            .map(|sender| sender.to_string())
-            .unwrap_or_default();
-        let request = new_request(server, &sender, &options)
-            .await
-            .map_err(to_fdo)?;
+        _handle: OwnedObjectPath,
+        session_handle: OwnedObjectPath,
+        _app_id: &str,
+        _options: HashMap<String, Value<'_>>,
+    ) -> (u32, HashMap<String, Value<'_>>) {
+        let session = SessionState::new(ALL_TYPES);
 
-        let token = options
-            .get("session_handle_token")
-            .and_then(|value| value.downcast_ref::<&str>().ok())
-            .map(str::to_owned)
-            .unwrap_or_else(|| {
-                self.inner
-                    .next_session
-                    .fetch_add(1, Ordering::SeqCst)
-                    .to_string()
-            });
-        let path = OwnedObjectPath::try_from(format!(
-            "/org/freedesktop/portal/desktop/session/{}/{}",
-            sanitize(&sender),
-            sanitize(&token)
-        ))
-        .map_err(to_fdo)?;
+        if server.at(&session_handle, session.clone()).await.is_err() {
+            return (2, HashMap::new());
+        }
+        self.inner
+            .sessions
+            .lock()
+            .insert(session_handle.clone(), session);
 
-        let session = SessionState::new(TYPE_MONITOR | TYPE_WINDOW | TYPE_VIRTUAL);
-        server.at(&path, session.clone()).await.map_err(to_fdo)?;
-        self.inner.sessions.lock().insert(path.clone(), session);
-
-        let mut results = HashMap::new();
-        results.insert(
-            "session_handle".to_owned(),
-            Value::from(ObjectPath::from_str_unchecked(path.as_str())),
-        );
-        respond(server, &request, 0, results)
-            .await
-            .map_err(to_fdo)?;
-
-        Ok(request)
+        tracing::info!(session = %session_handle, "screencast session created");
+        (0, HashMap::new())
     }
 
+    /// Records what the client asked for; the picker itself is shown on `Start`, like GNOME's.
     async fn select_sources(
         &self,
-        #[zbus(object_server)] server: &ObjectServer,
-        #[zbus(header)] header: zbus::message::Header<'_>,
+        _handle: OwnedObjectPath,
         session_handle: OwnedObjectPath,
+        _app_id: &str,
         options: HashMap<String, Value<'_>>,
-    ) -> zbus::fdo::Result<OwnedObjectPath> {
-        let sender = header.sender().map(|s| s.to_string()).unwrap_or_default();
-        let request = new_request(server, &sender, &options)
-            .await
-            .map_err(to_fdo)?;
+    ) -> (u32, HashMap<String, Value<'_>>) {
+        let Some(session) = self.session(&session_handle) else {
+            return (2, HashMap::new());
+        };
 
-        let session = self
-            .session(&session_handle)
-            .ok_or_else(|| zbus::fdo::Error::Failed("no such session".to_owned()))?;
         if let Some(types) = options
             .get("types")
             .and_then(|value| value.downcast_ref::<u32>().ok())
@@ -372,56 +280,38 @@ impl ScreenCastPortal {
             *session.inner.types.lock() = types;
         }
 
-        // The picker is shown on Start (like GNOME's portal does), so nothing to ask yet.
-        respond(server, &request, 0, HashMap::new())
-            .await
-            .map_err(to_fdo)?;
-
-        Ok(request)
+        (0, HashMap::new())
     }
 
+    /// Shows the picker, starts the stream it chose, and reports the PipeWire node to the client.
     async fn start(
         &self,
-        #[zbus(object_server)] server: &ObjectServer,
-        #[zbus(header)] header: zbus::message::Header<'_>,
+        _handle: OwnedObjectPath,
         session_handle: OwnedObjectPath,
+        _app_id: &str,
         _parent_window: &str,
-        options: HashMap<String, Value<'_>>,
-    ) -> zbus::fdo::Result<OwnedObjectPath> {
-        let sender = header.sender().map(|s| s.to_string()).unwrap_or_default();
-        let request = new_request(server, &sender, &options)
-            .await
-            .map_err(to_fdo)?;
-
-        let session = self
-            .session(&session_handle)
-            .ok_or_else(|| zbus::fdo::Error::Failed("no such session".to_owned()))?;
+        _options: HashMap<String, Value<'_>>,
+    ) -> (u32, HashMap<String, Value<'_>>) {
+        let Some(session) = self.session(&session_handle) else {
+            return (2, HashMap::new());
+        };
 
         let selection = match self.pick(&session).await {
             Ok(Some(selection)) => selection,
-            Ok(None) => {
-                respond(server, &request, 1, HashMap::new())
-                    .await
-                    .map_err(to_fdo)?;
-                return Ok(request);
-            }
+            // Cancelled by the user.
+            Ok(None) => return (1, HashMap::new()),
             Err(err) => {
                 tracing::warn!("error picking a screencast source: {err:?}");
-                respond(server, &request, 2, HashMap::new())
-                    .await
-                    .map_err(to_fdo)?;
-                return Ok(request);
+                return (2, HashMap::new());
             }
         };
+        tracing::info!(?selection, "screencast source picked");
 
         let (source_type, node_id, stream) = match self.start_stream(&session, &selection).await {
             Ok(streams) => streams,
             Err(err) => {
                 tracing::warn!("error starting the screencast: {err:?}");
-                respond(server, &request, 2, HashMap::new())
-                    .await
-                    .map_err(to_fdo)?;
-                return Ok(request);
+                return (2, HashMap::new());
             }
         };
 
@@ -431,20 +321,19 @@ impl ScreenCastPortal {
         properties.insert("position".to_owned(), Value::from(stream.position));
         properties.insert("size".to_owned(), Value::from(stream.size));
 
-        let streams = Value::from(vec![(node_id, properties)]);
-        let mut results = HashMap::new();
-        results.insert("streams".to_owned(), streams);
+        let mut results: HashMap<String, Value<'_>> = HashMap::new();
+        results.insert(
+            "streams".to_owned(),
+            Value::from(vec![(node_id, properties)]),
+        );
 
-        respond(server, &request, 0, results)
-            .await
-            .map_err(to_fdo)?;
-
-        Ok(request)
+        tracing::info!(node_id, ?selection, "screencast stream started");
+        (0, results)
     }
 
     #[zbus(property)]
     async fn available_source_types(&self) -> u32 {
-        TYPE_MONITOR | TYPE_WINDOW | TYPE_VIRTUAL
+        ALL_TYPES
     }
 
     #[zbus(property)]
@@ -456,15 +345,4 @@ impl ScreenCastPortal {
     async fn version(&self) -> u32 {
         2
     }
-}
-
-impl ScreenCastPortal {
-    fn session(&self, path: &OwnedObjectPath) -> Option<SessionState> {
-        self.inner.sessions.lock().get(path).cloned()
-    }
-}
-
-// Small adapter so the async helpers can be used from zbus methods that expect fdo errors.
-fn to_fdo(err: impl std::fmt::Debug) -> zbus::fdo::Error {
-    zbus::fdo::Error::Failed(format!("{err:?}"))
 }
