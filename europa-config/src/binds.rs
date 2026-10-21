@@ -425,34 +425,6 @@ pub enum Action {
     TestAction,
 }
 
-impl Action {
-    /// Camera moves are continuous: their effect accumulates per input unit, so every wheel
-    /// notch changes the view. Discrete actions select something instead, where repeating a
-    /// burst of input would jump further than the user scrolled.
-    pub fn is_camera_transform(&self) -> bool {
-        matches!(
-            self,
-            Action::PanCameraLeft
-                | Action::PanCameraRight
-                | Action::PanCameraUp
-                | Action::PanCameraDown
-                | Action::ZoomCamera(_)
-        )
-    }
-}
-
-impl Bind {
-    /// Whether a scroll tick should be rate-limited by this bind's cooldown.
-    ///
-    /// Scroll ticks are already discrete input units, so throttling camera transforms would
-    /// make zoom and pan speed depend on how fast the wheel or touchpad is moved, and would
-    /// silently drop ticks. Discrete actions keep the cooldown, which is what stops a fast
-    /// scroll from running through many workspaces.
-    pub fn scroll_tick_uses_cooldown(&self) -> bool {
-        !self.action.is_camera_transform()
-    }
-}
-
 impl From<europa_ipc::Action> for Action {
     fn from(value: europa_ipc::Action) -> Self {
         match value {
@@ -1124,35 +1096,6 @@ impl FromStr for Key {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn rapid_scroll_notches_are_not_dropped_for_camera_moves() {
-        use std::time::Duration;
-
-        let bind = |action| Bind {
-            key: Key {
-                trigger: Trigger::WheelScrollDown,
-                modifiers: Modifiers::empty(),
-            },
-            action,
-            repeat: true,
-            cooldown: Some(Duration::from_millis(50)),
-            allow_when_locked: false,
-            allow_inhibiting: true,
-            hotkey_overlay_title: None,
-        };
-
-        // Every notch must reach the camera: zooming out 6 notches at 0.8 per notch must land
-        // at 0.8^6, not at 0.8^(number of notches that fit in a 50 ms window).
-        assert!(!bind(Action::ZoomCamera(ZoomFactor(0.8))).scroll_tick_uses_cooldown());
-        assert!(!bind(Action::PanCameraLeft).scroll_tick_uses_cooldown());
-        assert!(!bind(Action::PanCameraDown).scroll_tick_uses_cooldown());
-
-        // Discrete actions keep their rate limit so a fast scroll cannot run through many
-        // workspaces, and reset-camera stays a single deliberate action.
-        assert!(bind(Action::FocusWorkspaceDown).scroll_tick_uses_cooldown());
-        assert!(bind(Action::ResetCamera).scroll_tick_uses_cooldown());
-    }
 
     #[test]
     fn parse_xf86_screensaver() {

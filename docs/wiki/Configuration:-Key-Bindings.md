@@ -79,10 +79,7 @@ binds {
 }
 ```
 
-This is mostly useful for the scroll bindings, where it stops one fast flick from running
-through many workspaces. Camera moves (`zoom-camera`, `pan-camera-*`) are the exception: they
-apply every scroll tick regardless of the cooldown, so zooming and panning track the scroll
-speed instead of dropping the ticks that arrive too close together.
+This is mostly useful for the scroll bindings.
 
 ### Scroll Bindings
 
