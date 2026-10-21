@@ -15,8 +15,6 @@ pub struct Shaders {
     pub shadow: Option<ShaderProgram>,
     pub clipped_surface: Option<GlesTexProgram>,
     pub postprocess_and_clip: Option<GlesTexProgram>,
-    /// The default texture program with sharp bilinear sampling.
-    pub sharp_texture: Option<GlesTexProgram>,
     pub resize: Option<ShaderProgram>,
     pub gradient_fade: Option<GlesTexProgram>,
     pub blur: Option<BlurProgram>,
@@ -92,7 +90,6 @@ impl Shaders {
                 concat!(
                     include_str!("clipped_surface.frag"),
                     include_str!("rounding_alpha.frag"),
-                    include_str!("sharp_bilinear.frag"),
                     "\nvec4 postprocess(vec4 color) { return color; }",
                 ),
                 &[
@@ -100,7 +97,6 @@ impl Shaders {
                     UniformName::new("geo_size", UniformType::_2f),
                     UniformName::new("corner_radius", UniformType::_4f),
                     UniformName::new("input_to_geo", UniformType::Matrix3x3),
-                    UniformName::new("europa_px_per_texel", UniformType::_2f),
                 ],
             )
             .map_err(|err| {
@@ -113,7 +109,6 @@ impl Shaders {
                 concat!(
                     include_str!("clipped_surface.frag"),
                     include_str!("rounding_alpha.frag"),
-                    include_str!("sharp_bilinear.frag"),
                     include_str!("postprocess.frag"),
                 ),
                 &[
@@ -121,7 +116,6 @@ impl Shaders {
                     UniformName::new("geo_size", UniformType::_2f),
                     UniformName::new("corner_radius", UniformType::_4f),
                     UniformName::new("input_to_geo", UniformType::Matrix3x3),
-                    UniformName::new("europa_px_per_texel", UniformType::_2f),
                     UniformName::new("noise", UniformType::_1f),
                     UniformName::new("saturation", UniformType::_1f),
                     UniformName::new("bg_color", UniformType::_4f),
@@ -129,20 +123,6 @@ impl Shaders {
             )
             .map_err(|err| {
                 warn!("error compiling postprocess_and_clip shader: {err:?}");
-            })
-            .ok();
-
-        // The default texture program, but sampling through the sharp bilinear function.
-        let sharp_texture = renderer
-            .compile_custom_texture_shader(
-                concat!(
-                    include_str!("texture.frag"),
-                    include_str!("sharp_bilinear.frag"),
-                ),
-                &[UniformName::new("europa_px_per_texel", UniformType::_2f)],
-            )
-            .map_err(|err| {
-                warn!("error compiling sharp bilinear shader: {err:?}");
             })
             .ok();
 
@@ -173,7 +153,6 @@ impl Shaders {
             shadow,
             clipped_surface,
             postprocess_and_clip,
-            sharp_texture,
             resize,
             gradient_fade,
             blur,

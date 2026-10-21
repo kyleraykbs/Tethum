@@ -155,7 +155,6 @@ use crate::layout::{
 };
 use smithay::backend::renderer::gles::GlesTexture;
 use crate::europa_render_elements;
-use crate::render_helpers::shaders::Shaders;
 use crate::protocols::ext_workspace::{self, ExtWorkspaceManagerState};
 use crate::protocols::foreign_toplevel::{self, ForeignToplevelManagerState};
 use crate::protocols::gamma_control::GammaControlManagerState;
@@ -4335,14 +4334,12 @@ impl Europa {
     ) {
         let _span = tracy_client::span!("Europa::render");
 
-        // Zoomed-in window content is sampled by the sharp bilinear program (see
-        // `render_helpers::sharp_bilinear`), which needs the hardware's linear filter to blend
-        // its one-pixel seams, and which leaves minified content alone so the linear filter
-        // supersamples it instead of aliasing. Without that shader, fall back to nearest for
-        // magnified content: pixels are pixels.
+        // Zoomed in is pixels: magnifying a camera samples window textures with
+        // nearest-neighbour so the blocky look is kept. Zooming out minifies instead, and there
+        // the linear filter supersamples rather than aliases. At zoom 1 the upscale filter stays
+        // linear too, so fractional scales keep their smooth downscale.
         if let Some(mon) = self.layout.monitor_for_output(output) {
-            let sharp = Shaders::get(ctx.renderer).sharp_texture.is_some();
-            let upscale_filter = if mon.camera.zoom > 1. && !sharp {
+            let upscale_filter = if mon.camera.zoom > 1. {
                 TextureFilter::Nearest
             } else {
                 TextureFilter::Linear

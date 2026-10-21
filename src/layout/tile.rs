@@ -4,9 +4,8 @@ use std::rc::Rc;
 use europa_config::utils::MergeWith as _;
 use europa_config::{Color, CornerRadius, GradientInterpolation};
 use europa_ipc::WindowLayout;
-use smithay::backend::renderer::element::surface::WaylandSurfaceRenderElement;
 use smithay::backend::renderer::element::{Element, Kind};
-use smithay::backend::renderer::gles::{GlesRenderer, GlesTexProgram};
+use smithay::backend::renderer::gles::GlesRenderer;
 use smithay::utils::{Logical, Point, Rectangle, Scale, Size};
 
 use super::focus_ring::{FocusRing, FocusRingRenderElement};
@@ -17,8 +16,8 @@ use super::{
     SizeFrac, RESIZE_ANIMATION_THRESHOLD,
 };
 use crate::animation::{Animation, Clock};
-use crate::europa_render_elements;
 use crate::layout::SizingMode;
+use crate::europa_render_elements;
 use crate::render_helpers::background_effect::BackgroundEffectElement;
 use crate::render_helpers::border::BorderRenderElement;
 use crate::render_helpers::clipped_surface::{ClippedSurfaceRenderElement, RoundedCornerDamage};
@@ -26,9 +25,7 @@ use crate::render_helpers::damage::ExtraDamage;
 use crate::render_helpers::offscreen::{OffscreenBuffer, OffscreenRenderElement};
 use crate::render_helpers::renderer::EuropaRenderer;
 use crate::render_helpers::resize::ResizeRenderElement;
-use crate::render_helpers::shaders::Shaders;
 use crate::render_helpers::shadow::ShadowRenderElement;
-use crate::render_helpers::sharp_bilinear::SharpBilinearRenderElement;
 use crate::render_helpers::snapshot::RenderSnapshot;
 use crate::render_helpers::solid_color::{SolidColorBuffer, SolidColorRenderElement};
 use crate::render_helpers::xray::{Xray, XrayPos};
@@ -126,8 +123,6 @@ pub struct Tile<W: LayoutElement> {
 europa_render_elements! {
     TileRenderElement<R> => {
         LayoutElement = LayoutElementRenderElement<R>,
-        // Magnified window content sampled with sharp bilinear filtering.
-        Sharp = SharpBilinearRenderElement<WaylandSurfaceRenderElement<R>>,
         FocusRing = FocusRingRenderElement,
         SolidColor = SolidColorRenderElement,
         Opening = OpeningWindowRenderElement,
@@ -143,24 +138,6 @@ europa_render_elements! {
 
 pub type TileRenderSnapshot =
     RenderSnapshot<TileRenderElement<GlesRenderer>, TileRenderElement<GlesRenderer>>;
-
-/// Wraps a Wayland surface element in the sharp bilinear sampler.
-///
-/// Window content that the camera magnifies goes through this so its source pixels stay crisp
-/// instead of coming out unevenly sized (nearest) or blurred (linear). The shader is a no-op
-/// below 1:1, so wrapping everything is safe; without a compiled shader the element is used as
-/// is.
-fn sharp_wrap<R: EuropaRenderer>(
-    sharp: &Option<GlesTexProgram>,
-    elem: LayoutElementRenderElement<R>,
-) -> TileRenderElement<R> {
-    match (sharp, elem) {
-        (Some(program), LayoutElementRenderElement::Wayland(elem)) => {
-            SharpBilinearRenderElement::new(elem, program.clone()).into()
-        }
-        (_, elem) => elem.into(),
-    }
-}
 
 #[derive(Debug)]
 struct ResizeAnimation {
@@ -1135,10 +1112,6 @@ impl<W: LayoutElement> Tile<W> {
             .geometry_corner_radius()
             .scaled_by(1. - expanded_progress as f32);
 
-        // Magnified window content is sampled through this program; it is a no-op at 1:1 and for
-        // minification, so it can wrap every surface element.
-        let sharp = Shaders::get(ctx.renderer).sharp_texture.clone();
-
         // Popups go on top, whether it's resize or not.
         self.window.render_popups(
             ctx.r(),
@@ -1146,7 +1119,7 @@ impl<W: LayoutElement> Tile<W> {
             scale,
             win_alpha,
             xray_pos,
-            &mut |elem| push(sharp_wrap(&sharp, elem)),
+            &mut |elem| push(elem.into()),
         );
 
         // If we're resizing, try to render a shader, or a fallback.
@@ -1254,7 +1227,7 @@ impl<W: LayoutElement> Tile<W> {
                     }
 
                     // Otherwise, render it normally.
-                    sharp_wrap(&sharp, LayoutElementRenderElement::Wayland(elem))
+                    LayoutElementRenderElement::Wayland(elem).into()
                 }
                 LayoutElementRenderElement::SolidColor(elem) => {
                     // In this branch we're rendering a blocked-out window with a solid
