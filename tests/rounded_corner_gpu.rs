@@ -16,18 +16,23 @@
 
 use europa::europa_render_elements;
 use europa::layout::focus_ring::{FocusRing, FocusRingRenderElement};
+use europa::layout::shadow::Shadow;
+use europa::render_helpers::shadow::ShadowRenderElement;
 use europa::render_helpers::border::BorderRenderElement;
 use europa::render_helpers::shaders::Shaders;
 use europa::render_helpers::solid_color::{SolidColorBuffer, SolidColorRenderElement};
 use europa::render_helpers::{render_and_download, resources, shaders};
-use europa_config::{Color, CornerRadius, FocusRing as FocusRingConfig, GradientInterpolation};
+use europa_config::utils::FloatOrInt;
+use europa_config::{
+    Color, CornerRadius, FocusRing as FocusRingConfig, GradientInterpolation, ShadowOffset,
+};
 use smithay::backend::allocator::Fourcc;
 use smithay::backend::egl::native::EGLSurfacelessDisplay;
 use smithay::backend::egl::{EGLContext, EGLDisplay};
 use smithay::backend::renderer::element::utils::{
     Relocate, RelocateRenderElement, RescaleRenderElement,
 };
-use smithay::backend::renderer::element::{Kind, RenderElement};
+use smithay::backend::renderer::element::{Element, Kind, RenderElement};
 use smithay::backend::renderer::gles::GlesRenderer;
 use smithay::backend::renderer::{Color32F, ExportMem as _};
 use smithay::utils::{Buffer, Logical, Physical, Point, Rectangle, Scale, Size, Transform};
@@ -49,6 +54,7 @@ europa_render_elements! {
         Backdrop = SolidColorRenderElement,
         Content = BorderRenderElement,
         Ring = FocusRingRenderElement,
+        Shadow = ShadowRenderElement,
     }
 }
 
@@ -139,7 +145,23 @@ fn corner_band(renderer: &mut GlesRenderer, zoom: f64) -> f64 {
         )
     };
 
-    let partial = pixels.chunks_exact(4).filter(|p| p[3] > 0 && p[3] < 255).count();
+    // Only the corner regions: the straight edges are anti-aliased too (the mask decides them, see
+    // `europa_rounding_alpha`), and counting them would swamp the arcs this measures.
+    let radius_px = f64::from(RADIUS) * zoom + 2.;
+    let mut partial = 0;
+    for y in 0..size.h {
+        for x in 0..size.w {
+            let near_x = f64::from(x) < radius_px || f64::from(size.w - x) <= radius_px;
+            let near_y = f64::from(y) < radius_px || f64::from(size.h - y) <= radius_px;
+            if !(near_x && near_y) {
+                continue;
+            }
+            let a = pixels[((y * size.w + x) * 4 + 3) as usize];
+            if a > 0 && a < 255 {
+                partial += 1;
+            }
+        }
+    }
     let arc_len = 4. * std::f64::consts::FRAC_PI_2 * f64::from(RADIUS) * zoom;
     partial as f64 / arc_len
 }
@@ -254,6 +276,11 @@ fn seam_pixels(renderer: &mut GlesRenderer, tile_loc: Point<f64, Logical>, zoom:
         1.,
     );
     ring.render(renderer, win_loc, &mut |elem| elements.push(elem.into()));
+    if std::env::var("DUMP").is_ok() {
+        for e in &elements {
+            eprintln!("  part {:?}", Element::geometry(e, Scale::from(1.)));
+        }
+    }
 
     // Apply the camera zoom exactly like `Monitor::render_free_windows`: rescale each element about
     // the origin and relocate it by the rounded difference.
@@ -289,7 +316,7 @@ fn seam_pixels(renderer: &mut GlesRenderer, tile_loc: Point<f64, Logical>, zoom:
         !((u < margin || u > tile_px - margin) && (v < margin || v > tile_px - margin))
     };
 
-    let mut gaps = 0;
+    let mut gaps: Vec<(f64, f64)> = Vec::new();
     for y in 0..size.h {
         for x in 0..size.w {
             let u = f64::from(x - origin.x);
@@ -300,11 +327,28 @@ fn seam_pixels(renderer: &mut GlesRenderer, tile_loc: Point<f64, Logical>, zoom:
             let i = ((y * size.w + x) * 4) as usize;
             let px = [pixels[i], pixels[i + 1], pixels[i + 2]];
             if px.iter().zip(BACKDROP).all(|(a, b)| a.abs_diff(b) <= 2) {
-                gaps += 1;
+                gaps.push((u / zoom, v / zoom));
             }
         }
     }
-    gaps
+    if !gaps.is_empty() && std::env::var("DUMP").is_ok() {
+        let row = origin.y + (60. * zoom).round() as i32;
+        let mut line = String::new();
+        for x in (origin.x + (115. * zoom).round() as i32)..(origin.x + (123. * zoom).round() as i32 + 1) {
+            let i = ((row * size.w + x) * 4) as usize;
+            line.push_str(&format!("{x}:{:?},", [pixels[i], pixels[i + 1], pixels[i + 2], pixels[i + 3]]));
+        }
+        eprintln!("  row v=60: {line}");
+    }
+    if !gaps.is_empty() {
+        eprintln!(
+            "  {} gaps, first {:?}, last {:?}",
+            gaps.len(),
+            &gaps[..gaps.len().min(3)],
+            &gaps[gaps.len().saturating_sub(3)..]
+        );
+    }
+    gaps.len()
 }
 
 #[test]
@@ -382,6 +426,12 @@ fn ring_outer_boundary_follows_the_mask_around_the_corner() {
         );
         let mut elements: Vec<TestElement> = Vec::new();
         ring.render(&mut renderer, win_loc, &mut |e| elements.push(e.into()));
+        if std::env::var("DUMP").is_ok() {
+            for e in &elements {
+                let g = Element::geometry(e, Scale::from(1.));
+                eprintln!("  ring part {:?} loc {:?}", g, e);
+            }
+        }
 
         let scale = Scale::from(1.);
         let naive = loc.upscale(zoom);
@@ -434,6 +484,124 @@ fn ring_outer_boundary_follows_the_mask_around_the_corner() {
         assert!(
             worst <= 1.0,
             "loc {loc:?} zoom {zoom}: the ring's outer boundary is {worst:.2} px off the mask at x={worst_x}"
+        );
+    }
+}
+
+/// The drop shadow must have no holes in the band around the window, at any position or zoom.
+///
+/// Measured with this: the shadow's partition (`draw_behind_window = false` splits it into eight
+/// rectangles) does *not* seam. Adjacent parts share the exact same boundary value, and rounding is
+/// a function of that value, so they land on the same physical pixel even under the zoom's rescale.
+/// That rules the partition out as the cause of the "translucent shadow on the curve" report; this
+/// guards the property it does have.
+#[test]
+fn shadow_has_no_holes_around_the_window() {
+    let Some(mut renderer) = headless_renderer() else {
+        eprintln!("skipping: no EGL device");
+        return;
+    };
+    assert!(programs_compiled(&mut renderer), "a shader program failed to compile");
+
+    for (loc, zoom) in [
+        (Point::<f64, Logical>::from((0., 0.)), 1.),
+        (Point::<f64, Logical>::from((0.3, 0.3)), 4.77),
+        (Point::<f64, Logical>::from((0.75, 0.75)), 6.),
+    ] {
+        // The shadow is laid out for the tile, with the radius grown by the border width.
+        let mut shadow = Shadow::new(europa_config::Shadow {
+            on: true,
+            offset: ShadowOffset {
+                x: FloatOrInt(0.),
+                y: FloatOrInt(5.),
+            },
+            softness: 30.,
+            spread: 5.,
+            draw_behind_window: false,
+            color: Color::from_rgba8_unpremul(0, 0, 0, 0x77),
+            inactive_color: None,
+        });
+        shadow.update_render_elements(
+            Size::<f64, Logical>::from((TILE, TILE)),
+            true,
+            CornerRadius::from(RADIUS + BORDER as f32),
+            1.,
+            1.,
+        );
+
+        let mut elements: Vec<TestElement> = Vec::new();
+        shadow.render(&mut renderer, loc, &mut |e| elements.push(e.into()));
+
+        // Apply the camera zoom the way the monitor does.
+        let scale = Scale::from(1.);
+        let naive = loc.upscale(zoom);
+        let delta = (loc - naive).to_physical_precise_round(scale);
+        let scaled: Vec<_> = elements
+            .into_iter()
+            .map(|elem| {
+                let elem = RescaleRenderElement::from_element(elem, Point::from((0, 0)), zoom);
+                RelocateRenderElement::from_element(elem, delta, Relocate::Relative)
+            })
+            .collect();
+
+        // The shadow reaches well outside the tile (blur + spread), and negative coordinates are
+        // clipped, so everything is shifted into the texture by a margin here and the samples below
+        // subtract the same margin again.
+        let margin = 90.;
+        let margin_physical =
+            Point::<i32, Physical>::from(((margin * zoom).round() as i32, (margin * zoom).round() as i32));
+        let scaled: Vec<_> = scaled
+            .into_iter()
+            .map(|elem| RelocateRenderElement::from_element(elem, margin_physical, Relocate::Relative))
+            .collect();
+        let size = Size::<i32, Physical>::from((
+            ((TILE + margin * 2.) * zoom).round() as i32,
+            ((TILE + margin * 2.) * zoom).round() as i32,
+        ));
+        let n_elements = scaled.len();
+        let pixels = render_alpha(&mut renderer, size, scaled.into_iter());
+        let max_alpha = pixels.chunks_exact(4).map(|p| p[3]).max().unwrap_or(0);
+        eprintln!("  {n_elements} shadow elements, max alpha {max_alpha}");
+        let origin = naive.to_physical_precise_round(scale)
+            + delta
+            + Point::from(((margin * zoom).round() as i32, (margin * zoom).round() as i32));
+
+        // Every pixel between one and three logical pixels outside the tile's rounded rect must have
+        // some shadow in it: that is the band a seam would cut through.
+        let radius = f64::from(RADIUS + BORDER as f32);
+        let mut empty = Vec::new();
+        let mut total = 0;
+        for row in origin.y.max(0)..size.h.min(origin.y + (TILE * zoom).round() as i32 + (margin * zoom) as i32) {
+            for col in origin.x.max(0)..size.w.min(origin.x + (TILE * zoom).round() as i32 + (margin * zoom) as i32) {
+                let u = f64::from(col - origin.x) / zoom;
+                let v = f64::from(row - origin.y) / zoom;
+                // Distance outside the rounded rect (positive when outside).
+                let cx = u.clamp(radius, TILE - radius);
+                let cy = v.clamp(radius, TILE - radius);
+                let (dx, dy) = (u - cx, v - cy);
+                let outside = dx.hypot(dy) - radius;
+                if !(1. < outside && outside < 3.) {
+                    continue;
+                }
+                total += 1;
+                let a = pixels[((row * size.w + col) * 4 + 3) as usize];
+                if a == 0 {
+                    empty.push((u, v));
+                }
+            }
+        }
+
+        eprintln!(
+            "loc {loc:?} zoom {zoom}: {total} samples, {} with no shadow, first {:?}",
+            empty.len(),
+            &empty[..empty.len().min(3)]
+        );
+        assert!(
+            empty.is_empty(),
+            "loc {loc:?} zoom {zoom}: {} of {total} pixels 1-3 px outside the window have no shadow \
+             — a seam. First {:?}",
+            empty.len(),
+            &empty[..empty.len().min(3)]
         );
     }
 }
