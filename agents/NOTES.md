@@ -300,3 +300,21 @@ Remaining diffs observed for this group (start here next pass):
 - The pointer is rendered using its actual output's scale, relocated to the pointer's ocean position,
   then transformed by the Box camera scale. Box cursor metadata remains disabled; the pointer is a
   regular frame element so it follows the ocean capture rather than the source monitor.
+
+## Scroll ticks for camera moves ignore the bind cooldown (2026-10-21)
+- Wheel/touchpad ticks now go through `InputState::handle_scroll_bind`, which applies every tick for
+  camera actions (`zoom-camera`, `pan-camera-*`) even when the bind sets a cooldown. Discrete actions
+  keep the cooldown, so a fast scroll cannot run through many workspaces.
+- `Bind::scroll_tick_uses_cooldown` holds the policy; `Action::is_camera_transform` classifies.
+- Regression test in `europa-config`: `rapid_scroll_notches_are_not_dropped_for_camera_moves`.
+
+## The Oct-21 reverts were a bisect for a system-config bug (2026-10-21)
+- `859fc84`, `8e53cc9` and `e78696b` reverted the screencast stabilization, the filtering feature and
+  the camera scroll fix while chasing "spawn binds do nothing". The cause was outside this repo: the
+  system flake declared `systemd.user.services.europa`, so NixOS rendered a unit drop-in whose
+  `Environment="PATH=…"` replaced the compositor's session PATH — no `sh` in it, so every
+  `spawn "sh" "-c" …` bind failed at exec, and `spawn`/`spawn-sh` swallow that failure (the
+  double-fork's intermediate child closes the notify pipe, so `Command::spawn` reports success).
+- Before re-reverting anything here, check the session env first: read `/proc/<pid of europa>/environ`
+  or `systemctl --user show europa.service -p Environment` and compare PATH with
+  `systemctl --user show-environment`.

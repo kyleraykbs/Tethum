@@ -704,7 +704,22 @@ impl State {
     }
 
     pub fn handle_bind(&mut self, bind: Bind) {
-        let Some(cooldown) = bind.cooldown else {
+        self.apply_bind(bind, true);
+    }
+
+    /// Applies a bind triggered by scroll input (a wheel notch or a touchpad tick).
+    ///
+    /// Camera transforms are applied for every tick even when the bind has a cooldown. A tick
+    /// is a discrete input unit that ScrollTracker has already coalesced out of device noise,
+    /// so throttling them only drops input and makes zoom and pan speed depend on how fast the
+    /// wheel or touchpad is moved.
+    pub fn handle_scroll_bind(&mut self, bind: Bind) {
+        let honor_cooldown = bind.scroll_tick_uses_cooldown();
+        self.apply_bind(bind, honor_cooldown);
+    }
+
+    fn apply_bind(&mut self, bind: Bind, honor_cooldown: bool) {
+        let Some(cooldown) = bind.cooldown.filter(|_| honor_cooldown) else {
             self.do_action(bind.action, bind.allow_when_locked);
             return;
         };
@@ -3422,12 +3437,12 @@ impl State {
 
                     if let Some(right) = bind_right {
                         for _ in 0..ticks {
-                            self.handle_bind(right.clone());
+                            self.handle_scroll_bind(right.clone());
                         }
                     }
                     if let Some(left) = bind_left {
                         for _ in ticks..0 {
-                            self.handle_bind(left.clone());
+                            self.handle_scroll_bind(left.clone());
                         }
                     }
                 }
@@ -3513,12 +3528,12 @@ impl State {
 
                     if let Some(down) = bind_down {
                         for _ in 0..ticks {
-                            self.handle_bind(down.clone());
+                            self.handle_scroll_bind(down.clone());
                         }
                     }
                     if let Some(up) = bind_up {
                         for _ in ticks..0 {
-                            self.handle_bind(up.clone());
+                            self.handle_scroll_bind(up.clone());
                         }
                     }
                 }
@@ -3665,12 +3680,12 @@ impl State {
 
                     if let Some(right) = bind_right {
                         for _ in 0..ticks {
-                            self.handle_bind(right.clone());
+                            self.handle_scroll_bind(right.clone());
                         }
                     }
                     if let Some(left) = bind_left {
                         for _ in ticks..0 {
-                            self.handle_bind(left.clone());
+                            self.handle_scroll_bind(left.clone());
                         }
                     }
                 }
@@ -3703,12 +3718,12 @@ impl State {
 
                     if let Some(down) = bind_down {
                         for _ in 0..ticks {
-                            self.handle_bind(down.clone());
+                            self.handle_scroll_bind(down.clone());
                         }
                     }
                     if let Some(up) = bind_up {
                         for _ in ticks..0 {
-                            self.handle_bind(up.clone());
+                            self.handle_scroll_bind(up.clone());
                         }
                     }
                 }

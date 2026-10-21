@@ -975,7 +975,7 @@
                 description = ''
                   The minimum cooldown before a keybind can be triggered again, in milliseconds.
 
-                  This is mostly useful for binds on the mouse wheel, where you might not want to activate an action several times in quick succession. You can use it for any bind, though.
+                  This is mostly useful for binds on the mouse wheel, where you might not want to activate an action several times in quick succession. Camera moves (${fmt.code "zoom-camera"}, ${fmt.code "pan-camera-*"}) are the exception: scroll ticks for them are all applied, so fast zooming and panning do not lose input. You can use the cooldown for any other bind, though.
                 '';
               };
               repeat = optional types.bool true // {
