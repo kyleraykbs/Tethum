@@ -1,5 +1,5 @@
-use glam::{Mat3, Vec2};
 use europa_config::CornerRadius;
+use glam::{Mat3, Vec2};
 use smithay::backend::renderer::buffer_y_inverted;
 use smithay::backend::renderer::element::surface::WaylandSurfaceRenderElement;
 use smithay::backend::renderer::element::{Element, Id, Kind, RenderElement, UnderlyingStorage};
@@ -47,7 +47,11 @@ impl<R: EuropaRenderer> ClippedSurfaceRenderElement<R> {
         }
     }
 
-    fn compute_uniforms(&self) -> Vec<Uniform<'static>> {
+    fn compute_uniforms(
+        &self,
+        src: Rectangle<f64, Buffer>,
+        dst: Rectangle<i32, Physical>,
+    ) -> Vec<Uniform<'static>> {
         let scale = Scale::from(f64::from(self.scale));
         let elem_geo = self.inner.geometry(scale);
 
@@ -91,11 +95,16 @@ impl<R: EuropaRenderer> ClippedSurfaceRenderElement<R> {
 
         let geo_size = (self.geometry.size.w as f32, self.geometry.size.h as f32);
 
+        // The sharp bilinear sample needs the on-screen size of one texel, which only the draw
+        // call knows: it carries the camera zoom and the buffer scale.
+        let px_per_texel = super::sharp_bilinear::px_per_texel(src, dst, self.inner.transform());
+
         vec![
             Uniform::new("europa_scale", self.scale),
             Uniform::new("geo_size", geo_size),
             Uniform::new("corner_radius", <[f32; 4]>::from(self.corner_radius)),
             mat3_uniform("input_to_geo", input_to_geo),
+            Uniform::new("europa_px_per_texel", px_per_texel),
         ]
     }
 
@@ -238,7 +247,7 @@ impl RenderElement<GlesRenderer> for ClippedSurfaceRenderElement<GlesRenderer> {
         opaque_regions: &[Rectangle<i32, Physical>],
         cache: Option<&UserDataMap>,
     ) -> Result<(), GlesError> {
-        frame.override_default_tex_program(self.program.clone(), self.compute_uniforms());
+        frame.override_default_tex_program(self.program.clone(), self.compute_uniforms(src, dst));
         RenderElement::<GlesRenderer>::draw(
             &self.inner,
             frame,
@@ -273,7 +282,7 @@ impl<'render> RenderElement<TtyRenderer<'render>>
     ) -> Result<(), TtyRendererError<'render>> {
         frame
             .as_gles_frame()
-            .override_default_tex_program(self.program.clone(), self.compute_uniforms());
+            .override_default_tex_program(self.program.clone(), self.compute_uniforms(src, dst));
         RenderElement::draw(&self.inner, frame, src, dst, damage, opaque_regions, cache)?;
         frame.as_gles_frame().clear_tex_program_override();
         Ok(())

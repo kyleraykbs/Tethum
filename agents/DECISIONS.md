@@ -128,8 +128,8 @@
   and each camera draws a 1px line there (SolidColor element, so guides pan and zoom with the ocean).
 - Reversible: yes
 
-## [2026-10-08] P6: camera zoom composes with the overview; nearest-neighbour sampling
-- Decision: `Camera.zoom` (output pixels per ocean unit) is applied *on top of* niri's overview
+## [2026-10-08] P6: camera zoom composes with the overview; sharp bilinear sampling
+- Decision: `Camera.zoom` (output pixels per ocean unit) is applied *on top* of niri's overview
   zoom, scaling about the view's centre: `loc = center + (base_loc - center) * zoom`, sizes × zoom,
   element rescale = overview × camera. At zoom 1 every transform is the identity, so single-monitor
   rendering and all snapshots are unchanged. Clamped to 0.1..16.
@@ -137,9 +137,10 @@
   windows, foreign islands, hit-testing, insert hints, drag panning, guides); `ocean_view_rect` is
   the visible ocean band and is centred on the view centre at zoom (a bug the live check caught:
   it was anchored at the view's top-left).
-- Sampling: when a camera is zoomed, the output's renderer samples window textures with
-  `TextureFilter::Nearest` (both up- and downscale); at zoom 1 the filters stay Linear, so
-  fractional-scale downscaling is untouched. Matches the recorded "pixels are pixels" decision.
+- Sampling: magnified texture content uses the sharp-bilinear shader: source texel interiors stay
+  solid and filtering is confined to a one-screen-pixel seam at each texel edge. Minification and
+  1:1 content retain the linear filter. If the shader cannot compile, magnification falls back to
+  `TextureFilter::Nearest`.
 - Action: `zoom-camera <factor>` (config) / `zoom-camera <factor>` (IPC, positional), binds
   `Mod+Alt+Equal` (1.25), `Mod+Alt+Minus` (0.8); `reset-camera` also resets the zoom.
 - Known limits (deferred): cross-monitor rendering still mixes output scales, camera zoom is not

@@ -45,6 +45,7 @@ pub mod resources;
 pub mod shader_element;
 pub mod shaders;
 pub mod shadow;
+pub mod sharp_bilinear;
 pub mod snapshot;
 pub mod solid_color;
 pub mod surface;
