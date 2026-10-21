@@ -7,7 +7,10 @@ use anyhow::Context as _;
 use calloop::LoopHandle;
 use smithay::backend::allocator::format::FormatSet;
 use smithay::backend::allocator::gbm::GbmDevice;
-use smithay::backend::renderer::element::utils::{Relocate, RelocateRenderElement};
+use smithay::backend::renderer::element::utils::{
+    CropRenderElement, Relocate, RelocateRenderElement, RescaleRenderElement,
+};
+use smithay::backend::renderer::element::Kind;
 use smithay::backend::renderer::gles::GlesRenderer;
 use smithay::desktop::Window;
 use smithay::output::Output;
@@ -22,9 +25,7 @@ use crate::layout::monitor::MonitorInnerRenderElement;
 use crate::render_helpers::solid_color::{SolidColorBuffer, SolidColorRenderElement};
 use crate::render_helpers::xray::XrayPos;
 use crate::render_helpers::{RenderCtx, RenderTarget};
-use smithay::backend::renderer::element::Kind;
 use smithay::backend::renderer::Color32F;
-use smithay::backend::renderer::element::utils::{CropRenderElement, RescaleRenderElement};
 use crate::utils::{get_monotonic_time, CastSessionId, CastStreamId};
 use crate::window::mapped::{MappedId, WindowCastRenderElements};
 
@@ -847,6 +848,48 @@ impl Europa {
 
             let mut elements = Vec::new();
 
+            // A Box is an ocean viewport, so include the pointer whenever it lies inside the
+            // captured rect, regardless of which monitor currently contains it. The pointer
+            // element is built in that monitor's physical pixels and then transformed into the
+            // Box camera's stream pixels.
+            if self.pointer_visibility.is_visible() {
+                let pointer_global = self
+                    .tablet_cursor_location
+                    .unwrap_or_else(|| self.seat.get_pointer().unwrap().current_location());
+                if let Some((pointer_output, pointer_pos)) = self.output_under(pointer_global) {
+                    let pointer_output = pointer_output.clone();
+                    let pointer_scale = pointer_output.current_scale().fractional_scale();
+                    let pointer_ocean = self
+                        .layout
+                        .output_to_ocean(&pointer_output, pointer_pos);
+                    if view.contains(pointer_ocean) {
+                        let pointer_origin =
+                            pointer_pos.to_physical_precise_round(pointer_scale);
+                        let target = (pointer_ocean - view.loc).upscale(scale) + offset;
+                        let target = target.to_physical_precise_round(render_scale);
+                        let pointer_scale = scale / pointer_scale;
+                        self.render_pointer(renderer, &pointer_output, &mut |elem| {
+                            let elem = RelocateRenderElement::from_element(
+                                elem,
+                                pointer_origin.upscale(-1),
+                                Relocate::Relative,
+                            );
+                            let elem = RescaleRenderElement::from_element(
+                                elem,
+                                Point::from((0, 0)),
+                                pointer_scale,
+                            );
+                            let elem = RelocateRenderElement::from_element(
+                                elem,
+                                target,
+                                Relocate::Relative,
+                            );
+                            elements.push(CastRenderElement::from(elem));
+                        });
+                    }
+                }
+            }
+ 
             let mut ctx = RenderCtx {
                 renderer,
                 target: RenderTarget::Screencast,
@@ -1155,6 +1198,9 @@ europa_render_elements! {
         Window = WindowCastRenderElements<R>,
         Pointer = PointerRenderElements<R>,
         RelocatedPointer = RelocateRenderElement<PointerRenderElements<R>>,
+        BoxPointer = RelocateRenderElement<
+            RescaleRenderElement<RelocateRenderElement<PointerRenderElements<R>>>,
+        >,
         // Background pinned to the fitted content, clipped to it so the band stays band-color.
         CroppedPinnedOutput = CropRenderElement<
             RelocateRenderElement<RescaleRenderElement<OutputRenderElements<R>>>,

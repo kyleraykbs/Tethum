@@ -578,3 +578,11 @@
   the pointer alone left launchers opening on the last keyboard-focused monitor. This changes only
   the active camera target, not window activation or keyboard focus.
 - Reversible: yes
+
+## [2026-10-20] Box cursor is global and ocean-positioned
+- Decision: a Box cast includes the mouse whenever its global ocean position is inside the Box rect,
+  regardless of which monitor contains the pointer. Render the cursor using the pointer output's
+  physical scale, then apply the Box camera transform.
+- Why: the Box is an ocean viewport, not a monitor capture; restricting the pointer to the output
+  pass that happens to render the stream made the cursor disappear when it crossed monitors.
+- Reversible: yes

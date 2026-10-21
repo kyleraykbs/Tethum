@@ -293,3 +293,10 @@ Remaining diffs observed for this group (start here next pass):
   bounds handling and calls `layout.focus_output` when the pointer enters a different output. This
   does not activate a window or steal keyboard focus; it only updates the active monitor used for
   pointer-default actions and launcher placement.
+
+## Box cursor follows the global pointer across outputs (2026-10-20)
+- Box casts now include the pointer if the global pointer's ocean position lies inside the Box rect,
+  even when the pointer is currently on a different output than the output pass rendering the cast.
+- The pointer is rendered using its actual output's scale, relocated to the pointer's ocean position,
+  then transformed by the Box camera scale. Box cursor metadata remains disabled; the pointer is a
+  regular frame element so it follows the ocean capture rather than the source monitor.
