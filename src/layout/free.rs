@@ -713,9 +713,22 @@ impl<W: LayoutElement> FreeSpace<W> {
         &self,
         rules: &ResolvedWindowRules,
         size: Size<f64, Logical>,
+        cursor: Option<Point<f64, Logical>>,
     ) -> Point<f64, Logical> {
         let Some(pos) = rules.default_floating_position else {
-            return (self.view_size.to_point() - size.to_point()).downscale(2.);
+            // With no rule, a window opens centred on the cursor: launcher-spawned windows appear
+            // where the user is looking, not in the middle of the view. `cursor` is in the same
+            // view coordinates as the returned position (see `Monitor::output_to_view`), and is
+            // only set when the cursor is on the output the window opens on.
+            //
+            // A cursor that has not moved yet sits at the view's origin, which would put every
+            // window in the top-left corner before the user touches the mouse. Treat that as "no
+            // cursor" and fall back to the middle of the view.
+            let cursor = cursor.filter(|cursor| *cursor != Point::from((0., 0.)));
+            return match cursor {
+                Some(cursor) => cursor - size.to_point().downscale(2.),
+                None => (self.view_size.to_point() - size.to_point()).downscale(2.),
+            };
         };
 
         let area = Rectangle::from_size(self.view_size);

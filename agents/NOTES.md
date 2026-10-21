@@ -405,3 +405,15 @@ Triage for the same symptom later: `bluetoothctl show | grep -c 'Audio Sink'` = 
   ring/content tests there are symmetric enough that an inverted read-back would not show, and the
   shadow is not. Resolve the orientation first (render a deliberately corner-only marker and read it
   back) before trusting any shadow pixel measurement.
+
+## Where a new window's position comes from (2026-10-21)
+- `Layout::add_window` computes `origin = mon.camera_home_ocean + camera.pan` and asks
+  `FreeSpace::new_window_position(rules, size, cursor)` for a *view-relative* top-left; the two are
+  added. The view frame is output coordinates at zoom 1 with the overview zoom undone, i.e. exactly
+  `Monitor::output_to_view` (= what `output_to_ocean` adds the camera home/pan to).
+- The handler (`handlers/compositor.rs`) is the only place that knows the cursor; it passes the
+  cursor's output-local position, but only when the cursor is on the output the window opens on.
+- `src/tests/window_placement.rs` covers it end to end through the real handler: park the cursor
+  with a `zwlr_virtual_pointer_v1.motion_absolute`, open a window, compare the free tile's ocean
+  position against `anchor + cursor - size/2`. Ignoring the cursor in `new_window_position` makes it
+  fail with the view-centre position, so the test does measure the feature.

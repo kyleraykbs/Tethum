@@ -659,3 +659,14 @@
   `niri-session` + `niri.service` model; the script keeps that path only for dinit.
 - Reversible: yes — restore the `systemctl --user --wait start europa.service` branch and let the
   unit drive the targets again.
+
+## [2026-10-21] New windows open centred on the cursor
+- Decision: `FreeSpace::new_window_position` takes an optional cursor (in view coordinates) and,
+  when the window has no `default-floating-position` rule, places the window centred on it instead
+  of in the middle of the view. A cursor at the view origin — i.e. one that has not moved since
+  startup — is treated as absent, so the centred default still applies before the first pointer
+  motion.
+- Why: launcher-spawned windows landed in the middle of the view regardless of where the user was
+  looking. `Monitor::output_to_view` (extracted from `output_to_ocean`, which now uses it) converts
+  the cursor's output position into the frame `add_window` positions in.
+- Reversible: yes (pass `None`)

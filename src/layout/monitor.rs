@@ -265,9 +265,14 @@ impl<W: LayoutElement> Monitor<W> {
         // Exact inverse of `ocean_to_output`: undo the camera zoom about the view center, then
         // divide by the *overview* zoom only (using `view_zoom` here would double-apply the
         // camera zoom whenever it is not 1).
-        let overview = self.overview_zoom();
-        let base = self.unzoom_about_center(pos);
-        self.camera_home_ocean(ocean) + self.camera.pan + base.downscale(overview)
+        self.camera_home_ocean(ocean) + self.camera.pan + self.output_to_view(pos)
+    }
+
+    /// Output-local point mapped into the view coordinates layout works in: zoom 1 with the
+    /// overview zoom undone. Adding the camera's home and pan gives the ocean position
+    /// (`output_to_ocean`), so a point and its ocean position stay consistent.
+    pub fn output_to_view(&self, pos: Point<f64, Logical>) -> Point<f64, Logical> {
+        self.unzoom_about_center(pos).downscale(self.overview_zoom())
     }
 
     pub(super) fn set_overview_progress(&mut self, progress: Option<&super::OverviewProgress>) {

@@ -200,7 +200,14 @@ impl CompositorHandler for State {
                     };
                     let window = mapped.window.clone();
 
-                    let cursor_output = self.europa.output_under_cursor();
+                    // Where the cursor is, so a window with no position rule opens under it. Only
+                    // passed on when the window opens on the same output: otherwise the position
+                    // is meaningless for the output the window actually lands on.
+                    let cursor = {
+                        let pos = self.europa.seat.get_pointer().unwrap().current_location();
+                        self.europa.output_under(pos)
+                    };
+                    let cursor_output = cursor.as_ref().map(|(output, _)| (*output).clone());
                     let target = if let Some(p) = &parent {
                         // Open dialogs next to their parent window.
                         AddWindowTarget::NextTo(p)
@@ -216,6 +223,14 @@ impl CompositorHandler for State {
                     } else {
                         AddWindowTarget::Auto
                     };
+                    let target_output = match &target {
+                        AddWindowTarget::Output(output) => Some((*output).clone()),
+                        _ => cursor_output.clone(),
+                    };
+                    let cursor_position = match (&cursor, &target_output) {
+                        (Some((output, within)), Some(target)) if *output == target => Some(*within),
+                        _ => None,
+                    };
                     let output = self.europa.layout.add_window(
                         mapped,
                         target,
@@ -224,6 +239,7 @@ impl CompositorHandler for State {
                         is_full_width,
                         is_floating,
                         activate,
+                        cursor_position,
                     );
                     let output = output.cloned();
 

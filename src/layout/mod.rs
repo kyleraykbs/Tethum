@@ -1104,6 +1104,9 @@ impl<W: LayoutElement> Layout<W> {
         _is_full_width: bool,
         _is_floating: bool,
         activate: ActivateWindow,
+        // Cursor position within the output the window opens on, if the cursor is on it. A window
+        // with no position rule opens centred on it.
+        cursor: Option<Point<f64, Logical>>,
     ) -> Option<&Output> {
         let _ = width;
 
@@ -1157,7 +1160,16 @@ impl<W: LayoutElement> Layout<W> {
             }
             None => Point::from((0., 0.)),
         };
-        let pos = self.ocean.free().new_window_position(&rules, size);
+        let cursor = cursor.map(|cursor| {
+            let MonitorSet::Normal { monitors, .. } = &self.monitor_set else {
+                unreachable!()
+            };
+            monitors[mon_idx.unwrap()].output_to_view(cursor)
+        });
+        let pos = self
+            .ocean
+            .free()
+            .new_window_position(&rules, size, cursor);
 
         self.ocean
             .free_mut()
