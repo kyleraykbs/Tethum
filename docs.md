@@ -15,7 +15,7 @@ You should preferably not be using these outputs directly. Instead, you should u
 
 The latest development version of europa, built from the source of this flake.
 
-Currently, this is commit `c5b2f20`.
+Currently, this is commit `3669ab8`.
 
 > [!warning]
 > `europa` is pre-release software. There are no stability guarantees, and it may break your workflow from time to time.
@@ -313,7 +313,7 @@ This is only applicable for `spawn` keybinds.
 
 The minimum cooldown before a keybind can be triggered again, in milliseconds.
 
-This is mostly useful for binds on the mouse wheel, where you might not want to activate an action several times in quick succession. You can use it for any bind, though.
+This is mostly useful for binds on the mouse wheel, where you might not want to activate an action several times in quick succession. Camera moves (`zoom-camera`, `pan-camera-*`) are the exception: scroll ticks for them are all applied, so fast zooming and panning do not lose input. You can use the cooldown for any other bind, though.
 
 
 ## `programs.europa.settings.binds.<name>.hotkey-overlay`
