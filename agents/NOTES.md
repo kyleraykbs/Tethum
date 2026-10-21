@@ -378,3 +378,30 @@ script is unchanged.
 
 Triage for the same symptom later: `bluetoothctl show | grep -c 'Audio Sink'` = 0 and
 `loginctl show-session $XDG_SESSION_ID -p State` = `closing` mean this class of bug, not hardware.
+
+## The border ring's *outer* boundary is part quad edge, part mask (2026-10-21)
+- The ring's eight parts only grow *inward* (`3aa6385`), so the outer boundary comes from the mask on
+  the corner arcs and from each part's own quad edge along the straight edges. Those edges are
+  rounded to physical pixels independently, so at a fractional window position under camera zoom they
+  miss the mask; measured with `ring_outer_boundary_follows_the_mask_around_the_corner` (in
+  `tests/rounded_corner_gpu.rs`, currently `#[ignore]`d): 0.77 px at loc 0/0 zoom 1, but 1.18 px at
+  loc 0.3/0.3 zoom 4.77. That 1 px sliver is where the shadow behind the border shows through, i.e.
+  the "translucent shadow on the curve" report.
+- The fix is to let the mask decide the outer boundary as well: grow the parts *outward* too, and
+  make `europa_rounding_alpha`'s "middle" case an anti-aliased inside/outside step for the rect edge
+  instead of a flat 1.0. Tried once and reverted: it also anti-aliases the straight border edges, so
+  `corner_anti_aliasing_stays_one_pixel_wide_at_any_zoom` (which averages over every partial pixel,
+  arcs and straight edges alike) starts counting the straight edges and needs to be restricted to the
+  arcs first. Do that metric change as part of the same pass.
+
+## The shadow is a partition of rectangles (2026-10-21)
+- With `draw-behind-window = false`, `Shadow::update_render_elements` builds `shader_rects` as
+  `shader_geo.subtract_rects(window body minus its corner squares)` — a set of 8 rects in the shape
+  of the band plus the four corner squares — and shifts each by `offset - spread`. Their edges are
+  real geometry: nothing but the mask cuts the shadow, so an edge that lands inside the visible
+  band shows as a step. `shadow_parts_reach_past_the_window_mask` walks the mask boundary and
+  requires every point 1 px inside it to be covered.
+- The pixel harness (`tests/rounded_corner_gpu.rs`) could not be reused as-is for the shadow: the
+  ring/content tests there are symmetric enough that an inverted read-back would not show, and the
+  shadow is not. Resolve the orientation first (render a deliberately corner-only marker and read it
+  back) before trusting any shadow pixel measurement.

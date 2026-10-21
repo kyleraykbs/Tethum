@@ -338,3 +338,102 @@ fn no_seam_between_content_and_border_ring() {
 /// helpers are refactored.
 #[allow(dead_code)]
 fn _unused(_: Rectangle<f64, Buffer>) {}
+
+/// The ring's *outer* boundary must follow its mask around the corner as well as along the straight
+/// edges. Only the mask is anti-aliased and continuous; the straight parts end on their own quad
+/// edges, so if the two disagree the border is a pixel short where they meet, and the shadow behind
+/// the border shows through that sliver.
+///
+/// Ignored because it currently reproduces the reported artifact rather than passing: at an integer
+/// position it measures 0.77 px, but at a fractional window position under camera zoom it measures
+/// 1.18 px (loc 0.3/0.3, zoom 4.77). Making the mask — not the quad edges — decide the outer
+/// boundary is the fix; it needs the anti-aliasing-band metric above to stop counting the straight
+/// edges, which is why it is a separate pass.
+#[test]
+#[ignore = "reproduces the corner shadow artifact; see the comment"]
+fn ring_outer_boundary_follows_the_mask_around_the_corner() {
+    let Some(mut renderer) = headless_renderer() else {
+        eprintln!("skipping: no EGL device");
+        return;
+    };
+    assert!(programs_compiled(&mut renderer), "a shader program failed to compile");
+
+    for (loc, zoom) in [
+        (Point::<f64, Logical>::from((0., 0.)), 1.),
+        (Point::<f64, Logical>::from((0.3, 0.3)), 4.77),
+        (Point::<f64, Logical>::from((0.5, 0.5)), 9.31),
+        (Point::<f64, Logical>::from((0.75, 0.25)), 2.),
+    ] {
+        let win = TILE - 2. * BORDER;
+        let win_size = Size::<f64, Logical>::from((win, win));
+        let tile_size = Size::<f64, Logical>::from((TILE, TILE));
+        let win_loc = loc + Point::from((BORDER, BORDER));
+
+        let mut ring = FocusRing::new(FocusRingConfig::default());
+        ring.update_render_elements(
+            win_size,
+            true,
+            true,
+            false,
+            Rectangle::new(loc, tile_size),
+            CornerRadius::from(RADIUS + BORDER as f32),
+            1.,
+            1.,
+        );
+        let mut elements: Vec<TestElement> = Vec::new();
+        ring.render(&mut renderer, win_loc, &mut |e| elements.push(e.into()));
+
+        let scale = Scale::from(1.);
+        let naive = loc.upscale(zoom);
+        let delta = (loc - naive).to_physical_precise_round(scale);
+        let scaled: Vec<_> = elements
+            .into_iter()
+            .map(|elem| {
+                let elem = RescaleRenderElement::from_element(elem, Point::from((0, 0)), zoom);
+                RelocateRenderElement::from_element(elem, delta, Relocate::Relative)
+            })
+            .collect();
+
+        let size = Size::<i32, Physical>::from((
+            (TILE * zoom).round() as i32 + 2,
+            (TILE * zoom).round() as i32 + 2,
+        ));
+        let pixels = render_alpha(&mut renderer, size, scaled.into_iter());
+        let origin = naive.to_physical_precise_round(scale) + delta;
+
+        // First covered row, walking down the left part of the top edge into the corner arc.
+        let mut worst = 0.;
+        let mut worst_x = 0.;
+        for i in 0..=40 {
+            let x = f64::from(i) * 0.5; // logical, 0.5 px steps
+            // The mask is the tile's rounded rect with the radius grown by the border width.
+            let radius = f64::from(RADIUS + BORDER as f32);
+            // The fragment is sampled at the pixel's centre.
+            let sample_x = x + 0.5 / zoom;
+            let expected = if sample_x < radius {
+                radius - (radius * radius - (radius - sample_x) * (radius - sample_x)).max(0.).sqrt()
+            } else {
+                0.
+            };
+            let mut found = None;
+            for row in origin.y.max(0)..size.h {
+                let a = alpha_at(&pixels, size, origin.x + (x * zoom).round() as i32, row);
+                if a > 128 {
+                    found = Some(f64::from(row - origin.y) / zoom);
+                    break;
+                }
+            }
+            let Some(top) = found else { continue };
+            let err = (top - expected).abs();
+            if err > worst {
+                worst = err;
+                worst_x = x;
+            }
+        }
+        eprintln!("loc {loc:?} zoom {zoom}: worst outer-boundary deviation {worst:.2} px at x={worst_x}");
+        assert!(
+            worst <= 1.0,
+            "loc {loc:?} zoom {zoom}: the ring's outer boundary is {worst:.2} px off the mask at x={worst_x}"
+        );
+    }
+}
