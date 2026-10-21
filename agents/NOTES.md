@@ -330,3 +330,16 @@ Remaining diffs observed for this group (start here next pass):
   draws nothing; the test installs one at ERROR level.
 - `cargo fmt` in this dev shell rewrites ~78 files the repo has committed in a different order
   (import grouping). Format only the files you touch; do not commit repo-wide fmt churn.
+
+## Measuring border seams without a display (2026-10-21)
+- `tests/rounded_corner_gpu.rs` now also renders the *composite* (backdrop, content, the eight ring
+  parts) through EGL surfaceless, wraps every element in the same `RescaleRenderElement` +
+  `RelocateRenderElement` pair `Monitor::render_free_windows` uses, and counts pixels inside the tile
+  that still show the backdrop. Five (fractional position, odd zoom) pairs; 0 is the only passing
+  number. It caught what the ring-vs-content reasoning missed: the parts' *edges* end the border
+  where the cut-out is unreachable, and smithay's rescale rounds each element's loc and size
+  separately, so two elements sharing a boundary can land a pixel apart.
+- Inspecting it: an env-gated dump of the render as a PPM plus `magick` to PNG makes the artifact
+  visible; the gap mask (red where uncovered) is what identified "right and bottom edges only".
+- `render_and_download` + `map_texture` is the cheapest way to read pixels back; remember
+  `resources::init` before any shader element draws, or every pixel comes back transparent.

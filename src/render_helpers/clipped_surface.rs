@@ -52,9 +52,43 @@ impl<R: EuropaRenderer> ClippedSurfaceRenderElement<R> {
         }
     }
 
+    /// The rect the element is drawn into: the surface's own rect grown by `bleed` on each side.
+    ///
+    /// The quad has to reach under whatever is drawn on top of the content — the border ring, for a
+    /// window. Every element's rect is rounded to physical pixels independently at draw time, so a
+    /// quad edge sitting exactly on the window edge can land a pixel short of the ring and let the
+    /// backdrop show through as a seam; reaching a little further hides the disagreement under the
+    /// ring instead.
+    fn draw_geometry(&self, scale: Scale<f64>) -> Rectangle<i32, Physical> {
+        let geo = self.inner.geometry(scale);
+        if self.bleed <= 0. {
+            return geo;
+        }
+        let b = (f64::from(self.bleed) * scale.x).round() as i32;
+        Rectangle::new(
+            Point::from((geo.loc.x - b, geo.loc.y - b)),
+            Size::from((geo.size.w + b * 2, geo.size.h + b * 2)),
+        )
+    }
+
+    /// The matching source rect, grown by the same amount in buffer pixels, so the extra band
+    /// samples clamped edge texels instead of stretching the content.
+    fn draw_src(&self) -> Rectangle<f64, Buffer> {
+        let view = self.inner.view();
+        if self.bleed <= 0. || view.dst.w == 0 || view.dst.h == 0 {
+            return self.inner.src();
+        }
+        let bx = f64::from(self.bleed) * view.src.size.w / f64::from(view.dst.w);
+        let by = f64::from(self.bleed) * view.src.size.h / f64::from(view.dst.h);
+        Rectangle::new(
+            Point::from((view.src.loc.x - bx, view.src.loc.y - by)),
+            Size::from((view.src.size.w + bx * 2., view.src.size.h + by * 2.)),
+        )
+    }
+
     fn compute_uniforms(&self) -> Vec<Uniform<'static>> {
         let scale = Scale::from(f64::from(self.scale));
-        let elem_geo = self.inner.geometry(scale);
+        let elem_geo = self.draw_geometry(scale);
 
         let elem_geo_loc = Vec2::new(elem_geo.loc.x as f32, elem_geo.loc.y as f32);
         let elem_geo_size = Vec2::new(elem_geo.size.w as f32, elem_geo.size.h as f32);
@@ -66,9 +100,9 @@ impl<R: EuropaRenderer> ClippedSurfaceRenderElement<R> {
         let buf_size = self.inner.buffer_size();
         let buf_size = Vec2::new(buf_size.w as f32, buf_size.h as f32);
 
-        let view = self.inner.view();
-        let src_loc = Vec2::new(view.src.loc.x as f32, view.src.loc.y as f32);
-        let src_size = Vec2::new(view.src.size.w as f32, view.src.size.h as f32);
+        let src = self.draw_src();
+        let src_loc = Vec2::new(src.loc.x as f32, src.loc.y as f32);
+        let src_size = Vec2::new(src.size.w as f32, src.size.h as f32);
 
         let transform = self.inner.transform();
         // HACK: ??? for some reason flipped ones are fine.
@@ -170,11 +204,11 @@ impl<R: EuropaRenderer> Element for ClippedSurfaceRenderElement<R> {
     }
 
     fn geometry(&self, scale: Scale<f64>) -> Rectangle<i32, Physical> {
-        self.inner.geometry(scale)
+        self.draw_geometry(scale)
     }
 
     fn src(&self) -> Rectangle<f64, Buffer> {
-        self.inner.src()
+        self.draw_src()
     }
 
     fn transform(&self) -> Transform {

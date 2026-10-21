@@ -103,20 +103,23 @@ impl FocusRing {
             GradientRelativeTo::WorkspaceView => view_rect,
         };
 
+        // The cut-out that makes a border a ring is grown by a hair past the window geometry, so
+        // the border overlaps the content instead of meeting it edge to edge.
+        //
+        // Everything is laid out in unzoomed logical coordinates while every part's rect is rounded
+        // to physical pixels on its own at draw time (the monitor zooms by rescaling each element).
+        // A part edge parked exactly on the window edge can therefore land a pixel away from the
+        // content's edge and leave the backdrop showing as a seam. The cut-out is computed from
+        // interpolated coordinates, so widening it makes the overlap continuous.
+        let extra = if is_border && self.thicken_corners { 0.5 } else { 0. };
         let rounded_corner_border_width = if is_border {
-            // HACK: increase the border width used for the inner rounded corners a tiny bit to
-            // reduce background bleed.
-            //
-            // The ring and the content under it are separate elements, each rounded to physical
-            // pixels at draw time, so their masks can disagree by a fraction of a pixel (up to a
-            // whole one at a fractional window position or under camera zoom). A half-pixel margin
-            // was not enough and let the backdrop show as a one-pixel seam where the content meets
-            // the ring; the extra pixel of ring width covers that and costs a hair of content.
-            let extra = if self.thicken_corners { 1.5 } else { 0. };
             width as f32 + extra
         } else {
             0.
         };
+        // How far each part reaches inward, past the cut-out, so the cut-out (not the part's own
+        // edge) is what ends the border. The extra pixel covers the physical rounding above.
+        let grow = if is_border { f64::from(extra) + 1. } else { 0. };
 
         let ceil = |logical: f64| (logical * scale).ceil() / scale;
 
@@ -180,6 +183,30 @@ impl FocusRing {
             // Bottom-left corner.
             self.sizes[7] = Size::from((bottom_left, bottom_left));
             self.locations[7] = Point::from((-width, win_size.h + width - bottom_left));
+
+            if is_border {
+                // Grow every part inward (never outward: outside the tile the mask is transparent
+                // only in the corner quadrants) so the parts overlap the content and each other.
+                self.sizes[0].h += grow; // Top edge grows down.
+                self.sizes[1].h += grow; // Bottom edge grows up.
+                self.locations[1].y -= grow;
+                self.sizes[2].w += grow; // Left edge grows right.
+                self.sizes[3].w += grow; // Right edge grows left.
+                self.locations[3].x -= grow;
+                // Corners grow toward the window's center.
+                self.sizes[4].w += grow;
+                self.sizes[4].h += grow;
+                self.sizes[5].w += grow;
+                self.sizes[5].h += grow;
+                self.locations[5].x -= grow;
+                self.sizes[6].w += grow;
+                self.sizes[6].h += grow;
+                self.locations[6].x -= grow;
+                self.locations[6].y -= grow;
+                self.sizes[7].w += grow;
+                self.sizes[7].h += grow;
+                self.locations[7].y -= grow;
+            }
 
             for (buf, size) in zip(&mut self.buffers, self.sizes) {
                 buf.resize(size);

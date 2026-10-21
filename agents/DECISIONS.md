@@ -626,3 +626,18 @@
   content and the ring can miss each other by up to a pixel and let the blurred backdrop show as a
   seam. The 1 px of ring width costs a hair of content and cannot show outside the ring.
 - Reversible: yes
+
+## [2026-10-21] The ring overlaps the content; the content overscans under the ring
+- Decision: `FocusRing` grows each of its eight parts *inward* past the cut-out (`grow = extra + 1`)
+  so the cut-out, not the part's own edge, ends the border; `thicken_corners` goes back to 0.5.
+  `ClippedSurfaceRenderElement` grows its drawn rect and its source rect by `bleed` (1 logical px,
+  `src` grown by the matching buffer amount so clamped edge texels are sampled and the content is
+  not stretched), and tile.rs only sets `bleed` when a border ring is drawn.
+- Why: element rects are rounded to physical pixels independently at draw time (the monitor zooms by
+  rescaling each element), so a part edge parked exactly on the window edge lands a pixel away from
+  the content's edge and the backdrop shows through as a seam. Growing the parts is what makes the
+  previous 0.5 px cut-out margin effective — before this, only the corner parts reached the cut-out,
+  so corners came out thicker than the edges ("the rounded edges look wonky") and the straight edges
+  kept their seam. Content overscan hides the disagreement under the ring without changing the
+  visible width (the ring's cut-out still ends the border).
+- Reversible: yes

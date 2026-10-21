@@ -1,40 +1,61 @@
 //! Pixel-level checks on the rounded corners of window borders.
 //!
-//! Two properties are easy to break and hard to see in a screenshot, so they are measured here:
+//! Three properties are easy to break and hard to see in a screenshot, so they are measured here:
 //!
 //! * Anti-aliasing is one *screen* pixel wide no matter the camera zoom. The monitor applies the
 //!   zoom by wrapping render elements in a rescale, so an element is drawn magnified while the
 //!   scale it was built with stays the layout scale. Anti-aliasing that reads such a scale uniform
 //!   spreads its band by the zoom factor.
-//! * The border ring covers at least a pixel of the window content, so the two elements disagreeing
-//!   by a fraction of a pixel (each is rounded to physical pixels at draw time, independently) does
-//!   not open a seam that shows the backdrop through.
+//! * The border ring reaches past the window edge, so it overlaps the content instead of meeting it
+//!   edge to edge.
+//! * No pixel between the ring and the content shows the backdrop, at any zoom, for any window
+//!   position. Each element's rect is rounded to physical pixels independently at draw time, so the
+//!   two can disagree by a fraction of a pixel; that disagreement must land under the ring.
 //!
 //! Requires a GL context; skips when one cannot be created.
 
+use europa::europa_render_elements;
+use europa::layout::focus_ring::{FocusRing, FocusRingRenderElement};
 use europa::render_helpers::border::BorderRenderElement;
 use europa::render_helpers::shaders::Shaders;
+use europa::render_helpers::solid_color::{SolidColorBuffer, SolidColorRenderElement};
 use europa::render_helpers::{render_and_download, resources, shaders};
-use europa_config::{Color, CornerRadius, GradientInterpolation};
+use europa_config::{Color, CornerRadius, FocusRing as FocusRingConfig, GradientInterpolation};
 use smithay::backend::allocator::Fourcc;
 use smithay::backend::egl::native::EGLSurfacelessDisplay;
 use smithay::backend::egl::{EGLContext, EGLDisplay};
-use smithay::backend::renderer::element::utils::RescaleRenderElement;
-use smithay::backend::renderer::element::RenderElement;
+use smithay::backend::renderer::element::utils::{
+    Relocate, RelocateRenderElement, RescaleRenderElement,
+};
+use smithay::backend::renderer::element::{Kind, RenderElement};
 use smithay::backend::renderer::gles::GlesRenderer;
 use smithay::backend::renderer::{Color32F, ExportMem as _};
-use smithay::utils::{Logical, Physical, Point, Rectangle, Scale, Size, Transform};
+use smithay::utils::{Buffer, Logical, Physical, Point, Rectangle, Scale, Size, Transform};
 
-const SIDE: f64 = 100.;
+const TILE: f64 = 120.;
+const BORDER: f64 = 4.;
 const RADIUS: f32 = 16.;
-const BORDER: f32 = 4.;
+/// `FocusRing::thicken_corners`: how far the ring's cut-out reaches past the window geometry.
+const THICKEN: f64 = 0.5;
+/// `ClippedSurfaceRenderElement`'s overscan.
+const OVERSCAN: f64 = 1.;
+
+/// The backdrop is a color no part of the window uses, so a pixel that has it means nothing
+/// covered that pixel.
+const BACKDROP: [u8; 3] = [0, 0, 255];
+
+europa_render_elements! {
+    TestElement => {
+        Backdrop = SolidColorRenderElement,
+        Content = BorderRenderElement,
+        Ring = FocusRingRenderElement,
+    }
+}
 
 fn headless_renderer() -> Option<GlesRenderer> {
-    // Without a subscriber the GL shader logs (which explain a compile failure) are dropped, and a
-    // failed program just draws nothing.
-    let _ = tracing_subscriber::fmt()
-        .with_max_level(tracing::Level::ERROR)
-        .try_init();
+    // Without a subscriber smithay's `[GL]` shader compile log is dropped, and a program that failed
+    // to compile just draws nothing.
+    let _ = tracing_subscriber::fmt().with_max_level(tracing::Level::ERROR).try_init();
 
     unsafe {
         let display = EGLDisplay::new(EGLSurfacelessDisplay).ok()?;
@@ -47,7 +68,14 @@ fn headless_renderer() -> Option<GlesRenderer> {
     }
 }
 
-fn element(size: Size<f64, Logical>, radius: f32, border_width: f32) -> BorderRenderElement {
+fn programs_compiled(renderer: &mut GlesRenderer) -> bool {
+    let shaders = Shaders::get(renderer);
+    shaders.border.is_some() && shaders.clipped_surface.is_some() && shaders.shadow.is_some()
+}
+
+/// An opaque rounded rectangle, drawn with the border program. `border_width = 0` makes it a plain
+/// rounded rect; a positive width makes it a ring.
+fn rounded_rect(size: Size<f64, Logical>, radius: f32, border_width: f32) -> BorderRenderElement {
     let color = Color::from_color32f(Color32F::new(1., 1., 1., 1.));
     BorderRenderElement::new(
         size,
@@ -64,7 +92,6 @@ fn element(size: Size<f64, Logical>, radius: f32, border_width: f32) -> BorderRe
     )
 }
 
-/// Renders `elements` into a transparent texture and returns the alpha channel.
 fn render_alpha(
     renderer: &mut GlesRenderer,
     size: Size<i32, Physical>,
@@ -80,48 +107,39 @@ fn render_alpha(
     )
     .expect("error rendering to texture");
 
-    renderer
-        .map_texture(&mapping)
-        .expect("error mapping texture")
-        .to_vec()
+    renderer.map_texture(&mapping).expect("error mapping texture").to_vec()
 }
 
 fn alpha_at(pixels: &[u8], size: Size<i32, Physical>, x: i32, y: i32) -> u8 {
     pixels[((y * size.w + x) * 4 + 3) as usize]
 }
 
-fn programs_compiled(renderer: &mut GlesRenderer) -> bool {
-    let shaders = Shaders::get(renderer);
-    shaders.border.is_some() && shaders.clipped_surface.is_some() && shaders.shadow.is_some()
-}
-
 /// The width of the partial-alpha band of the corner arcs, in screen pixels.
 fn corner_band(renderer: &mut GlesRenderer, zoom: f64) -> f64 {
-    let size =
-        Size::<i32, Physical>::from(((SIDE * zoom).round() as i32, (SIDE * zoom).round() as i32));
+    let size = Size::<i32, Physical>::from((
+        (TILE * zoom).round() as i32,
+        (TILE * zoom).round() as i32,
+    ));
     // The zoom stands in for the camera zoom; see `Monitor::render_free_windows`.
     let pixels = if zoom == 1. {
         render_alpha(
             renderer,
             size,
-            std::iter::once(element(Size::from((SIDE, SIDE)), RADIUS, 0.)),
+            std::iter::once(rounded_rect(Size::from((TILE, TILE)), RADIUS, 0.)),
         )
     } else {
         render_alpha(
             renderer,
             size,
             std::iter::once(RescaleRenderElement::from_element(
-                element(Size::from((SIDE, SIDE)), RADIUS, 0.),
+                rounded_rect(Size::from((TILE, TILE)), RADIUS, 0.),
                 Point::from((0, 0)),
                 zoom,
             )),
         )
     };
 
-    let partial = pixels
-        .chunks_exact(4)
-        .filter(|p| p[3] > 0 && p[3] < 255)
-        .count();
+    let partial = pixels.chunks_exact(4).filter(|p| p[3] > 0 && p[3] < 255).count();
     let arc_len = 4. * std::f64::consts::FRAC_PI_2 * f64::from(RADIUS) * zoom;
     partial as f64 / arc_len
 }
@@ -132,10 +150,7 @@ fn corner_anti_aliasing_stays_one_pixel_wide_at_any_zoom() {
         eprintln!("skipping: no EGL device");
         return;
     };
-    assert!(
-        programs_compiled(&mut renderer),
-        "a shader program failed to compile"
-    );
+    assert!(programs_compiled(&mut renderer), "a shader program failed to compile");
 
     let band_1x = corner_band(&mut renderer, 1.);
     let band_4x = corner_band(&mut renderer, 4.);
@@ -153,56 +168,173 @@ fn corner_anti_aliasing_stays_one_pixel_wide_at_any_zoom() {
     );
 }
 
-/// The ring's inner cut-out must start a little *inside* the window geometry, so a sub-pixel
-/// disagreement with the content element cannot leave a gap where the backdrop shows through.
+/// The ring's inner cut-out must start past the window geometry, so a sub-pixel disagreement with
+/// the content element cannot leave a gap where the backdrop shows through.
 #[test]
 fn border_ring_covers_the_content_edge() {
     let Some(mut renderer) = headless_renderer() else {
         eprintln!("skipping: no EGL device");
         return;
     };
-    assert!(
-        programs_compiled(&mut renderer),
-        "a shader program failed to compile"
-    );
+    assert!(programs_compiled(&mut renderer), "a shader program failed to compile");
 
-    // The ring as `FocusRing` builds it: `width + thicken_corners` worth of cut-out, and the radius
-    // grown by the border width.
-    let thicken = 1.5;
-    let size = Size::<i32, Physical>::from((SIDE as i32, SIDE as i32));
+    // The ring as `FocusRing` builds it: the cut-out is `width + thicken_corners` wide, and the
+    // radius is grown by the border width.
+    let size = Size::<i32, Physical>::from((TILE as i32, TILE as i32));
     let pixels = render_alpha(
         &mut renderer,
         size,
-        std::iter::once(element(
-            Size::from((SIDE, SIDE)),
-            RADIUS + BORDER,
-            BORDER + thicken,
+        std::iter::once(rounded_rect(
+            Size::from((TILE, TILE)),
+            RADIUS + BORDER as f32,
+            (BORDER + THICKEN) as f32,
         )),
     );
 
-    // Straight down the middle of the top edge: opaque through the border, then through the
-    // thicken margin that covers the content edge, then the cut-out.
+    // Straight down the middle of the top edge: opaque across the window edge, then the cut-out.
     let cover = |y: i32| alpha_at(&pixels, size, size.w / 2, y);
     eprintln!(
         "ring alpha down the top edge: {:?}",
-        (0..8).map(cover).collect::<Vec<_>>()
+        (0..10).map(cover).collect::<Vec<_>>()
     );
 
     let content_edge = BORDER as i32;
     assert_eq!(
         cover(content_edge),
         255,
-        "border is not opaque at the window edge"
+        "the ring stops short of the window edge: the content under it would show a seam"
     );
     assert_eq!(
-        cover(content_edge + 1),
-        255,
-        "the ring must cover at least a pixel past the window edge: the content element is rounded \
-         to physical pixels independently and can sit a pixel short"
-    );
-    assert_eq!(
-        cover(content_edge + 3),
+        cover(content_edge + 2),
         0,
-        "the ring's cut-out did not start"
+        "the ring's cut-out did not start past the window edge"
     );
 }
+
+/// Builds the whole window composite at `tile_loc` (logical, unzoomed) and counts the pixels inside
+/// the tile that still show the backdrop.
+fn seam_pixels(renderer: &mut GlesRenderer, tile_loc: Point<f64, Logical>, zoom: f64) -> usize {
+    let win = TILE - 2. * BORDER;
+    let win_size = Size::<f64, Logical>::from((win, win));
+    let tile_size = Size::<f64, Logical>::from((TILE, TILE));
+    let win_loc = tile_loc + Point::from((BORDER, BORDER));
+
+    let mut elements: Vec<TestElement> = Vec::new();
+
+    // The blurred backdrop, drawn behind the window: it covers the tile, so any pixel of the window
+    // it still shows through is uncovered.
+    let backdrop_buf = SolidColorBuffer::new(tile_size, Color32F::new(0., 0., 1., 1.));
+    elements.push(
+        SolidColorRenderElement::from_buffer(&backdrop_buf, tile_loc, 1., Kind::Unspecified).into(),
+    );
+
+    // The content, as `ClippedSurfaceRenderElement` draws it for a window whose surface is exactly
+    // its geometry (server-side decorations): the quad runs `OVERSCAN` past the window rect,
+    // reaching under the ring. Its mask (`clip_bleed`) does the same in the shader, so between them
+    // the visible boundary is unchanged.
+    elements.push(
+        rounded_rect(
+            Size::from((win_size.w + OVERSCAN * 2., win_size.h + OVERSCAN * 2.)),
+            RADIUS,
+            0.,
+        )
+        .with_location(win_loc - Point::from((OVERSCAN, OVERSCAN)))
+        .into(),
+    );
+
+    let mut ring = FocusRing::new(FocusRingConfig::default());
+    ring.update_render_elements(
+        win_size,
+        true,
+        true,
+        false,
+        Rectangle::new(tile_loc, tile_size),
+        CornerRadius::from(RADIUS + BORDER as f32),
+        1.,
+        1.,
+    );
+    ring.render(renderer, win_loc, &mut |elem| elements.push(elem.into()));
+
+    // Apply the camera zoom exactly like `Monitor::render_free_windows`: rescale each element about
+    // the origin and relocate it by the rounded difference.
+    let scale = Scale::from(1.);
+    let naive = tile_loc.upscale(zoom);
+    let delta = (tile_loc - naive).to_physical_precise_round(scale);
+    let scaled: Vec<_> = elements
+        .into_iter()
+        .map(|elem| {
+            let elem = RescaleRenderElement::from_element(elem, Point::from((0, 0)), zoom);
+            RelocateRenderElement::from_element(elem, delta, Relocate::Relative)
+        })
+        .collect();
+
+    let size = Size::<i32, Physical>::from((
+        (TILE * zoom).round() as i32 + 2,
+        (TILE * zoom).round() as i32 + 2,
+    ));
+    let pixels = render_alpha(renderer, size, scaled.into_iter());
+
+    let origin = naive.to_physical_precise_round(scale) + delta;
+    let tile_px = TILE * zoom;
+    let radius_px = f64::from(RADIUS + BORDER as f32) * zoom;
+
+    // Only the straight bands are inspected. On the arcs the analytic boundary below is off by the
+    // rings' own physical rounding, so arc pixels would be false positives; the straight bands are
+    // where the seam appeared.
+    let margin = radius_px + 4.;
+    let in_straight_band = |u: f64, v: f64| {
+        if u <= 0. || v <= 0. || u >= tile_px || v >= tile_px {
+            return false;
+        }
+        !((u < margin || u > tile_px - margin) && (v < margin || v > tile_px - margin))
+    };
+
+    let mut gaps = 0;
+    for y in 0..size.h {
+        for x in 0..size.w {
+            let u = f64::from(x - origin.x);
+            let v = f64::from(y - origin.y);
+            if !in_straight_band(u, v) {
+                continue;
+            }
+            let i = ((y * size.w + x) * 4) as usize;
+            let px = [pixels[i], pixels[i + 1], pixels[i + 2]];
+            if px.iter().zip(BACKDROP).all(|(a, b)| a.abs_diff(b) <= 2) {
+                gaps += 1;
+            }
+        }
+    }
+    gaps
+}
+
+#[test]
+fn no_seam_between_content_and_border_ring() {
+    let Some(mut renderer) = headless_renderer() else {
+        eprintln!("skipping: no EGL device");
+        return;
+    };
+    assert!(programs_compiled(&mut renderer), "a shader program failed to compile");
+
+    // Fractional window positions and odd zooms (1.25^n, as the wheel binds produce) are what makes
+    // the independent physical rounding disagree.
+    for (x, zoom) in [
+        (0.0, 1.),
+        (0.25, 2.),
+        (0.3, 4.77),
+        (0.5, 9.31),
+        (0.75, 6.),
+    ] {
+        let loc = Point::<f64, Logical>::from((x, x));
+        let gaps = seam_pixels(&mut renderer, loc, zoom);
+        assert_eq!(
+            gaps, 0,
+            "{gaps} pixels between the content and the ring show the backdrop at loc {loc:?}, zoom \
+             {zoom}"
+        );
+    }
+}
+
+/// Guards the source of `Buffer`/`Physical` imports used above; keeps the file honest if the
+/// helpers are refactored.
+#[allow(dead_code)]
+fn _unused(_: Rectangle<f64, Buffer>) {}
