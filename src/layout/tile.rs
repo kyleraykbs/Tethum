@@ -1237,11 +1237,8 @@ impl<W: LayoutElement> Tile<W> {
             let clip_shader = ClippedSurfaceRenderElement::shader(ctx.renderer).cloned();
             let clip = |elem| match elem {
                 LayoutElementRenderElement::Wayland(elem) => {
-                    // Rounded geometry is compositor-owned: clip it even when the client did not
-                    // request the broader clip-to-geometry rule. Otherwise client content can
-                    // paint through the rounded corner after camera scaling.
-                    let should_clip = clip_to_geometry || radius != CornerRadius::default();
-                    if should_clip {
+                    // If we should clip to geometry, render a clipped window.
+                    if clip_to_geometry {
                         if let Some(shader) = clip_shader.clone() {
                             if ClippedSurfaceRenderElement::will_clip(&elem, scale, geo, radius) {
                                 return ClippedSurfaceRenderElement::new(

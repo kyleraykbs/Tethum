@@ -497,26 +497,17 @@ impl PipeWire {
                                             stop_cast();
                                         }
                                     });
-                                } else if inner.is_active {
-                                    // A negotiated stream returning to Paused has ended from the
-                                    // consumer's perspective. Stop the cast so its Box is removed
-                                    // instead of leaving stale ocean state behind.
-                                    inner.is_active = false;
-                                    stop_cast();
                                 }
+
+                                inner.is_active = false;
                             }
                             StreamState::Error(_) => {
-                                if inner.is_active || inner.node_id.is_some() {
+                                if inner.is_active {
                                     inner.is_active = false;
                                     stop_cast();
                                 }
                             }
-                            StreamState::Unconnected => {
-                                if inner.is_active || inner.node_id.is_some() {
-                                    inner.is_active = false;
-                                    stop_cast();
-                                }
-                            }
+                            StreamState::Unconnected => (),
                             StreamState::Connecting => (),
                             StreamState::Streaming => {
                                 inner.is_active = true;

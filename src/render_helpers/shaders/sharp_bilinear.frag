@@ -11,23 +11,22 @@
 uniform vec2 europa_px_per_texel;
 
 vec2 europa_sharp_bilinear(vec2 coords) {
-    // `coords * texture_size` places texel centers at half-integers. Keep each texel at its
-    // center except for a one-screen-pixel transition around the edge. `uv_per_texel` is
-    // recovered from the screen-space derivative and the actual pixels-per-texel draw scale.
+    // Screen pixels per texel is not enough on its own: snapping needs the texel grid, and the
+    // coordinates are scaled by the texture size, which the shader does not know. The
+    // screen-space derivative of the coordinates is UV per screen pixel, so multiplying it by
+    // the pixels per texel gives UV per texel. Scaling the coordinates by its inverse lands on
+    // the texture's own texel grid, where texel centers sit at half-integers.
     vec2 uv_per_texel = max(fwidth(coords) * europa_px_per_texel, vec2(1e-7));
-    vec2 texel = coords / uv_per_texel;
-    vec2 base = floor(texel);
-    vec2 fraction = fract(texel);
+    vec2 uv = coords / uv_per_texel;
 
-    // At fractional zooms, clamp the solid interior to leave a one-pixel blend zone at each
-    // edge. Below 1:1, preserve ordinary linear minification instead of sharpening it.
-    vec2 zoom = europa_px_per_texel;
-    vec2 region = max(vec2(0.0), vec2(0.5) - 0.5 / max(zoom, vec2(1e-4)));
-    vec2 distance_from_center = fraction - 0.5;
-    vec2 blend = (distance_from_center
-        - clamp(distance_from_center, -region, region)) * zoom + 0.5;
-    vec2 sharp = step(vec2(1.0), zoom);
+    // Snap towards the nearest texel edge and keep the offset from it scaled by the
+    // magnification: the coordinate only moves within half a screen pixel of the edge, so the
+    // hardware's linear filter blends across exactly that seam and texel interiors come out
+    // solid. Multiply by the texel size to get back to texture coordinates.
+    vec2 edge = floor(uv + 0.5);
+    vec2 blend = clamp((uv - edge) * europa_px_per_texel + 0.5, 0.0, 1.0);
+    vec2 snapped = edge + blend - 0.5;
 
-    vec2 sample_texel = mix(texel, base + blend, sharp);
-    return sample_texel * uv_per_texel;
+    vec2 sharp = step(vec2(1.0), europa_px_per_texel);
+    return mix(uv, snapped, sharp) * uv_per_texel;
 }
