@@ -586,3 +586,11 @@
 - Why: the Box is an ocean viewport, not a monitor capture; restricting the pointer to the output
   pass that happens to render the stream made the cursor disappear when it crossed monitors.
 - Reversible: yes
+
+## [2026-10-21] Camera scroll binds are not rate-limited
+- Decision: a scroll tick bound to a camera transform (`zoom-camera`, `pan-camera-*`) is always
+  applied, cooldown or not. Discrete actions keep the cooldown's drop semantics.
+- Why: ScrollTracker already coalesces device noise into whole ticks, so a cooldown only drops
+  input, making zoom speed depend on how fast the wheel is turned
+  ("it doesn't zoom out fast enough, it skips clicks if I scroll fast").
+- Reversible: yes

@@ -300,3 +300,10 @@ Remaining diffs observed for this group (start here next pass):
 - The pointer is rendered using its actual output's scale, relocated to the pointer's ocean position,
   then transformed by the Box camera scale. Box cursor metadata remains disabled; the pointer is a
   regular frame element so it follows the ocean capture rather than the source monitor.
+
+## Scroll ticks for camera moves ignore the bind cooldown (2026-10-21)
+- Wheel/touchpad ticks now go through `InputState::handle_scroll_bind`, which applies every tick for
+  camera actions (`zoom-camera`, `pan-camera-*`) even when the bind sets a cooldown. Discrete actions
+  keep the cooldown, so a fast scroll cannot run through many workspaces.
+- `Bind::scroll_tick_uses_cooldown` holds the policy; `Action::is_camera_transform` classifies.
+- Regression test in `europa-config`: `rapid_scroll_notches_are_not_dropped_for_camera_moves`.
