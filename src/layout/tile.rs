@@ -1217,12 +1217,23 @@ impl<W: LayoutElement> Tile<W> {
                     if should_clip {
                         if let Some(shader) = clip_shader.clone() {
                             if ClippedSurfaceRenderElement::will_clip(&elem, scale, geo, radius) {
+                                // The border ring is drawn after this, and its own rect is rounded
+                                // to physical pixels independently, so let the content run a hair
+                                // past its geometry and under the ring. Without a ring there is
+                                // nothing on top to hide the bleed, so only do it for bordered
+                                // windows.
+                                let bleed = if self.visual_border_width().is_some() {
+                                    1.
+                                } else {
+                                    0.
+                                };
                                 return ClippedSurfaceRenderElement::new(
                                     elem,
                                     scale,
                                     geo,
                                     shader.clone(),
                                     radius,
+                                    bleed,
                                 )
                                 .into();
                             }

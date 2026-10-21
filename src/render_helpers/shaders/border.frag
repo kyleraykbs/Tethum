@@ -1,3 +1,5 @@
+#extension GL_OES_standard_derivatives : enable
+
 precision highp float;
 
 #if defined(DEBUG_FLAGS)
@@ -208,21 +210,24 @@ vec4 gradient_color(vec2 coords) {
     return color_mix(color_from, color_to, frac);
 }
 
-float europa_rounding_alpha(vec2 coords, vec2 size, vec4 corner_radius);
+float europa_one_pixel(vec2 coords);
+float europa_rounding_alpha(vec2 coords, vec2 size, vec4 corner_radius, float one_pixel);
 
 void main() {
     vec3 coords_geo = input_to_geo * vec3(europa_v_coords, 1.0);
+    float outer_px = europa_one_pixel(coords_geo.xy);
     vec4 color = gradient_color(coords_geo.xy);
-    color = color * europa_rounding_alpha(coords_geo.xy, geo_size, outer_radius);
+    color = color * europa_rounding_alpha(coords_geo.xy, geo_size, outer_radius, outer_px);
 
     if (border_width > 0.0) {
         coords_geo -= vec3(border_width);
         vec2 inner_geo_size = geo_size - vec2(border_width * 2.0);
+        float inner_px = europa_one_pixel(coords_geo.xy);
         if (0.0 <= coords_geo.x && coords_geo.x <= inner_geo_size.x
                 && 0.0 <= coords_geo.y && coords_geo.y <= inner_geo_size.y)
         {
             vec4 inner_radius = max(outer_radius - vec4(border_width), 0.0);
-            color = color * (1.0 - europa_rounding_alpha(coords_geo.xy, inner_geo_size, inner_radius));
+            color = color * (1.0 - europa_rounding_alpha(coords_geo.xy, inner_geo_size, inner_radius, inner_px));
         }
     }
 

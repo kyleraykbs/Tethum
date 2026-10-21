@@ -22,6 +22,9 @@ pub struct ClippedSurfaceRenderElement<R: EuropaRenderer> {
     corner_radius: CornerRadius,
     geometry: Rectangle<f64, Logical>,
     scale: f32,
+    // How far (logical units) the content may run past `geometry` and under whatever is drawn on
+    // top of it — the border ring, in the window case. See `clipped_surface.frag`.
+    bleed: f32,
 }
 
 #[derive(Debug, Default, Clone)]
@@ -37,6 +40,7 @@ impl<R: EuropaRenderer> ClippedSurfaceRenderElement<R> {
         geometry: Rectangle<f64, Logical>,
         program: GlesTexProgram,
         corner_radius: CornerRadius,
+        bleed: f32,
     ) -> Self {
         Self {
             inner: elem,
@@ -44,6 +48,7 @@ impl<R: EuropaRenderer> ClippedSurfaceRenderElement<R> {
             corner_radius,
             geometry,
             scale: scale.x as f32,
+            bleed,
         }
     }
 
@@ -95,6 +100,7 @@ impl<R: EuropaRenderer> ClippedSurfaceRenderElement<R> {
             Uniform::new("europa_scale", self.scale),
             Uniform::new("geo_size", geo_size),
             Uniform::new("corner_radius", <[f32; 4]>::from(self.corner_radius)),
+            Uniform::new("clip_bleed", self.bleed),
             mat3_uniform("input_to_geo", input_to_geo),
         ]
     }

@@ -318,3 +318,15 @@ Remaining diffs observed for this group (start here next pass):
 - Before re-reverting anything here, check the session env first: read `/proc/<pid of europa>/environ`
   or `systemctl --user show europa.service -p Environment` and compare PATH with
   `systemctl --user show-environment`.
+
+## Rounded-corner GPU tests and their two traps (2026-10-21)
+- `tests/rounded_corner_gpu.rs` renders a `BorderRenderElement` through EGL surfaceless and measures
+  actual pixels: the anti-aliasing band width at 1x vs 4x, and how far the ring covers past the
+  content edge. It skips when no EGL device is available.
+- `resources::init` must run before anything draws a `ShaderRenderElement` (`resources::init` then
+  `shaders::init`, the order the backends use). Without it `ShaderRenderElement::draw` returns early
+  and every read-back pixel is transparent — the failure looks like "the shader did not compile".
+- Without a tracing subscriber smithay's `[GL] …` compile log is dropped and a failed program just
+  draws nothing; the test installs one at ERROR level.
+- `cargo fmt` in this dev shell rewrites ~78 files the repo has committed in a different order
+  (import grouping). Format only the files you touch; do not commit repo-wide fmt churn.

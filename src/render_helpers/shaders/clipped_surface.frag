@@ -1,6 +1,7 @@
 #version 100
 
 //_DEFINES_
+#extension GL_OES_standard_derivatives : enable
 
 #if defined(EXTERNAL)
 #extension GL_OES_EGL_image_external : require
@@ -25,12 +26,16 @@ uniform float europa_scale;
 uniform vec2 geo_size;
 uniform vec4 corner_radius;
 uniform mat3 input_to_geo;
+uniform float clip_bleed;
 
-float europa_rounding_alpha(vec2 coords, vec2 size, vec4 corner_radius);
+float europa_one_pixel(vec2 coords);
+float europa_rounding_alpha(vec2 coords, vec2 size, vec4 corner_radius, float one_pixel);
 vec4 postprocess(vec4 color);
 
 void main() {
     vec3 coords_geo = input_to_geo * vec3(v_coords, 1.0);
+    vec2 rounding_coords = coords_geo.xy * geo_size;
+    float rounding_px = europa_one_pixel(rounding_coords);
 
     // Sample the texture.
     vec4 color = texture2D(tex, v_coords);
@@ -40,12 +45,24 @@ void main() {
 
     color = postprocess(color);
 
-    if (coords_geo.x < 0.0 || 1.0 < coords_geo.x || coords_geo.y < 0.0 || 1.0 < coords_geo.y) {
+    // The border ring is a different element, drawn at its own rect rounded to physical pixels, so
+    // a mask that stops exactly on this geometry can end up a fraction of a pixel short of the ring
+    // and let the backdrop show as a one-pixel seam. `clip_bleed` lets the content run that far
+    // past its geometry and under the ring, which is drawn on top of it.
+    float bleed = max(clip_bleed, 0.0);
+    if (coords_geo.x < -bleed / geo_size.x || 1.0 + bleed / geo_size.x < coords_geo.x
+            || coords_geo.y < -bleed / geo_size.y || 1.0 + bleed / geo_size.y < coords_geo.y) {
         // Clip outside geometry.
         color = vec4(0.0);
     } else {
-        // Apply corner rounding inside geometry.
-        color = color * europa_rounding_alpha(coords_geo.xy * geo_size, geo_size, corner_radius);
+        // Round inside geometry. Shifting the coordinates, growing the size and growing the radius
+        // by the same amount inflates the rounded rectangle outward while its corner centers stay
+        // exactly where the un-inflated rectangle had them.
+        color = color * europa_rounding_alpha(
+            rounding_coords + vec2(bleed),
+            geo_size + vec2(bleed * 2.0),
+            corner_radius + vec4(bleed),
+            rounding_px);
     }
 
     // Apply final alpha and tint.

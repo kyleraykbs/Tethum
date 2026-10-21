@@ -106,7 +106,13 @@ impl FocusRing {
         let rounded_corner_border_width = if is_border {
             // HACK: increase the border width used for the inner rounded corners a tiny bit to
             // reduce background bleed.
-            let extra = if self.thicken_corners { 0.5 } else { 0. };
+            //
+            // The ring and the content under it are separate elements, each rounded to physical
+            // pixels at draw time, so their masks can disagree by a fraction of a pixel (up to a
+            // whole one at a fractional window position or under camera zoom). A half-pixel margin
+            // was not enough and let the backdrop show as a one-pixel seam where the content meets
+            // the ring; the extra pixel of ring width covers that and costs a hair of content.
+            let extra = if self.thicken_corners { 1.5 } else { 0. };
             width as f32 + extra
         } else {
             0.

@@ -1,3 +1,5 @@
+#extension GL_OES_standard_derivatives : enable
+
 precision highp float;
 
 #if defined(DEBUG_FLAGS)
@@ -27,4 +29,5 @@ uniform float europa_clip_to_geometry;
 uniform float europa_alpha;
 uniform float europa_scale;
 
-float europa_rounding_alpha(vec2 coords, vec2 size, vec4 corner_radius);
+float europa_one_pixel(vec2 coords);
+float europa_rounding_alpha(vec2 coords, vec2 size, vec4 corner_radius, float one_pixel);

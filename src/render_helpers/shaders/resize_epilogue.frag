@@ -2,6 +2,8 @@
 void main() {
     vec3 coords_curr_geo = europa_input_to_curr_geo * vec3(europa_v_coords, 1.0);
     vec3 size_curr_geo = vec3(europa_curr_geo_size, 1.0);
+    vec2 rounding_coords = coords_curr_geo.xy * size_curr_geo.xy;
+    float rounding_px = europa_one_pixel(rounding_coords);
 
     vec4 color = resize_color(coords_curr_geo, size_curr_geo);
 
@@ -12,7 +14,7 @@ void main() {
             color = vec4(0.0);
         } else {
             // Apply corner rounding inside geometry.
-            color = color * europa_rounding_alpha(coords_curr_geo.xy * size_curr_geo.xy, size_curr_geo.xy, europa_corner_radius);
+            color = color * europa_rounding_alpha(rounding_coords, size_curr_geo.xy, europa_corner_radius, rounding_px);
         }
     }
 

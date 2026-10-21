@@ -606,3 +606,23 @@
   working behavior. The filtering feature was a separate, user-rejected direction ("keep nearest
   neighbour").
 - Reversible: yes (re-revert)
+
+## [2026-10-21] Corner anti-aliasing width comes from screen-space derivatives
+- Decision: `europa_rounding_alpha` now takes a per-fragment width computed as the screen-space
+  derivative of the interpolated coordinates (`europa_one_pixel`) instead of deriving the band from
+  a scale uniform. The shaders that use it enable `GL_OES_standard_derivatives`.
+- Why: the camera zoom is applied by wrapping render elements in a `RescaleRenderElement` at draw
+  time, so an element's own scale is the *layout* scale and the band came out `zoom` pixels wide —
+  corners and borders went soft exactly when zoomed in. Measured by `tests/rounded_corner_gpu.rs`:
+  0.9 px at 1x and 3.4 px at 4x before, 1.2 px at both after.
+- Reversible: yes
+
+## [2026-10-21] The border ring covers a pixel of the content
+- Decision: the ring's inner cut-out grows by 1.5 px instead of 0.5 (`FocusRing::thicken_corners`),
+  and the clipped content mask may bleed 1 px past its geometry under the ring (`clip_bleed`, set
+  only when a border ring is drawn; 0 for the alt-tab thumbnails).
+- Why: every element's rect is rounded to physical pixels independently at draw time while its mask
+  is computed from unrounded coordinates, so at fractional window positions and under zoom the
+  content and the ring can miss each other by up to a pixel and let the blurred backdrop show as a
+  seam. The 1 px of ring width costs a hair of content and cannot show outside the ring.
+- Reversible: yes
