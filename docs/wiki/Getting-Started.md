@@ -6,13 +6,13 @@ Fedora:
 ```
 sudo dnf copr enable avengemedia/dms
 sudo dnf install europa dms
-systemctl --user add-wants europa.service dms
+systemctl --user add-wants graphical-session.target dms
 ```
 
 Arch Linux:
 ```
 sudo pacman -Syu europa xwayland-satellite xdg-desktop-portal-gnome xdg-desktop-portal-gtk alacritty dms-shell-europa matugen cava qt6-multimedia-ffmpeg
-systemctl --user add-wants europa.service dms
+systemctl --user add-wants graphical-session.target dms
 ```
 
 Ubuntu 25.10 and above:
@@ -42,9 +42,10 @@ After installing, start europa from your display manager like GDM.
 Press <kbd>Super</kbd><kbd>T</kbd> to run a terminal ([Alacritty]) and <kbd>Super</kbd><kbd>D</kbd> to run an application launcher ([fuzzel]).
 To exit europa, press <kbd>Super</kbd><kbd>Shift</kbd><kbd>E</kbd>.
 
-If you're not using a display manager, you should run `europa-session` (systemd/dinit) or `europa --session` (others) from a TTY.
-The `--session` flag will make europa import its environment variables globally into the system manager and D-Bus, and start its D-Bus services.
-The `europa-session` script will additionally start europa as a systemd/dinit service, which starts up a graphical session target required by some services like portals.
+If you're not using a display manager, run `europa-session` from a TTY (systemd/dinit), or `europa --session` with another service manager.
+The `--session` flag will make europa import its environment variables globally into the system manager and D-Bus, start its D-Bus services, and bring up the session targets (`europa-session.target`, which pulls in `graphical-session.target` and `xdg-desktop-autostart.target`).
+The `europa-session` script additionally runs through your login shell and imports the login manager's environment first.
+On systemd, the compositor runs directly as the session process: never start it as a systemd service from there, since a service can be restarted independently of the logind session (that leaves a half-dead session and breaks everything gated on the seat state, e.g. Bluetooth audio).
 
 > [!WARNING]
 > Running europa directly from a TTY means that exiting or crashing europa will put the user straight into an unlocked shell prompt.
@@ -221,7 +222,7 @@ If installing directly without a package, the recommended file destinations are 
 In this case, put the files in the directories indicated in the table below.
 These may vary depending on your distribution.
 
-Don't forget to make sure that the path to `europa` in europa.service is correct.
+Don't forget to make sure that `europa` is in `PATH` (both `europa-session` and `europa.service` call it by name), and that the path to `europa` in europa.service is correct.
 This defaults to `/usr/bin/europa`.
 
 | File | Destination |
@@ -231,6 +232,7 @@ This defaults to `/usr/bin/europa`.
 | `resources/europa.desktop`  | `/usr/local/share/wayland-sessions/` |
 | `resources/europa-portals.conf` | `/usr/local/share/xdg-desktop-portal/` |
 | `resources/europa.service` (systemd) | `/etc/systemd/user/` |
+| `resources/europa-session.target` (systemd) | `/etc/systemd/user/` |
 | `resources/europa-shutdown.target` (systemd) | `/etc/systemd/user/` |
 | `resources/dinit/europa` (dinit) | `/etc/dinit.d/user/` |
 | `resources/dinit/europa.target` (dinit) | `/etc/dinit.d/user/` |

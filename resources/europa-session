@@ -1,14 +1,18 @@
 #!/bin/sh
 
-# Detect if being run as a user service, which implies external session management,
-# exec compositor directly
-if [ -n "${MANAGERPID:-}" ] && [ "${SYSTEMD_EXEC_PID:-}" = "$$" ]; then
-    case "$(ps -p "$MANAGERPID" -o cmd=)" in
-    *systemd*--user*)
-        exec europa --session
-        ;;
-    esac
-fi
+# The display manager runs this as the logind session process, so the compositor is
+# started here directly: its lifetime *is* the session's.
+#
+# Do not start it as a systemd service from this path. A unit can be restarted behind
+# the session's back - a NixOS activation restarting a changed europa.service does
+# exactly that - which leaves logind with a half-dead session (`Active=yes`,
+# `State=closing`) while the compositor keeps running. Everything gated on the logind
+# seat state (WirePlumber's BlueZ monitor, and through it Bluetooth A2DP) then stays off
+# for the rest of the boot.
+#
+# `europa --session` owns the session targets itself when it is not running as a
+# service: see `europa-session.target` and `import_environment()` / `session_targets()`
+# in src/main.rs.
 
 if [ -n "$SHELL" ] &&
    grep -q "$SHELL" /etc/shells &&
@@ -21,36 +25,16 @@ if [ -n "$SHELL" ] &&
   fi
 fi
 
-# Try to detect the service manager that is being used
 if hash systemctl >/dev/null 2>&1; then
-    # Make sure there's no already running session.
-    if systemctl --user -q is-active europa.service; then
-      echo 'A europa session is already running.'
-      exit 1
-    fi
-
-    # Reset failed state of all user units.
-    systemctl --user reset-failed
-
-    # Import the login manager environment.
+    # Import the login manager's environment, so units and D-Bus services started by
+    # the compositor see XDG_SESSION_ID and friends.
     systemctl --user import-environment
 
-    # DBus activation environment is independent from systemd. While most of
-    # dbus-activated services are already using `SystemdService` directive, some
-    # still don't and thus we should set the dbus environment with a separate
-    # command.
     if hash dbus-update-activation-environment 2>/dev/null; then
         dbus-update-activation-environment --all
     fi
 
-    # Start europa and wait for it to terminate.
-    systemctl --user --wait start europa.service
-
-    # Force stop of graphical-session.target.
-    systemctl --user start --job-mode=replace-irreversibly europa-shutdown.target
-
-    # Unset environment that we've set.
-    systemctl --user unset-environment WAYLAND_DISPLAY DISPLAY XDG_SESSION_TYPE XDG_CURRENT_DESKTOP EUROPA_SOCKET
+    exec europa --session
 elif hash dinitctl >/dev/null 2>&1; then
     # Check that the user dinit daemon is running
     if ! pgrep -u "$(id -u)" dinit >/dev/null 2>&1; then
@@ -91,5 +75,5 @@ elif hash dinitctl >/dev/null 2>&1; then
     # Unset environment that we've set.
     dinitctl --quiet --user unsetenv WAYLAND_DISPLAY DISPLAY XDG_SESSION_TYPE XDG_CURRENT_DESKTOP EUROPA_SOCKET 2>/dev/null
 else
-    echo "No systemd or dinit detected, please use europa --session instead."
+    exec europa --session
 fi

@@ -22,6 +22,7 @@ To do that, put files into the correct directories according to this table.
 | `resources/europa.desktop` | `/usr/share/wayland-sessions/` |
 | `resources/europa-portals.conf` | `/usr/share/xdg-desktop-portal/` |
 | `resources/europa.service` (systemd) | `/usr/lib/systemd/user/` |
+| `resources/europa-session.target` (systemd) | `/usr/lib/systemd/user/` |
 | `resources/europa-shutdown.target` (systemd) | `/usr/lib/systemd/user/` |
 | `resources/dinit/europa` (dinit) | `/usr/lib/dinit.d/user/` |
 | `resources/dinit/europa.target` (dinit) | `/usr/lib/dinit.d/user/` |

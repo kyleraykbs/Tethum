@@ -176,6 +176,7 @@ assets = [
     { source = "resources/org.freedesktop.impl.portal.desktop.europa.service", dest = "/usr/share/dbus-1/services/", mode = "644" },
     { source = "target/release/europa-portal-picker", dest = "/usr/bin/", mode = "755" },
     { source = "resources/europa.service", dest = "/usr/lib/systemd/user/", mode = "644" },
+    { source = "resources/europa-session.target", dest = "/usr/lib/systemd/user/", mode = "644" },
     { source = "resources/europa-shutdown.target", dest = "/usr/lib/systemd/user/", mode = "644" },
 ]
 [package.metadata.generate-rpm.requires]
@@ -193,5 +194,6 @@ assets = [
     ["resources/org.freedesktop.impl.portal.desktop.europa.service", "/usr/share/dbus-1/services/", "644"],
     ["target/release/europa-portal-picker", "/usr/bin/", "755"],
     ["resources/europa.service", "/usr/lib/systemd/user/", "644"],
+    ["resources/europa-session.target", "/usr/lib/systemd/user/", "644"],
     ["resources/europa-shutdown.target", "/usr/lib/systemd/user/", "644"],
 ]

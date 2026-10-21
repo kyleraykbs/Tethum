@@ -36,7 +36,7 @@ Make sure your system installer sets the keyboard layout via systemd-localed, an
 ### Autostart
 
 Europa works with the normal systemd autostart.
-The default [europa.service](https://github.com/niri-wm/niri/blob/main/resources/niri.service) brings up `graphical-session.target` as well as `xdg-desktop-autostart.target`.
+Europa brings up `europa-session.target` when it runs as a session, which in turn activates `graphical-session.target` as well as `xdg-desktop-autostart.target`.
 
 To make a program run at europa startup without editing the europa config, you can either link its .desktop to `~/.config/autostart/`, or use a .service file with `WantedBy=graphical-session.target`.
 See the [example systemd setup](./Example-systemd-Setup.md) page for some examples.

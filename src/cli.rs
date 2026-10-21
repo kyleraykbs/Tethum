@@ -19,11 +19,15 @@ pub struct Cli {
     /// command line argument takes precedence.
     #[arg(short, long)]
     pub config: Option<PathBuf>,
-    /// Import environment globally to systemd and D-Bus, run D-Bus services.
+    /// Import environment globally to systemd and D-Bus, run D-Bus services, and bring up the
+    /// session targets.
     ///
-    /// Set this flag in a systemd service started by your display manager, or when running
-    /// manually as your main compositor instance. Do not set when running as a nested window, or
-    /// on a TTY as your non-main compositor instance, to avoid messing up the global environment.
+    /// Set this flag when running as your main compositor instance: through `europa-session`
+    /// from a display manager, or manually from a TTY. Unless europa is started as a systemd
+    /// service, it starts `europa-session.target` once it is up and tears the session services
+    /// down through `europa-shutdown.target` on exit. Do not set when running as a nested window,
+    /// or on a TTY as your non-main compositor instance, to avoid messing up the global
+    /// environment.
     #[arg(long)]
     pub session: bool,
     /// Command to run upon compositor startup.

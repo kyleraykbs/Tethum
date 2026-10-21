@@ -228,6 +228,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         // We're starting as a session. Import our variables.
         import_environment();
 
+        // As the session process (`europa-session`, or `europa --session` from a TTY) we own
+        // the session targets: nothing else is going to start them. Do it after the sockets
+        // exist and the environment is imported, because the units they pull in need
+        // WAYLAND_DISPLAY and friends. Under `europa.service` the unit's
+        // `BindsTo=graphical-session.target` does this instead.
+        if !IS_SYSTEMD_SERVICE.load(Ordering::Relaxed) {
+            systemctl_user(&["start", "europa-session.target"]);
+        }
+
         // Inhibit power key handling so we can suspend on it.
         #[cfg(feature = "dbus")]
         if !state.europa.config.borrow().input.disable_power_key_handling {
@@ -282,7 +291,37 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .run(None, &mut state, |state| state.refresh_and_flush_clients())
         .unwrap();
 
+    // As the session process, take the session services down with us and drop the variables we
+    // imported. (Under `europa.service`, systemd does the former through
+    // `europa-shutdown.target` once the unit stops.)
+    if cli.session && !IS_SYSTEMD_SERVICE.load(Ordering::Relaxed) {
+        systemctl_user(&["start", "europa-shutdown.target"]);
+        systemctl_user(&[
+            "unset-environment",
+            "WAYLAND_DISPLAY",
+            "DISPLAY",
+            "XDG_SESSION_TYPE",
+            "XDG_CURRENT_DESKTOP",
+            SOCKET_PATH_ENV,
+            "NIRI_SOCKET",
+        ]);
+    }
+
     Ok(())
+}
+
+/// Run `systemctl --user` and log anything that goes wrong. No-op without the systemd feature:
+/// the dinit branch of `europa-session` manages its own target.
+fn systemctl_user(args: &[&str]) {
+    if !cfg!(feature = "systemd") {
+        return;
+    }
+
+    match Command::new("systemctl").arg("--user").args(args).status() {
+        Ok(status) if status.success() => {}
+        Ok(status) => warn!("systemctl --user {args:?} exited with {status}"),
+        Err(err) => warn!("error running systemctl --user {args:?}: {err:?}"),
+    }
 }
 
 fn import_environment() {

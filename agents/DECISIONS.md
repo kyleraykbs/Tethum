@@ -641,3 +641,21 @@
   kept their seam. Content overscan hides the disagreement under the ring without changing the
   visible width (the ring's cut-out still ends the border).
 - Reversible: yes
+
+## [2026-10-21] The compositor is the logind session process; the unit is optional
+- Decision: `resources/europa-session` no longer starts `europa.service`. It imports the login
+  manager environment and `exec europa --session`. In session mode and only when not running as
+  a systemd service, europa starts the new `europa-session.target` (after sockets + env import)
+  and starts `europa-shutdown.target` and unsets the imported variables on exit.
+  `europa.service` / `europa-shutdown.target` remain for external session management, and the
+  dinit branch of the script is untouched.
+- Why: naming the compositor as a unit gave the logind session and the unit independent
+  lifetimes. A unit restart (NixOS activation) closed the PAM session while systemd started the
+  compositor again, leaving a `State=closing` seat; WirePlumber's seat-gated BlueZ monitor then
+  stayed off, BlueZ removed its A2DP SDP records, and every device connect failed instantly with
+  `br-connection-unknown`. Full chain in NOTES.md.
+- Consequences: a new europa build is picked up on the next login, not by restarting a unit
+  (which can no longer restart the session's compositor). This diverges from niri's
+  `niri-session` + `niri.service` model; the script keeps that path only for dinit.
+- Reversible: yes — restore the `systemctl --user --wait start europa.service` branch and let the
+  unit drive the targets again.

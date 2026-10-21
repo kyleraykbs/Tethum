@@ -343,3 +343,38 @@ Remaining diffs observed for this group (start here next pass):
   visible; the gap mask (red where uncovered) is what identified "right and bottom edges only".
 - `render_and_download` + `map_texture` is the cheapest way to read pixels back; remember
   `resources::init` before any shader element draws, or every pixel comes back transparent.
+
+## Never start the compositor as a service from `europa-session` (2026-10-21)
+
+`europa-session` used to mirror `niri-session`: `systemctl --user --wait start europa.service`.
+That hands the logind session and the compositor unit two independent lifetimes. Any restart of
+the unit — a NixOS activation restarting a changed `europa.service`, `systemctl --user restart
+europa.service` — makes `--wait` return on the *stop* half; the session script exits, ly closes
+the PAM session, and systemd then starts the compositor again without one. logind keeps the
+session at `Active=yes`, `State=closing` ("Session N logged out. Waiting for processes to exit.")
+while the whole user manager keeps running under it.
+
+Measured on psilocybe (bluez 5.86, wireplumber 0.5.14, kernel 6.18), what that costs:
+
+1. WirePlumber gates its BlueZ monitor on the logind seat state
+   (`scripts/monitors/bluez.lua`: `if seat_state == "active" then createMonitor() else
+   monitor:deactivate()`). On a `closing` seat it deactivates the monitor and unregisters all 21
+   `MediaEndpoint/A2DP*` objects from bluetoothd.
+2. BlueZ drops both local A2DP SDP records (`profiles/audio/a2dp.c:2959-2971`); the adapter loses
+   `Audio Sink (110b)` / `Audio Source (110a)` in `bluetoothctl show`.
+3. `a2dp_sink_connect()` then returns `-ENOPROTOOPT` because `server->source_record_id == 0`
+   (`a2dp.c:3629-3636`), `btd_service_connect()` fails, and the whole D-Bus `Connect()` aborts
+   before a single HCI command: the UI reports `org.bluez.Error.Failed
+   br-connection-unknown` *instantly*, for every device. btmon shows zero traffic, the controller
+   is healthy (inquiry works, `hcitool cc` connects, `btmgmt power off/off` changes nothing), and
+   a reboot "fixes" it only by creating a fresh session.
+
+The session script therefore `exec`s `europa --session`; the compositor is the session process.
+In session mode, and only when it is *not* a systemd service (`NOTIFY_SOCKET` unset), it starts
+`europa-session.target` after the sockets exist and the environment is imported, and starts
+`europa-shutdown.target` plus unsets the imported variables on exit. Under `europa.service` the
+unit's `BindsTo=graphical-session.target` still owns the targets, and the dinit branch of the
+script is unchanged.
+
+Triage for the same symptom later: `bluetoothctl show | grep -c 'Audio Sink'` = 0 and
+`loginctl show-session $XDG_SESSION_ID -p State` = `closing` mean this class of bug, not hardware.

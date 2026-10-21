@@ -201,7 +201,7 @@
             ''
             + lib.optionalString withSystemd ''
               install -Dm755 resources/europa-session $out/bin/europa-session
-              install -Dm644 resources/europa{.service,-shutdown.target} -t $out/lib/systemd/user
+              install -Dm644 resources/europa{.service,-session.target,-shutdown.target} -t $out/lib/systemd/user
             '';
 
           env = {
