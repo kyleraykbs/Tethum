@@ -5,6 +5,7 @@
 #if defined(EXTERNAL)
 #extension GL_OES_EGL_image_external : require
 #endif
+#extension GL_OES_standard_derivatives : enable
 
 precision highp float;
 #if defined(EXTERNAL)
@@ -27,13 +28,14 @@ uniform vec4 corner_radius;
 uniform mat3 input_to_geo;
 
 float europa_rounding_alpha(vec2 coords, vec2 size, vec4 corner_radius);
+vec2 europa_sharp_bilinear(vec2 coords);
 vec4 postprocess(vec4 color);
 
 void main() {
     vec3 coords_geo = input_to_geo * vec3(v_coords, 1.0);
 
     // Sample the texture.
-    vec4 color = texture2D(tex, v_coords);
+    vec4 color = texture2D(tex, europa_sharp_bilinear(v_coords));
 #if defined(NO_ALPHA)
     color = vec4(color.rgb, 1.0);
 #endif
