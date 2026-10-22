@@ -605,3 +605,119 @@ fn shadow_has_no_holes_around_the_window() {
         );
     }
 }
+
+/// The border must be the same width all the way around: along each straight edge and around each
+/// corner arc.
+#[test]
+fn border_width_is_uniform_around_the_outline() {
+    let Some(mut renderer) = headless_renderer() else {
+        eprintln!("skipping: no EGL device");
+        return;
+    };
+    assert!(programs_compiled(&mut renderer), "a shader program failed to compile");
+
+    for (loc, zoom) in [
+        (Point::<f64, Logical>::from((0., 0.)), 1.),
+        (Point::<f64, Logical>::from((0.3, 0.3)), 4.77),
+        (Point::<f64, Logical>::from((0.5, 0.5)), 9.31),
+    ] {
+        let win = TILE - 2. * BORDER;
+        let win_size = Size::<f64, Logical>::from((win, win));
+        let tile_size = Size::<f64, Logical>::from((TILE, TILE));
+        let win_loc = loc + Point::from((BORDER, BORDER));
+
+        let mut ring = FocusRing::new(FocusRingConfig::default());
+        ring.update_render_elements(
+            win_size,
+            true,
+            true,
+            false,
+            Rectangle::new(loc, tile_size),
+            CornerRadius::from(RADIUS + BORDER as f32),
+            1.,
+            1.,
+        );
+        let mut elements: Vec<TestElement> = Vec::new();
+        ring.render(&mut renderer, win_loc, &mut |e| elements.push(e.into()));
+
+        let scale = Scale::from(1.);
+        let naive = loc.upscale(zoom);
+        let delta = (loc - naive).to_physical_precise_round(scale);
+        // Shift into the texture so nothing falls off the top-left corner.
+        let margin_physical = Point::<i32, Physical>::from((60, 60));
+        let scaled: Vec<_> = elements
+            .into_iter()
+            .map(|elem| {
+                let elem = RescaleRenderElement::from_element(elem, Point::from((0, 0)), zoom);
+                let elem = RelocateRenderElement::from_element(elem, delta, Relocate::Relative);
+                RelocateRenderElement::from_element(elem, margin_physical, Relocate::Relative)
+            })
+            .collect();
+
+        let size = Size::<i32, Physical>::from((
+            (TILE * zoom).round() as i32 + 120,
+            (TILE * zoom).round() as i32 + 120,
+        ));
+        let pixels = render_alpha(&mut renderer, size, scaled.into_iter());
+        let origin = naive.to_physical_precise_round(scale) + delta + margin_physical;
+
+        let alpha = |u: f64, v: f64| -> u8 {
+            let x = origin.x + (u * zoom).round() as i32;
+            let y = origin.y + (v * zoom).round() as i32;
+            if x < 0 || y < 0 || x >= size.w || y >= size.h {
+                return 0;
+            }
+            pixels[((y * size.w + x) * 4 + 3) as usize]
+        };
+
+        // Straight thickness: walk into the tile from outside along the middle of each edge.
+        let mut widths: Vec<f64> = Vec::new();
+        for (du, dv) in [(0., 1.), (0., -1.), (1., 0.), (-1., 0.)] {
+            let (u0, v0) = if du == 0. {
+                (TILE / 2., if dv > 0. { -1. } else { TILE + 1. })
+            } else {
+                (if du > 0. { -1. } else { TILE + 1. }, TILE / 2.)
+            };
+            let mut count = 0.;
+            for step in 0..120 {
+                let t = f64::from(step) * 0.25;
+                let a = alpha(u0 + du * t, v0 + dv * t);
+                if a >= 128 {
+                    count += 0.25;
+                } else if count > 0. {
+                    break;
+                }
+            }
+            widths.push(count);
+        }
+
+        // Radial thickness around the top-left corner, along the 45 degree diagonal.
+        let radius = f64::from(RADIUS + BORDER as f32);
+        let inv = std::f64::consts::FRAC_1_SQRT_2;
+        let mut radial: f64 = 0.;
+        let mut started = false;
+        for step in 0..160 {
+            let d = 30. - f64::from(step) * 0.25;
+            let u = 20. - d * inv;
+            let v = 20. - d * inv;
+            let a = alpha(u, v);
+            if a >= 128 {
+                radial += 0.25;
+                started = true;
+            } else if started {
+                break;
+            }
+        }
+
+        eprintln!(
+            "loc {loc:?} zoom {zoom}: straight widths {widths:?}, corner radial {radial} (expected {})",
+            BORDER + 0.5_f64
+        );
+        for (i, w) in widths.iter().enumerate() {
+            assert!(
+                (w - radial).abs() <= 1.,
+                "loc {loc:?} zoom {zoom}: edge {i} is {w} px wide but the corner is {radial} px"
+            );
+        }
+    }
+}
