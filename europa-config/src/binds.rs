@@ -186,6 +186,10 @@ pub enum Action {
     PanCameraDown,
     /// Recenter the camera on the focused island.
     ResetCamera,
+    /// Move the camera zoom one configured fixed step in.
+    ZoomCameraStepIn,
+    /// Move the camera zoom one configured fixed step out.
+    ZoomCameraStepOut,
     /// Zoom the camera of the active output by a factor (greater than 1 zooms in).
     ZoomCamera(#[knuffel(argument)] ZoomFactor),
     /// Create a new empty island to the right of the active one and switch to it.
@@ -436,9 +440,12 @@ impl Action {
                 | Action::PanCameraRight
                 | Action::PanCameraUp
                 | Action::PanCameraDown
+                | Action::ZoomCameraStepIn
+                | Action::ZoomCameraStepOut
                 | Action::ZoomCamera(_)
         )
     }
+
 }
 
 impl Bind {

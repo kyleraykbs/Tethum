@@ -1319,6 +1319,19 @@ impl State {
                     }
                 }
             }
+            Action::ZoomCameraStepIn | Action::ZoomCameraStepOut => {
+                if let Some((output, anchor)) = self.camera_action_target() {
+                    let direction = if matches!(action, Action::ZoomCameraStepIn) { 1 } else { -1 };
+                    if self.europa.layout.step_zoom_camera(
+                        &output,
+                        self.europa.config.borrow().zoom_step_interval,
+                        direction,
+                        anchor,
+                    ) {
+                        self.europa.queue_redraw(&output);
+                    }
+                }
+            }
             Action::ZoomCamera(factor) => {
                 if let Some((output, anchor)) = self.camera_action_target() {
                     if self.europa.layout.zoom_camera(&output, factor.0, anchor) {

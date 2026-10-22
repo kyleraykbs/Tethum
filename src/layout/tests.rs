@@ -968,6 +968,27 @@ fn zoom_camera_keeps_the_anchor_point_fixed() {
 }
 
 #[test]
+fn fixed_zoom_steps_round_to_the_configured_lattice() {
+    let mut layout = check_ops([Op::AddOutput(1)]);
+    let output = layout.outputs().find(|o| o.name() == "output1").unwrap().clone();
+
+    assert!(layout.step_zoom_camera(&output, 0.25, 1, None));
+    assert_eq!(layout.monitor_for_output(&output).unwrap().camera.zoom, 1.25);
+    assert!(layout.step_zoom_camera(&output, 0.25, 1, None));
+    assert_eq!(layout.monitor_for_output(&output).unwrap().camera.zoom, 1.5);
+    assert!(layout.step_zoom_camera(&output, 0.25, -1, None));
+    assert_eq!(layout.monitor_for_output(&output).unwrap().camera.zoom, 1.25);
+
+    // A factor zoom can leave the camera between lattice points; the next fixed step rounds first,
+    // then moves exactly one interval instead of accumulating the drift.
+    layout.reset_camera(&output);
+    assert!(layout.zoom_camera(&output, 1.13, None));
+    assert_eq!(layout.monitor_for_output(&output).unwrap().camera.zoom, 1.13);
+    assert!(layout.step_zoom_camera(&output, 0.25, 1, None));
+    assert_eq!(layout.monitor_for_output(&output).unwrap().camera.zoom, 1.5);
+
+}
+#[test]
 fn cameras_pan_and_zoom_independently() {
     let mut layout = Layout::default();
     check_ops_on_layout(

@@ -75,6 +75,7 @@ pub struct Config {
     pub layout: Layout,
     pub prefer_no_csd: bool,
     pub cursor: Cursor,
+    pub zoom_step_interval: f64,
     pub screenshot_path: ScreenshotPath,
     pub clipboard: Clipboard,
     pub hotkey_overlay: HotkeyOverlay,
@@ -95,6 +96,8 @@ pub struct Config {
     pub recent_windows: RecentWindows,
 }
 
+#[derive(knuffel::Decode, Debug, Clone, Copy)]
+struct ZoomStepInterval(#[knuffel(argument)] FloatOrInt<0, 65535>);
 #[derive(Debug, Clone)]
 pub enum ConfigPath {
     /// Explicitly set config path.
@@ -247,6 +250,10 @@ where
                 "screenshot-path" => {
                     let part = knuffel::Decode::decode_node(node, ctx)?;
                     config.borrow_mut().screenshot_path = part;
+                }
+                "zoom-step-interval" => {
+                    let part: ZoomStepInterval = knuffel::Decode::decode_node(node, ctx)?;
+                    config.borrow_mut().zoom_step_interval = part.0.0;
                 }
 
                 "layout" => {
@@ -494,6 +501,7 @@ impl Config {
             .unwrap_or("config.kdl");
 
         let config = Rc::new(RefCell::new(Config::default()));
+        config.borrow_mut().zoom_step_interval = 0.25;
         let includes = Rc::new(RefCell::new(Includes(Vec::new())));
         let include_errors = Rc::new(RefCell::new(IncludeErrors(Vec::new())));
         let include_stack = HashSet::from([path.to_path_buf()]);
@@ -1539,6 +1547,7 @@ mod tests {
                     3000,
                 ),
             },
+            zoom_step_interval: 0.25,
             screenshot_path: ScreenshotPath(
                 Some(
                     "~/Screenshots/screenshot.png",

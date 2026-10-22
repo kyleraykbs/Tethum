@@ -1199,6 +1199,16 @@
           }
 
           {
+            zoom-step-interval = optional float-or-int 0.25 // {
+              description = ''
+                The fixed zoom step used by ${fmt.code "zoom-camera-step-in"} and ${fmt.code "zoom-camera-step-out"}.
+
+                A value of 0.25 gives zoom levels at 0.25, 0.5, 0.75, 1.0, 1.25, and so on. Each step rounds the current zoom to the nearest level before moving one level, so repeated steps never accumulate floating-point drift. Set it to 0 to disable the fixed-step actions; the factor-based ${fmt.code "zoom-camera"} action remains unchanged.
+              '';
+            };
+          }
+
+          {
             screenshot-path =
               optional (nullOr types.str) "~/Pictures/Screenshots/Screenshot from %Y-%m-%d %H-%M-%S.png"
               // {
@@ -3685,6 +3695,7 @@
           (nullable leaf "band-color" cfg.casts.band-color)
         ])
 
+        (leaf "zoom-step-interval" cfg.zoom-step-interval)
         (plain' "overview" [
           (nullable leaf "zoom" cfg.overview.zoom)
           (nullable leaf "backdrop-color" cfg.overview.backdrop-color)

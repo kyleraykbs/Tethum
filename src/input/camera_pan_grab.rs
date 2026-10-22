@@ -158,13 +158,16 @@ impl PointerGrab<State> for CameraPanGrab {
         handle.button(data, event);
 
         if !handle.current_pressed().contains(&event.button) {
-            // A middle-button press that never moved is a click: put the camera back to pan (0,0)
-            // and zoom 1. The pan above has already run on whatever jitter there was, which the
-            // reset then undoes anyway.
-            if !self.dragged && data.europa.layout.reset_camera(&self.output) {
-                data.europa.queue_redraw_all();
+            // A middle-button click resets zoom and keeps the ocean point under the pointer centered.
+            // A real drag keeps the existing pan behavior.
+            if !self.dragged {
+                if let Some(output_geo) = data.europa.global_space.output_geometry(&self.output) {
+                    let cursor = self.new_location - output_geo.loc.to_f64();
+                    if data.europa.layout.reset_camera_at_cursor(&self.output, cursor) {
+                        data.europa.queue_redraw_all();
+                    }
+                }
             }
-
             handle.unset_grab(self, data, event.serial, event.time, true);
         }
     }

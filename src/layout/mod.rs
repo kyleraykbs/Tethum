@@ -50,7 +50,7 @@ use workspace::{Workspace, WorkspaceId};
 
 pub use self::monitor::MonitorRenderElement;
 use self::monitor::Monitor;
-use self::ocean::Ocean;
+use self::ocean::{Ocean, MAX_ZOOM, MIN_ZOOM};
 
 use crate::animation::{Animation, Clock};
 use crate::input::swipe_tracker::SwipeTracker;
@@ -1703,6 +1703,30 @@ impl<W: LayoutElement> Layout<W> {
             .map(|mon| mon.camera.zoom)
     }
 
+    /// Moves the camera one configured zoom step. The current zoom is first rounded to the nearest
+    /// step, so repeated changes stay on the configured lattice instead of accumulating float drift.
+    pub fn step_zoom_camera(
+        &mut self,
+        output: &Output,
+        interval: f64,
+        direction: i32,
+        anchor: Option<Point<f64, Logical>>,
+    ) -> bool {
+        if !interval.is_finite() || interval <= 0. || direction == 0 {
+            return false;
+        }
+        let Some(current) = self.camera_zoom(output) else {
+            return false;
+        };
+        let current_step = (current / interval).round();
+        let target = (current_step + f64::from(direction)) * interval;
+        let target = target.clamp(MIN_ZOOM, MAX_ZOOM);
+        if (target - current).abs() < f64::EPSILON {
+            return false;
+        }
+        self.zoom_camera(output, target / current, anchor)
+    }
+
     /// Zooms the camera of the monitor showing `output` by `factor`.
     ///
     /// With `anchor` (an output-local point, usually the cursor), the ocean point under the
@@ -1739,6 +1763,21 @@ impl<W: LayoutElement> Layout<W> {
             return false;
         };
         mon.camera = Default::default();
+        true
+    }
+    /// Resets zoom to 1 and centers the ocean point currently under the cursor.
+    pub fn reset_camera_at_cursor(
+        &mut self,
+        output: &Output,
+        cursor: Point<f64, Logical>,
+    ) -> bool {
+        let Some((mon, ocean)) = self.monitor_and_ocean_mut(output) else {
+            return false;
+        };
+        let ocean_point = mon.output_to_ocean(ocean, cursor);
+        let home = mon.camera_home_ocean(ocean);
+        mon.camera = Default::default();
+        mon.camera.pan = ocean_point - home;
         true
     }
 
