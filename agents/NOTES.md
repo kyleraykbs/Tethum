@@ -417,3 +417,12 @@ Triage for the same symptom later: `bluetoothctl show | grep -c 'Audio Sink'` = 
   with a `zwlr_virtual_pointer_v1.motion_absolute`, open a window, compare the free tile's ocean
   position against `anchor + cursor - size/2`. Ignoring the cursor in `new_window_position` makes it
   fail with the view-centre position, so the test does measure the feature.
+
+## Element rects round before the zoom, so offsets must be integral (2026-10-21)
+- `Element::geometry()` returns integer physical pixels, and the monitor's camera zoom is applied
+  afterwards by `RescaleRenderElement`, which rounds again at the zoomed scale. A fractional logical
+  coordinate therefore gets multiplied by the zoom *before* it is rounded: a 1.5 px growth offset
+  turned into a 1-2 px gap in the border ring at 6x zoom (946 uncovered pixels in the composite
+  test). Anything that moves a rect by a fraction of a pixel is fine at zoom 1 and wrong at zoom 8.
+- `coords_geo` in the border shader is world-anchored (`p - full_rect.loc`), so growing a part's
+  rect does not move its mask — the mask follows the layout, not the quad.

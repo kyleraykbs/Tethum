@@ -28,7 +28,20 @@ float europa_rounding_alpha(vec2 coords, vec2 size, vec4 corner_radius, float on
         radius = corner_radius.w;
         center = vec2(radius, size.y - radius);
     } else {
-        return 1.0;
+        // Away from the corners the shape is the rect's own edge. Anti-alias it too, so the mask —
+        // not the quad edge, which is rounded to physical pixels on its own — is what ends the
+        // shape. Otherwise the straight parts end on a hard edge while the arcs end on an
+        // anti-aliased one, and the border visibly steps where they meet.
+        //
+        // Biased outward (opaque up to the edge, fading over the pixel outside it) because the quad
+        // edge can land half a pixel inside where the shape was laid out; `one_pixel` is passed in
+        // rather than measured, since this branch diverges from the corner branches within a quad
+        // and derivatives are undefined in divergent control flow.
+        float d = min(
+            min(coords.x, size.x - coords.x),
+            min(coords.y, size.y - coords.y));
+        float t = clamp(d / one_pixel + 1.0, 0.0, 1.0);
+        return t * t * (3.0 - 2.0 * t);
     }
 
     float dist = distance(coords, center);

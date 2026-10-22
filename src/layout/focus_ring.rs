@@ -119,7 +119,15 @@ impl FocusRing {
         };
         // How far each part reaches inward, past the cut-out, so the cut-out (not the part's own
         // edge) is what ends the border. The extra pixel covers the physical rounding above.
-        let grow = if is_border { f64::from(extra) + 1. } else { 0. };
+        // Kept integral: element rects are rounded to physical pixels *before* the monitor applies
+        // the camera zoom, so a fractional logical offset is multiplied by the zoom before it is
+        // rounded away, and the mask — which is anchored through the part's own coordinates — lands
+        // up to that far off the shape.
+        let grow = if is_border { (f64::from(extra) + 1.).ceil() } else { 0. };
+        // How far each part reaches outward, past the mask's own boundary, so the mask — which
+        // anti-aliases that boundary — is what the border ends on wherever it is looked at, arcs
+        // and straight edges alike.
+        let out = if is_border { 2. } else { 0. };
 
         let ceil = |logical: f64| (logical * scale).ceil() / scale;
 
@@ -185,27 +193,35 @@ impl FocusRing {
             self.locations[7] = Point::from((-width, win_size.h + width - bottom_left));
 
             if is_border {
-                // Grow every part inward (never outward: outside the tile the mask is transparent
-                // only in the corner quadrants) so the parts overlap the content and each other.
-                self.sizes[0].h += grow; // Top edge grows down.
-                self.sizes[1].h += grow; // Bottom edge grows up.
-                self.locations[1].y -= grow;
-                self.sizes[2].w += grow; // Left edge grows right.
-                self.sizes[3].w += grow; // Right edge grows left.
-                self.locations[3].x -= grow;
-                // Corners grow toward the window's center.
-                self.sizes[4].w += grow;
-                self.sizes[4].h += grow;
-                self.sizes[5].w += grow;
-                self.sizes[5].h += grow;
-                self.locations[5].x -= grow;
-                self.sizes[6].w += grow;
-                self.sizes[6].h += grow;
-                self.locations[6].x -= grow;
-                self.locations[6].y -= grow;
-                self.sizes[7].w += grow;
-                self.sizes[7].h += grow;
-                self.locations[7].y -= grow;
+                // Every part reaches past the mask on its outward side and past the cut-out on its
+                // inward side, so the mask decides both visible boundaries and the parts overlap
+                // each other. `toward` points at the window's center; growth on the other side
+                // moves the part's own edge out of the way.
+                for (i, (toward_x, toward_y)) in [
+                    (0, (0., 1.)),   // Top edge.
+                    (1, (0., -1.)),  // Bottom edge.
+                    (2, (1., 0.)),   // Left edge.
+                    (3, (-1., 0.)),  // Right edge.
+                    (4, (1., 1.)),   // Top-left corner.
+                    (5, (-1., 1.)),  // Top-right corner.
+                    (6, (-1., -1.)), // Bottom-right corner.
+                    (7, (1., -1.)),  // Bottom-left corner.
+                ] {
+                    if toward_x > 0. {
+                        self.sizes[i].w += grow + out;
+                        self.locations[i].x -= out;
+                    } else if toward_x < 0. {
+                        self.sizes[i].w += grow + out;
+                        self.locations[i].x -= grow;
+                    }
+                    if toward_y > 0. {
+                        self.sizes[i].h += grow + out;
+                        self.locations[i].y -= out;
+                    } else if toward_y < 0. {
+                        self.sizes[i].h += grow + out;
+                        self.locations[i].y -= grow;
+                    }
+                }
             }
 
             for (buf, size) in zip(&mut self.buffers, self.sizes) {

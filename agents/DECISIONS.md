@@ -670,3 +670,19 @@
   looking. `Monitor::output_to_view` (extracted from `output_to_ocean`, which now uses it) converts
   the cursor's output position into the frame `add_window` positions in.
 - Reversible: yes (pass `None`)
+
+## [2026-10-21] The mask ends the border on every side, including the straight ones
+- Decision: `europa_rounding_alpha`'s middle branch (the rect's own edges, away from the corners) is
+  an anti-aliased inside/outside step biased outward, instead of a flat 1.0; the ring's parts grow
+  outward as well as inward (`out = 2`, integral) so their own edges are never what the border ends
+  on. `grow` is rounded up to an integer for the same reason.
+- Why: the straight parts ended on a hard quad edge while the corner arcs ended on the anti-aliased
+  mask, so the border stepped where they met and the band's width visibly wobbled around a corner.
+  Making the mask decide both is the only way to have one continuous boundary.
+- The offsets that move a part's rect must stay integral: element rects are rounded to physical
+  pixels before the monitor applies the camera zoom, so a fractional logical offset is multiplied by
+  the zoom before it is rounded away — a 1.5 px offset became a 1-2 px hole in the border at 6x
+  zoom. With integral offsets the residual is sub-pixel and the new anti-aliased edge covers it.
+- Measured by `border_width_is_uniform_around_the_outline` (straight vs radial corner widths at
+  three positions/zooms) and `no_seam_between_content_and_border_ring`.
+- Reversible: yes
