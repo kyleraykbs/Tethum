@@ -686,3 +686,12 @@
 - Measured by `border_width_is_uniform_around_the_outline` (straight vs radial corner widths at
   three positions/zooms) and `no_seam_between_content_and_border_ring`.
 - Reversible: yes
+
+## [2026-10-21] Mod + middle click resets the camera
+- Decision: a Mod+middle press that never moves the pointer past `CLICK_SLOP` (4 output px) resets
+  the camera of the output it started on — pan back to home, zoom back to 1 — on release. A press
+  that moves further keeps panning exactly as before.
+- Why: `reset-camera` needs to be quick to reach, and Mod+middle is the pan gesture, so the reset
+  shares the button rather than taking a chord. `Mod+Alt+R` still does the same thing from the
+  keyboard.
+- Reversible: yes (drop the reset in `CameraPanGrab::button`)

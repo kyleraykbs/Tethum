@@ -426,3 +426,11 @@ Triage for the same symptom later: `bluetoothctl show | grep -c 'Audio Sink'` = 
   test). Anything that moves a rect by a fraction of a pixel is fine at zoom 1 and wrong at zoom 8.
 - `coords_geo` in the border shader is world-anchored (`p - full_rect.loc`), so growing a part's
   rect does not move its mask — the mask follows the layout, not the quad.
+
+## Pointer grabs are not reachable from the test fixture (2026-10-21)
+- `CameraPanGrab` (and the other grabs) start from `State::on_pointer_button`, which only runs for
+  events from the input *backend*. The test fixture's backend has `UnusedEvent` for pointer events
+  and a virtual-pointer *client* injects into the seat without going through that path, so grab
+  behaviour (click vs drag, and anything it triggers) can only be checked in a live session.
+- The layout side of it is testable and tested: `Layout::reset_camera` / `pan_camera` are driven
+  directly in `src/layout/tests.rs` and `src/tests/floating.rs`.
