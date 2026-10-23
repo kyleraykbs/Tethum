@@ -695,3 +695,22 @@
   shares the button rather than taking a chord. `Mod+Alt+R` still does the same thing from the
   keyboard.
 - Reversible: yes (drop the reset in `CameraPanGrab::button`)
+
+## [2026-10-23] Camera follows the focused window (Mod+D)
+- Decision: `toggle-window-follow` arms one follow target — the focused window. Every layout
+  refresh re-centers the camera of the monitor whose view contains the window's center (the active
+  monitor wins a tie, then the largest overlap). Moving the window onto another monitor hands the
+  follow to that camera and leaves the previous camera's pan alone, which is the "other camera
+  stays snapped to it" case.
+- Decision: panning (`pan-camera-*`, the middle-drag, drag edge-panning), `reset-camera`, and the
+  middle-click reset clear the target. Zoom keeps it: a snapped camera zooms about its view center
+  instead of the cursor, so the window stays centered.
+- Decision: a followed fullscreen or windowed-fullscreen window renders above the top layer and
+  takes keyboard/pointer input before it, reusing niri's fullscreen ordering. Layer-shell bars are
+  therefore covered while the screen is snapped and come back as soon as the snap is broken.
+- Follow geometry uses the window's resting position (`position` + `tile_size`), not its animated
+  render offset, and is skipped during the overview and while a free drag is in flight: both would
+  otherwise fight the gesture.
+- Verified live in a nested instance: snapshot centered, pan leaves the window off-center, second
+  toggle re-centers; fullscreen on a snapped camera is full-bleed and stays put after a pan.
+- Reversible: yes (c33da73)
