@@ -258,6 +258,30 @@ impl<W: LayoutElement> Monitor<W> {
         Rectangle::new(home, size)
     }
 
+    /// Pans the camera so an ocean point lands in the middle of the view, keeping the zoom.
+    ///
+    /// Returns whether the camera moved.
+    pub fn center_on_ocean(&mut self, ocean: &Ocean<W>, pos: Point<f64, Logical>) -> bool {
+        // `ocean_to_output` maps through `zoom_about_center`, which is the identity at the view
+        // centre. So the ocean point at the centre solves
+        // `(pos - home - pan) * overview_zoom == view_center`.
+        let center = self
+            .view_size
+            .to_point()
+            .downscale(2.)
+            .downscale(self.overview_zoom());
+        let pan = pos - self.camera_home_ocean(ocean) - center;
+
+        if (pan.x - self.camera.pan.x).abs() < f64::EPSILON
+            && (pan.y - self.camera.pan.y).abs() < f64::EPSILON
+        {
+            return false;
+        }
+
+        self.camera.pan = pan;
+        true
+    }
+
     /// Maps an output-local point to ocean-absolute coordinates.
     pub fn output_to_ocean(&self, ocean: &Ocean<W>, pos: Point<f64, Logical>) -> Point<f64, Logical> {
         // Free canvas: home is the ocean origin, no island centering offset.

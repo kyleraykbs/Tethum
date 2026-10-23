@@ -1365,9 +1365,13 @@ impl State {
 
             surface = surface.or_else(|| focus_on_layer(Layer::Overlay));
 
-            // The free canvas always renders windows under the top layer, so the top layer takes
-            // focus before the layout does; niri's "render above the top layer" case does not
-            // exist here.
+            // A snapped fullscreen window renders above the top layer, so it takes keyboard focus
+            // before the bar does; otherwise the top layer wins over the window layer.
+            let above_top_layer = self.europa.layout.render_above_top_layer(output);
+            if above_top_layer {
+                surface = surface.or_else(layout_focus);
+            }
+
             surface = surface.or_else(|| focus_on_layer(Layer::Top));
 
             if is_overview_open {
@@ -1376,7 +1380,9 @@ impl State {
 
             surface = surface.or_else(|| on_d_focus_on_layer(Layer::Bottom));
             surface = surface.or_else(|| on_d_focus_on_layer(Layer::Background));
-            surface = surface.or_else(layout_focus);
+            if !above_top_layer {
+                surface = surface.or_else(layout_focus);
+            }
 
             // Bottom and background layers can only receive exclusive focus when there are no
             // layout windows.
@@ -3327,7 +3333,11 @@ impl Europa {
         }
 
         if layer_popup_under(Layer::Top) || layer_toplevel_under(Layer::Top) {
-            return true;
+            // A snapped fullscreen window renders above the top layer, so the bar does not
+            // obscure it.
+            if !self.layout.render_above_top_layer(output) {
+                return true;
+            }
         }
 
         false
@@ -3560,6 +3570,9 @@ impl Europa {
 
         let is_overview_open = self.layout.is_overview_open();
 
+        // A snapped fullscreen window renders above the top layer, so input reaches it first.
+        let above_top_layer = self.layout.render_above_top_layer(output);
+
         // Front-to-back, matching the render order: overlay, top layer, the window layer, then
         // the bottom and background layers.
         if self.is_inside_hot_corner(output, pos_within_output) {
@@ -3567,9 +3580,11 @@ impl Europa {
             return rv;
         }
 
-        under = under
-            .or_else(|| layer_popup_under(Layer::Top))
-            .or_else(|| layer_toplevel_under(Layer::Top));
+        if !above_top_layer {
+            under = under
+                .or_else(|| layer_popup_under(Layer::Top))
+                .or_else(|| layer_toplevel_under(Layer::Top));
+        }
 
         under = under.or_else(interactive_moved_window_under);
 
@@ -3580,6 +3595,13 @@ impl Europa {
         }
 
         under = under.or_else(window_under);
+
+        // The top layer sits behind the snapped fullscreen window, so it is hit afterwards.
+        if above_top_layer {
+            under = under
+                .or_else(|| layer_popup_under(Layer::Top))
+                .or_else(|| layer_toplevel_under(Layer::Top));
+        }
 
         if !is_overview_open {
             under = under
@@ -4159,6 +4181,12 @@ impl Europa {
         };
 
         self.layout.refresh(layout_is_active);
+
+        // Keep a snapped camera centered on the window it follows. The camera owns the redraw
+        // because the window itself may not have committed anything.
+        if let Some(output) = self.layout.update_follow() {
+            self.queue_redraw(&output);
+        }
     }
 
     pub fn refresh_idle_inhibit(&mut self) {
@@ -4546,10 +4574,14 @@ impl Europa {
         push_popups_from_layer!(Layer::Overlay);
         push_normal_from_layer!(Layer::Overlay);
 
-        // Then the top layer. The free canvas has no view-switch animations, so the window layer
-        // always renders under the bar: niri's "render above the top layer" case does not exist.
-        push_popups_from_layer!(Layer::Top);
-        push_normal_from_layer!(Layer::Top);
+        // The top layer normally renders above the window layer, so bars stay visible over windows.
+        // A snapped fullscreen window covers the screen instead: it renders above the top layer,
+        // which is what makes layer-shell bars hide behind it, as niri's fullscreen windows do.
+        let above_top_layer = self.layout.render_above_top_layer(output);
+        if !above_top_layer {
+            push_popups_from_layer!(Layer::Top);
+            push_normal_from_layer!(Layer::Top);
+        }
 
         // Screencast boxes: compositor-drawn viewports over the window layer and under the bar.
         //
@@ -4578,6 +4610,12 @@ impl Europa {
                     SolidColorRenderElement::from_buffer(&buffer, rect.loc, 1., Kind::Unspecified);
                 push(elem.into());
             }
+        }
+
+        // The snapped fullscreen window covers the top layer; everything below it stays below.
+        if above_top_layer {
+            push_popups_from_layer!(Layer::Top);
+            push_normal_from_layer!(Layer::Top);
         }
 
         push_popups_from_layer!(Layer::Bottom);

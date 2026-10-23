@@ -1319,6 +1319,11 @@ impl State {
                     }
                 }
             }
+            Action::ToggleWindowFollow => {
+                if self.europa.layout.toggle_follow_window() {
+                    self.europa.queue_redraw_all();
+                }
+            }
             Action::ZoomCameraStepIn | Action::ZoomCameraStepOut => {
                 if let Some((output, anchor)) = self.camera_action_target() {
                     let direction = if matches!(action, Action::ZoomCameraStepIn) { 1 } else { -1 };

@@ -186,6 +186,11 @@ pub enum Action {
     PanCameraDown,
     /// Recenter the camera on the focused island.
     ResetCamera,
+    /// Snap the camera following the focused window, and keep following it until the camera moves.
+    ///
+    /// Snapping centers the window in its monitor's view and keeps it centered as the window
+    /// moves, resizes, or changes state. Panning any camera breaks the snap.
+    ToggleWindowFollow,
     /// Move the camera zoom one configured fixed step in.
     ZoomCameraStepIn,
     /// Move the camera zoom one configured fixed step out.
@@ -526,6 +531,7 @@ impl From<europa_ipc::Action> for Action {
             europa_ipc::Action::PanCameraUp {} => Self::PanCameraUp,
             europa_ipc::Action::PanCameraDown {} => Self::PanCameraDown,
             europa_ipc::Action::ResetCamera {} => Self::ResetCamera,
+            europa_ipc::Action::ToggleWindowFollow {} => Self::ToggleWindowFollow,
             europa_ipc::Action::ZoomCamera { factor } => Self::ZoomCamera(ZoomFactor(factor)),
             europa_ipc::Action::NewIsland {} => Self::NewIsland,
             europa_ipc::Action::MoveIslandLeft {} => Self::MoveIslandLeft,

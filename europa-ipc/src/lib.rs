@@ -372,6 +372,8 @@ pub enum Action {
     PanCameraDown {},
     /// Recenter the camera on the focused island.
     ResetCamera {},
+    /// Snap the camera to the focused window and follow it until the camera is panned.
+    ToggleWindowFollow {},
     /// Zoom the camera of the output under the cursor by a factor (greater than 1 zooms in).
     ZoomCamera {
         /// Zoom factor to apply.
