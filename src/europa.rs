@@ -181,7 +181,9 @@ use crate::ui::exit_confirm_dialog::{ExitConfirmDialog, ExitConfirmDialogRenderE
 use crate::ui::hotkey_overlay::HotkeyOverlay;
 use crate::ui::mru::{MruCloseRequest, WindowMruUi, WindowMruUiRenderElement};
 use crate::ui::screen_transition::{self, ScreenTransition};
-use crate::ui::screenshot_ui::{OutputScreenshot, ScreenshotUi, ScreenshotUiRenderElement};
+use crate::ui::screenshot_ui::{
+    FrozenOcean, FrozenScreen, OceanView, OutputScreenshot, ScreenshotUi, ScreenshotUiRenderElement,
+};
 use crate::utils::scale::{closest_representable_scale, guess_monitor_scale};
 use crate::utils::spawning::{CHILD_DISPLAY, CHILD_ENV};
 use crate::utils::vblank_throttle::VBlankThrottle;
@@ -871,6 +873,7 @@ impl State {
         // screencasts.
         #[cfg(feature = "xdp-gnome-screencast")]
         self.europa.refresh_mapped_cast_window_rules();
+
         self.ipc_refresh_casts();
 
         self.europa.refresh_window_rules();
@@ -2130,12 +2133,34 @@ impl State {
 
         self.europa.update_render_elements(None);
 
-        let Some(screenshots) = self
-            .backend
-            .with_primary_renderer(|renderer| self.europa.capture_screenshots(renderer).collect())
-        else {
+        let Some(screenshots) = self.backend.with_primary_renderer(|renderer| {
+            self.europa
+                .capture_screenshots(renderer)
+                .collect::<HashMap<Output, [OutputScreenshot; 3]>>()
+        }) else {
             return;
         };
+
+        // Freeze the whole ocean as well: the UI can then pan the camera over it and capture any
+        // window that was open, not just what was on screen.
+        let ocean = self
+            .backend
+            .with_primary_renderer(|renderer| self.europa.capture_frozen_ocean(renderer))
+            .flatten();
+
+        let screens: HashMap<Output, FrozenScreen> = screenshots
+            .keys()
+            .filter_map(|output| {
+                let mon = self.europa.layout.monitor_for_output(output)?;
+                Some((
+                    output.clone(),
+                    FrozenScreen {
+                        rect: mon.ocean_view_rect(self.europa.layout.ocean()),
+                        zoom: mon.view_zoom(),
+                    },
+                ))
+            })
+            .collect();
 
         // Now that we captured the screenshots, clear grabs like drag-and-drop, etc.
         let time = InputTime::now();
@@ -2153,9 +2178,15 @@ impl State {
         }
 
         self.backend.with_primary_renderer(|renderer| {
-            self.europa
-                .screenshot_ui
-                .open(renderer, screenshots, default_output, show_pointer, path)
+            self.europa.screenshot_ui.open(
+                renderer,
+                screenshots,
+                screens,
+                ocean,
+                default_output,
+                show_pointer,
+                path,
+            )
         });
 
         self.europa
@@ -2186,8 +2217,20 @@ impl State {
         };
         let path = path.take();
 
+        let output = self.europa.screenshot_ui.selection_output().cloned();
+        let show_pointer = self.europa.screenshot_ui.show_pointer();
+
         self.backend.with_primary_renderer(|renderer| {
-            match self.europa.screenshot_ui.capture(renderer) {
+            // Render the frozen picture as it is framed now, so the capture matches the screen
+            // after any panning.
+            let base = output.as_ref().and_then(|output| {
+                let view = self.europa.ocean_view(output)?;
+                self.europa
+                    .screenshot_ui
+                    .render_base_to_texture(renderer, output, view, show_pointer)
+            });
+
+            match self.europa.screenshot_ui.capture(renderer, base) {
                 Ok((size, pixels)) => {
                     if let Err(err) = self.europa.save_screenshot(size, pixels, write_to_disk, path) {
                         warn!("error saving screenshot: {err:?}");
@@ -4484,10 +4527,21 @@ impl Europa {
             .into(),
         );
 
-        // If the screenshot UI is open, draw it.
+        // If the screenshot UI is open, draw it: the frozen picture follows the camera, the
+        // selection and panel stay on screen.
         if self.screenshot_ui.is_open() {
             self.screenshot_ui
-                .render_output(output, ctx.target, &mut |elem| push(elem.into()));
+                .render_output(output, &mut |elem| push(elem.into()));
+
+            if let Some(view) = self.ocean_view(output) {
+                self.screenshot_ui.render_base(
+                    ctx.renderer.as_gles_renderer(),
+                    output,
+                    ctx.target,
+                    view,
+                    &mut |elem| push(elem.into()),
+                );
+            }
 
             // Add the backdrop for outputs that were connected while the screenshot UI was open.
             push(backdrop);
@@ -6229,6 +6283,132 @@ impl Europa {
         self.queue_redraw_all();
     }
 
+    /// Ocean-to-output transform for the camera of `output`.
+    ///
+    /// `ocean_to_output` is an affine map, so the screenshot UI can place frozen ocean content
+    /// with an offset and a zoom instead of recomputing the camera per element.
+    pub fn ocean_view(&self, output: &Output) -> Option<OceanView> {
+        let mon = self.layout.monitor_for_output(output)?;
+        let center = mon.view_size().to_point().downscale(2.);
+        let zoom = mon.view_zoom();
+        let home = mon.camera_home_ocean(self.layout.ocean()) + mon.camera.pan;
+
+        Some(OceanView {
+            offset: center - center.upscale(mon.camera.zoom) - home.upscale(zoom),
+            zoom,
+        })
+    }
+
+    /// Freezes the whole ocean into one texture: every window at its ocean position over the
+    /// backdrop.
+    ///
+    /// The screenshot UI keeps this image so panning the camera can frame anything that was open,
+    /// not only what a monitor showed when the UI opened. The texture is bounded and rendered at
+    /// reduced resolution when the ocean is huge.
+    pub fn capture_frozen_ocean(&self, renderer: &mut GlesRenderer) -> Option<FrozenOcean> {
+        let ocean = self.layout.ocean();
+
+        let mut bounds: Option<Rectangle<f64, Logical>> = None;
+        let mut include = |r: Rectangle<f64, Logical>| {
+            bounds = Some(match bounds {
+                Some(cur) => {
+                    let x = cur.loc.x.min(r.loc.x);
+                    let y = cur.loc.y.min(r.loc.y);
+                    let right = (cur.loc.x + cur.size.w).max(r.loc.x + r.size.w);
+                    let bottom = (cur.loc.y + cur.size.h).max(r.loc.y + r.size.h);
+                    Rectangle::new(Point::from((x, y)), Size::from((right - x, bottom - y)))
+                }
+                None => r,
+            });
+        };
+
+        for (tile, pos) in ocean.free().tiles_with_positions() {
+            include(Rectangle::new(pos, tile.tile_size()));
+        }
+        for mon in self.layout.monitors() {
+            include(mon.ocean_view_rect(ocean));
+        }
+
+        let Some(rect) = bounds else {
+            return None;
+        };
+        let pad = 200.;
+        let rect = Rectangle::new(
+            Point::from((rect.loc.x - pad, rect.loc.y - pad)),
+            Size::from((rect.size.w + pad * 2., rect.size.h + pad * 2.)),
+        );
+
+        // Bounded canvas: a large ocean is rendered at a lower resolution rather than failing.
+        const MAX_SIDE: f64 = 8192.;
+        const MAX_AREA: f64 = 16. * 1024. * 1024.;
+        let scale = 1.0_f64
+            .min(MAX_SIDE / rect.size.w)
+            .min(MAX_SIDE / rect.size.h)
+            .min((MAX_AREA / (rect.size.w * rect.size.h)).sqrt());
+        if !scale.is_finite() || scale <= 0. {
+            return None;
+        }
+
+        let size = rect.size.to_physical_precise_ceil(Scale::from(scale));
+        if size.w <= 0 || size.h <= 0 {
+            return None;
+        }
+
+        let mut elements = Vec::new();
+        {
+            let mut ctx = RenderCtx {
+                renderer,
+                target: RenderTarget::Output,
+                xray: None,
+            };
+            for (tile, pos) in ocean.free().tiles_with_render_positions() {
+                if Rectangle::new(pos, tile.tile_size())
+                    .intersection(rect)
+                    .is_none()
+                {
+                    continue;
+                }
+
+                let tile_pos = pos - rect.loc;
+                let xray_pos = XrayPos::new(tile_pos, 1.);
+                tile.render(ctx.r(), tile_pos, xray_pos, false, &mut |elem| {
+                    elements.push(FrozenOceanRenderElement::Tile(elem))
+                });
+            }
+        }
+
+        // The element list is front-to-back, so the backdrop goes last.
+        let color = self.config.borrow().overview.backdrop_color;
+        let backdrop = SolidColorBuffer::new(rect.size, color);
+        elements.push(FrozenOceanRenderElement::SolidColor(
+            SolidColorRenderElement::from_buffer(
+                &backdrop,
+                Point::from((0., 0.)),
+                1.,
+                Kind::Unspecified,
+            ),
+        ));
+
+        match render_to_texture(
+            renderer,
+            size,
+            Scale::from(scale),
+            Transform::Normal,
+            Fourcc::Abgr8888,
+            elements.into_iter().rev(),
+        ) {
+            Ok((texture, _)) => Some(FrozenOcean {
+                texture,
+                rect,
+                scale,
+            }),
+            Err(err) => {
+                warn!("error rendering frozen ocean: {err:?}");
+                None
+            }
+        }
+    }
+
     pub fn capture_screenshots<'a>(
         &'a self,
         renderer: &'a mut GlesRenderer,
@@ -7342,6 +7522,13 @@ europa_render_elements! {
 
 /// Colour of the free-window snap guides.
 const SNAP_GUIDE_COLOR: [f32; 4] = [0.35, 0.6, 0.9, 0.9];
+
+europa_render_elements! {
+    FrozenOceanRenderElement<R> => {
+        Tile = TileRenderElement<R>,
+        SolidColor = SolidColorRenderElement,
+    }
+}
 
 europa_render_elements! {
     OutputRenderElements<R> => {

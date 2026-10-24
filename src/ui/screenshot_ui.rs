@@ -19,7 +19,7 @@ use smithay::backend::renderer::gles::{GlesRenderer, GlesTexture};
 use smithay::backend::renderer::{ExportMem, Texture as _};
 use smithay::input::keyboard::{Keysym, ModifiersState};
 use smithay::output::{Output, WeakOutput};
-use smithay::utils::{Buffer, Physical, Point, Rectangle, Scale, Size, Transform};
+use smithay::utils::{Buffer, Logical, Physical, Point, Rectangle, Scale, Size, Transform};
 
 use crate::animation::{Animation, Clock};
 use crate::layout::floating::DIRECTIONAL_MOVE_PX;
@@ -58,6 +58,8 @@ pub enum ScreenshotUi {
     Open {
         selection: (Output, Point<i32, Physical>, Point<i32, Physical>),
         output_data: HashMap<Output, OutputData>,
+        /// Frozen ocean content, when it could be captured.
+        ocean: Option<FrozenOcean>,
         button: Button,
         show_pointer: bool,
         open_anim: Animation,
@@ -90,6 +92,8 @@ pub struct OutputData {
     size: Size<i32, Physical>,
     scale: f64,
     transform: Transform,
+    /// Ocean rect the frozen screen covers, and its zoom at capture time.
+    screen: FrozenScreen,
     // Output, screencast, screen capture.
     screenshot: [OutputScreenshot; 3],
     buffers: [SolidColorBuffer; 8],
@@ -101,6 +105,43 @@ pub struct OutputScreenshot {
     texture: GlesTexture,
     buffer: PrimaryGpuTextureRenderElement,
     pointer: Option<PrimaryGpuTextureRenderElement>,
+    pointer_texture: Option<GlesTexture>,
+    pointer_loc: Option<Point<f64, Logical>>,
+    pointer_scale: f64,
+}
+
+/// A frozen render of the ocean: every window at its ocean position over the backdrop.
+///
+/// Capturing this once when the screenshot UI opens is what lets the camera pan around a frozen
+/// screen: anything on the ocean can be framed, not just what was visible at the time.
+pub struct FrozenOcean {
+    pub texture: GlesTexture,
+    /// Ocean rect the texture covers.
+    pub rect: Rectangle<f64, Logical>,
+    /// Texture pixels per ocean logical unit.
+    pub scale: f64,
+}
+
+/// Where a frozen output image sits on the ocean, and the zoom it was captured at.
+#[derive(Debug, Clone, Copy)]
+pub struct FrozenScreen {
+    pub rect: Rectangle<f64, Logical>,
+    pub zoom: f64,
+}
+
+/// Affine mapping from ocean coordinates to output-local logical coordinates.
+#[derive(Debug, Clone, Copy)]
+pub struct OceanView {
+    /// Output-local position of ocean `(0, 0)`.
+    pub offset: Point<f64, Logical>,
+    /// Output logical pixels per ocean logical unit.
+    pub zoom: f64,
+}
+
+impl OceanView {
+    pub fn map(&self, pos: Point<f64, Logical>) -> Point<f64, Logical> {
+        self.offset + pos.upscale(self.zoom)
+    }
 }
 
 europa_render_elements! {
@@ -140,6 +181,8 @@ impl ScreenshotUi {
         renderer: &mut GlesRenderer,
         // Output, screencast, screen capture.
         screenshots: HashMap<Output, [OutputScreenshot; 3]>,
+        screens: HashMap<Output, FrozenScreen>,
+        ocean: Option<FrozenOcean>,
         default_output: Output,
         show_pointer: bool,
         path: Option<String>,
@@ -215,6 +258,10 @@ impl ScreenshotUi {
                     size,
                     scale,
                     transform,
+                    screen: screens.get(&output).copied().unwrap_or(FrozenScreen {
+                        rect: Rectangle::from_size(size.to_f64().to_logical(scale)),
+                        zoom: 1.,
+                    }),
                     screenshot,
                     buffers,
                     locations,
@@ -232,6 +279,7 @@ impl ScreenshotUi {
         *self = Self::Open {
             selection,
             output_data,
+            ocean,
             button: Button::Up,
             show_pointer,
             open_anim,
@@ -619,10 +667,156 @@ impl ScreenshotUi {
         }
     }
 
+    /// Pushes the frozen base an output shows: the ocean canvas and the frozen screen, both
+    /// transformed by the camera that is looking at them.
+    ///
+    /// The UI chrome (selection, panel) is drawn separately on top, so panning the camera moves
+    /// the picture under the selection while the selection stays on screen.
+    pub fn render_base(
+        &self,
+        renderer: &GlesRenderer,
+        output: &Output,
+        target: RenderTarget,
+        view: OceanView,
+        push: &mut dyn FnMut(ScreenshotUiRenderElement),
+    ) {
+        for elem in self.base_elements(renderer, output, target, view, true) {
+            push(elem);
+        }
+    }
+
+    /// Renders the frozen base for an output into an output-sized texture, for capture.
+    pub fn render_base_to_texture(
+        &self,
+        renderer: &mut GlesRenderer,
+        output: &Output,
+        view: OceanView,
+        show_pointer: bool,
+    ) -> Option<GlesTexture> {
+        let Self::Open { output_data, .. } = self else {
+            return None;
+        };
+        let data = output_data.get(output)?;
+
+        let elements = self.base_elements(renderer, output, RenderTarget::Output, view, show_pointer);
+
+        let res = render_to_texture(
+            renderer,
+            data.size,
+            Scale::from(data.scale),
+            Transform::Normal,
+            Fourcc::Abgr8888,
+            elements.into_iter().rev(),
+        );
+        match res {
+            Ok((texture, _)) => Some(texture),
+            Err(err) => {
+                warn!("error rendering frozen screenshot base: {err:?}");
+                None
+            }
+        }
+    }
+
+    fn base_elements(
+        &self,
+        renderer: &GlesRenderer,
+        output: &Output,
+        target: RenderTarget,
+        view: OceanView,
+        include_pointer: bool,
+    ) -> Vec<ScreenshotUiRenderElement> {
+        let Self::Open {
+            output_data, ocean, ..
+        } = self
+        else {
+            return Vec::new();
+        };
+        let Some(data) = output_data.get(output) else {
+            return Vec::new();
+        };
+
+        let index = match target {
+            RenderTarget::Output => 0,
+            RenderTarget::Screencast => 1,
+            RenderTarget::ScreenCapture => 2,
+        };
+        let screenshot = &data.screenshot[index];
+
+        let mut elements = Vec::new();
+
+        // Elements are pushed front-to-back (the renderer later reverses them).
+
+        // The pointer belongs to the frozen screen, so it moves and scales with it.
+        if include_pointer {
+            if let (Some(texture), Some(loc)) =
+                (screenshot.pointer_texture.clone(), screenshot.pointer_loc)
+            {
+                let k = view.zoom / data.screen.zoom;
+                let origin = view.map(data.screen.rect.loc);
+                let buffer = TextureBuffer::from_texture(
+                    renderer,
+                    texture,
+                    Scale::from(screenshot.pointer_scale / k),
+                    Transform::Normal,
+                    Vec::new(),
+                );
+                let elem =
+                    PrimaryGpuTextureRenderElement(TextureRenderElement::from_texture_buffer(
+                        buffer,
+                        origin + loc.upscale(k),
+                        1.,
+                        None,
+                        None,
+                        Kind::Unspecified,
+                    ));
+                elements.push(elem.into());
+            }
+        }
+
+        // The frozen screen, pinned where it sat on the ocean when the UI opened. This keeps the
+        // exact pixels of the moment, including wallpaper, bars and anything screen-fixed.
+        let k = view.zoom / data.screen.zoom;
+        let origin = view.map(data.screen.rect.loc);
+
+        let buffer = TextureBuffer::from_texture(
+            renderer,
+            screenshot.texture.clone(),
+            Scale::from(data.scale / k),
+            Transform::Normal,
+            Vec::new(),
+        );
+        let elem = PrimaryGpuTextureRenderElement(TextureRenderElement::from_texture_buffer(
+            buffer, origin, 1., None, None, Kind::Unspecified,
+        ));
+        elements.push(elem.into());
+
+        // The ocean: every window that was open, laid out at its ocean position. Panning past the
+        // captured screen reveals these instead of leaving empty space.
+        if let Some(ocean) = ocean {
+            let buffer = TextureBuffer::from_texture(
+                renderer,
+                ocean.texture.clone(),
+                Scale::from(ocean.scale / view.zoom),
+                Transform::Normal,
+                Vec::new(),
+            );
+            let elem = PrimaryGpuTextureRenderElement(TextureRenderElement::from_texture_buffer(
+                buffer,
+                view.map(ocean.rect.loc),
+                1.,
+                None,
+                None,
+                Kind::Unspecified,
+            ));
+            elements.push(elem.into());
+        }
+
+        elements
+    }
+
     pub fn render_output(
         &self,
         output: &Output,
-        target: RenderTarget,
         push: &mut dyn FnMut(ScreenshotUiRenderElement),
     ) {
         let _span = tracy_client::span!("ScreenshotUi::render_output");
@@ -678,25 +872,14 @@ impl ScreenshotUi {
             push(elem.into());
         }
 
-        // The screenshot itself goes last.
-        let index = match target {
-            RenderTarget::Output => 0,
-            RenderTarget::Screencast => 1,
-            RenderTarget::ScreenCapture => 2,
-        };
-        let screenshot = &output_data.screenshot[index];
-
-        if *show_pointer {
-            if let Some(pointer) = screenshot.pointer.clone() {
-                push(pointer.into());
-            }
-        }
-        push(screenshot.buffer.clone().into());
+        // The frozen picture itself is drawn by `render_base()`: it is camera-dependent, while
+        // this chrome is screen-fixed.
     }
 
     pub fn capture(
         &self,
         renderer: &mut GlesRenderer,
+        base: Option<GlesTexture>,
     ) -> anyhow::Result<(Size<i32, Physical>, Vec<u8>)> {
         let _span = tracy_client::span!("ScreenshotUi::capture");
 
@@ -715,9 +898,10 @@ impl ScreenshotUi {
 
         let screenshot = &data.screenshot[0];
 
-        // Composite the pointer on top if needed.
-        let mut tex_rect = None;
-        if *show_pointer {
+        // Composite the pointer on top if needed. When the caller rendered the frozen base (the
+        // pannable ocean), that image already contains the pointer, so it is used as-is.
+        let mut tex_rect = base.map(|texture| (texture, rect));
+        if tex_rect.is_none() && *show_pointer {
             if let Some(pointer) = screenshot.pointer.clone() {
                 let scale = pointer.0.buffer().texture_scale();
                 let offset = rect.loc.upscale(-1);
@@ -787,6 +971,11 @@ impl ScreenshotUi {
         } else {
             None
         }
+    }
+
+    /// Whether the frozen picture includes the pointer.
+    pub fn show_pointer(&self) -> bool {
+        matches!(self, Self::Open { show_pointer: true, .. })
     }
 
     pub fn output_size(&self, output: &Output) -> Option<(Size<i32, Physical>, f64, Transform)> {
@@ -1043,6 +1232,12 @@ impl OutputScreenshot {
             Kind::Unspecified,
         ));
 
+        let pointer_scale = scale.x;
+        let pointer_loc = pointer
+            .as_ref()
+            .map(|(_, geo)| geo.to_f64().to_logical(scale).loc);
+        let pointer_texture = pointer.as_ref().map(|(texture, _)| texture.clone());
+
         let pointer = pointer.map(|(texture, geo)| {
             PrimaryGpuTextureRenderElement(TextureRenderElement::from_texture_buffer(
                 TextureBuffer::from_texture(
@@ -1064,6 +1259,9 @@ impl OutputScreenshot {
             texture,
             buffer,
             pointer,
+            pointer_texture,
+            pointer_loc,
+            pointer_scale,
         }
     }
 }
