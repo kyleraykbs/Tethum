@@ -8,7 +8,7 @@
 //! A press that never moves the pointer is a *click*, not a drag: on release it resets that
 //! output's camera — pan back to home and zoom back to 1 — which is the quick way back to a
 //! normal view. Mod + middle is the pan gesture, so the reset has to share the button. Any
-//! motion at all, however small, makes it a drag and suppresses the reset.
+//! motion or scroll at all, however small, makes it a gesture and suppresses the reset.
 
 use smithay::input::pointer::{
     AxisFrame, ButtonEvent, CursorImageStatus, GestureHoldBeginEvent, GestureHoldEndEvent,
@@ -39,9 +39,9 @@ pub struct CameraPanGrab {
     /// the absolute delta, like niri's other grabs.
     relative_delta: Option<Point<f64, Logical>>,
 
-    /// Whether the pointer moved at all during the press, which makes it a drag rather than a
-    /// click. Any motion counts: a click is a press that is released without moving.
-    moved: bool,
+    /// Whether anything happened during the press other than a plain click: pointer motion or
+    /// a scroll. Only a press released without either resets the camera.
+    interacted: bool,
 }
 
 impl CameraPanGrab {
@@ -54,7 +54,7 @@ impl CameraPanGrab {
             new_location: location,
             last_pos: None,
             relative_delta: None,
-            moved: false,
+            interacted: false,
         }
     }
 
@@ -96,10 +96,10 @@ impl CameraPanGrab {
         // the view's offset from home, so moving the view left moves the content right.
         let pan = Point::from((-delta.x / zoom, -delta.y / zoom));
 
-        // Any motion at all makes this a drag: only a press released without moving resets the
-        // camera.
+        // Any motion at all makes this a drag: only a press released without moving or
+        // scrolling resets the camera.
         if delta.x != 0. || delta.y != 0. {
-            self.moved = true;
+            self.interacted = true;
         }
 
         if data.europa.layout.pan_camera(&self.output, pan) {
@@ -156,8 +156,8 @@ impl PointerGrab<State> for CameraPanGrab {
 
         if !handle.current_pressed().contains(&event.button) {
             // A middle-button click resets zoom and keeps the ocean point under the pointer centered.
-            // Any movement during the press suppresses the reset.
-            if !self.moved {
+            // Any motion or scroll during the press suppresses the reset.
+            if !self.interacted {
                 if let Some(output_geo) = data.europa.global_space.output_geometry(&self.output) {
                     let cursor = self.new_location - output_geo.loc.to_f64();
                     if data.europa.layout.reset_camera_at_cursor(&self.output, cursor) {
@@ -175,6 +175,9 @@ impl PointerGrab<State> for CameraPanGrab {
         handle: &mut PointerInnerHandle<'_, State>,
         frame: AxisFrame,
     ) {
+        // Scrolling during the press is a camera gesture too (wheel binds zoom), so it also
+        // suppresses the click reset even if the pointer never moved.
+        self.interacted = true;
         handle.axis(data, frame);
     }
 
