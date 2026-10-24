@@ -1719,8 +1719,11 @@ impl<W: LayoutElement> Layout<W> {
             .map(|mon| mon.camera.zoom)
     }
 
-    /// Moves the camera one configured zoom step. The current zoom is first rounded to the nearest
-    /// step, so repeated changes stay on the configured lattice instead of accumulating float drift.
+    /// Moves the camera one zoom step.
+    ///
+    /// A step scales by a constant ratio (`1 + interval` in, its reciprocal out), so every step
+    /// looks the same at any zoom level. Additive zoom steps would feel faster the further out
+    /// the camera is, because the same absolute change is a bigger relative change there.
     pub fn step_zoom_camera(
         &mut self,
         output: &Output,
@@ -1734,9 +1737,13 @@ impl<W: LayoutElement> Layout<W> {
         let Some(current) = self.camera_zoom(output) else {
             return false;
         };
-        let current_step = (current / interval).round();
-        let target = (current_step + f64::from(direction)) * interval;
-        let target = target.clamp(MIN_ZOOM, MAX_ZOOM);
+
+        let factor = if direction > 0 {
+            1. + interval
+        } else {
+            1. / (1. + interval)
+        };
+        let target = (current * factor).clamp(MIN_ZOOM, MAX_ZOOM);
         if (target - current).abs() < f64::EPSILON {
             return false;
         }

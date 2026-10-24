@@ -968,25 +968,39 @@ fn zoom_camera_keeps_the_anchor_point_fixed() {
 }
 
 #[test]
-fn fixed_zoom_steps_round_to_the_configured_lattice() {
+fn zoom_steps_keep_a_constant_ratio() {
     let mut layout = check_ops([Op::AddOutput(1)]);
     let output = layout.outputs().find(|o| o.name() == "output1").unwrap().clone();
 
+    let zoom = |layout: &Layout<TestWindow>| {
+        layout
+            .monitor_for_output(&output)
+            .unwrap()
+            .camera
+            .zoom
+    };
+
+    // From 1.0: each step in multiplies by 1.25, each step out divides by it.
     assert!(layout.step_zoom_camera(&output, 0.25, 1, None));
-    assert_eq!(layout.monitor_for_output(&output).unwrap().camera.zoom, 1.25);
+    assert!((zoom(&layout) - 1.25).abs() < 1e-9);
     assert!(layout.step_zoom_camera(&output, 0.25, 1, None));
-    assert_eq!(layout.monitor_for_output(&output).unwrap().camera.zoom, 1.5);
+    assert!((zoom(&layout) - 1.5625).abs() < 1e-9);
     assert!(layout.step_zoom_camera(&output, 0.25, -1, None));
-    assert_eq!(layout.monitor_for_output(&output).unwrap().camera.zoom, 1.25);
+    assert!((zoom(&layout) - 1.25).abs() < 1e-9);
 
-    // A factor zoom can leave the camera between lattice points; the next fixed step rounds first,
-    // then moves exactly one interval instead of accumulating the drift.
-    layout.reset_camera(&output);
-    assert!(layout.zoom_camera(&output, 1.13, None));
-    assert_eq!(layout.monitor_for_output(&output).unwrap().camera.zoom, 1.13);
+    // The same ratio at a low zoom: no step is ever faster or slower than another.
+    assert!(layout.zoom_camera(&output, 0.4, None));
+    let before = zoom(&layout);
+    assert!((before - 0.5).abs() < 1e-9);
+    assert!(layout.step_zoom_camera(&output, 0.25, -1, None));
+    assert!((zoom(&layout) / before - 0.8).abs() < 1e-9);
     assert!(layout.step_zoom_camera(&output, 0.25, 1, None));
-    assert_eq!(layout.monitor_for_output(&output).unwrap().camera.zoom, 1.5);
+    assert!((zoom(&layout) - before).abs() < 1e-9);
 
+    // Steps stop cleanly at the limits instead of reporting a change.
+    assert!(layout.zoom_camera(&output, crate::layout::ocean::MIN_ZOOM / zoom(&layout), None));
+    assert!(!layout.step_zoom_camera(&output, 0.25, -1, None));
+    layout.verify_invariants();
 }
 /// Center of a free window at its resting position (move animations ignored).
 fn free_window_center(layout: &Layout<TestWindow>, id: usize) -> Point<f64, Logical> {

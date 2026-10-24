@@ -15,7 +15,7 @@ You should preferably not be using these outputs directly. Instead, you should u
 
 The latest development version of europa, built from the source of this flake.
 
-Currently, this is commit `571e51f`.
+Currently, this is commit `101d4d7-dirty`.
 
 > [!warning]
 > `europa` is pre-release software. There are no stability guarantees, and it may break your workflow from time to time.
@@ -405,9 +405,9 @@ See also [`binds.<name>.action`](#programseuropasettingsbindsnameaction) for mor
 - type: `floating point number or signed integer`
 - default: `0.250000`
 
-The fixed zoom step used by `zoom-camera-step-in` and `zoom-camera-step-out`.
+The zoom ratio used by `zoom-camera-step-in` and `zoom-camera-step-out`.
 
-A value of 0.25 gives zoom levels at 0.25, 0.5, 0.75, 1.0, 1.25, and so on. Each step rounds the current zoom to the nearest level before moving one level, so repeated steps never accumulate floating-point drift. Set it to 0 to disable the fixed-step actions; the factor-based `zoom-camera` action remains unchanged.
+Each step in multiplies the current zoom by `1 + interval`; each step out divides by it. A value of 0.25 therefore zooms in by 1.25x and out by 0.8x per step. The ratio is constant at every zoom level, so no step is faster or slower than another. Set it to 0 to disable the step actions; the factor-based `zoom-camera` action remains unchanged.
 
 
 ## `programs.europa.settings.screenshot-path`

@@ -1201,9 +1201,9 @@
           {
             zoom-step-interval = optional float-or-int 0.25 // {
               description = ''
-                The fixed zoom step used by ${fmt.code "zoom-camera-step-in"} and ${fmt.code "zoom-camera-step-out"}.
+                The zoom ratio used by ${fmt.code "zoom-camera-step-in"} and ${fmt.code "zoom-camera-step-out"}.
 
-                A value of 0.25 gives zoom levels at 0.25, 0.5, 0.75, 1.0, 1.25, and so on. Each step rounds the current zoom to the nearest level before moving one level, so repeated steps never accumulate floating-point drift. Set it to 0 to disable the fixed-step actions; the factor-based ${fmt.code "zoom-camera"} action remains unchanged.
+                Each step in multiplies the current zoom by ${fmt.code "1 + interval"}; each step out divides by it. A value of 0.25 therefore zooms in by 1.25x and out by 0.8x per step. The ratio is constant at every zoom level, so no step is faster or slower than another. Set it to 0 to disable the step actions; the factor-based ${fmt.code "zoom-camera"} action remains unchanged.
               '';
             };
           }
