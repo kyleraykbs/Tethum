@@ -714,3 +714,24 @@
 - Verified live in a nested instance: snapshot centered, pan leaves the window off-center, second
   toggle re-centers; fullscreen on a snapped camera is full-bleed and stays put after a pan.
 - Reversible: yes (c33da73)
+
+## [2026-10-23] Mod+D holds the zoom; zoom is a snap-breaker
+- Decision: a zoom action clears the follow target and then applies normally. While snapped the
+  camera keeps its zoom; there is no special zoom path. `reset-camera-at-cursor` uses
+  `center_on_ocean`, so the clicked ocean point lands in the middle of the screen (the old code
+  set `pan = ocean_point`, which put it at the view origin).
+- Why: user: "Mod+D locks the zoom until the window lock is broken by a zoom event or a pan event
+  or a mod middleclick", and the middle-click reset should center the screen on the click.
+- Reversible: yes (de2d73e)
+
+## [2026-10-23] Screenshot UI freezes the ocean, not just the screen
+- Decision: at open, render one `FrozenOcean` canvas — every free window at its ocean position
+  over the backdrop — alongside the per-output frozen screen. The UI draws both through the live
+  camera transform (`OceanView` = offset + zoom), so panning/zooming moves a frozen picture and
+  reveals windows that were off-screen. The frozen screen stays pinned to the ocean rect it
+  covered at open time, so the first frame is pixel-identical (wallpaper, bars, pointer).
+- The selection and panel stay screen-fixed; capture re-renders the frozen base for the selection
+  output at the current camera and crops, so the saved image matches the framing on screen.
+- Bounds: 8192 px per side and 16 Mpx total; the canvas resolution drops for a large ocean. A
+  failed canvas capture leaves the old screen-only freeze in place.
+- Reversible: yes (85d67dc)
