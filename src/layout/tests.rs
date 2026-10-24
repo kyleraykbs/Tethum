@@ -1037,10 +1037,46 @@ fn follow_snap_centers_the_focused_window_and_pan_breaks_it() {
     assert_eq!(layout.follow_target(), None);
     assert_eq!(layout.update_follow(), None);
 
+    // The zoom is locked while snapped: a zoom event is what breaks the lock.
+    assert!(layout.toggle_follow_window());
+    assert_eq!(layout.follow_target(), Some(&1));
+    assert!(layout.zoom_camera(&output, 2., Some(Point::from((100., 100.)))));
+    assert_eq!(layout.follow_target(), None);
+    assert_eq!(layout.camera_zoom(&output), Some(2.));
+
     // The toggle is a toggle: arming it again and pressing it again stops following.
     assert!(layout.toggle_follow_window());
     assert!(layout.toggle_follow_window());
     assert_eq!(layout.follow_target(), None);
+    layout.verify_invariants();
+}
+
+#[test]
+fn middle_click_reset_centers_the_clicked_ocean_point() {
+    let mut layout = check_ops([
+        Op::AddOutput(1),
+        Op::AddWindow {
+            params: TestWindowParams::new(1),
+        },
+    ]);
+    let output = layout.outputs().next().unwrap().clone();
+
+    // Zoom and pan away, so the reset has a transform to undo.
+    assert!(layout.zoom_camera(&output, 2., None));
+    assert!(layout.pan_camera(&output, Point::from((300., 120.))));
+
+    let cursor = Point::from((200., 150.));
+    let ocean_point = layout.output_to_ocean(&output, cursor);
+    assert!(layout.reset_camera_at_cursor(&output, cursor));
+
+    let mon = layout.monitor_for_output(&output).unwrap();
+    assert_eq!(mon.camera.zoom, 1.);
+    let center = mon.view_size().to_point().downscale(2.);
+    let after = mon.ocean_to_output(layout.ocean(), ocean_point);
+    assert!(
+        (after.x - center.x).abs() < 0.001 && (after.y - center.y).abs() < 0.001,
+        "clicked ocean point landed at {after:?}, not the view center {center:?}"
+    );
     layout.verify_invariants();
 }
 

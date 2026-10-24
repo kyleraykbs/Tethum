@@ -1747,8 +1747,9 @@ impl<W: LayoutElement> Layout<W> {
     ///
     /// With `anchor` (an output-local point, usually the cursor), the ocean point under the
     /// anchor stays under it: the camera zooms about the pointer instead of the view center.
-    /// A camera that is currently snapped zooms about its view center regardless, because the
-    /// follow keeps the window centered.
+    ///
+    /// A zoom is a camera event like a pan: it takes the camera back from a snap, so a snapped
+    /// camera keeps its zoom until the user zooms.
     ///
     /// Returns `false` if there's no such monitor.
     pub fn zoom_camera(
@@ -1757,11 +1758,7 @@ impl<W: LayoutElement> Layout<W> {
         factor: f64,
         anchor: Option<Point<f64, Logical>>,
     ) -> bool {
-        let anchor = if self.follow_output() == Some(output) {
-            None
-        } else {
-            anchor
-        };
+        self.follow_target = None;
 
         let Some(mon) = self.monitor_set.monitor_for_output_mut(output) else {
             return false;
@@ -1803,9 +1800,10 @@ impl<W: LayoutElement> Layout<W> {
             return false;
         };
         let ocean_point = mon.output_to_ocean(ocean, cursor);
-        let home = mon.camera_home_ocean(ocean);
         mon.camera = Default::default();
-        mon.camera.pan = ocean_point - home;
+        // Center that ocean point: the cursor keeps looking at the same content, now in the
+        // middle of the screen rather than under the pointer.
+        mon.center_on_ocean(ocean, ocean_point);
         true
     }
 
