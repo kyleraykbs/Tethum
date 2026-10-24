@@ -374,6 +374,10 @@ pub enum Action {
     ResetCamera {},
     /// Snap the camera to the focused window and follow it until the camera is panned.
     ToggleWindowFollow {},
+    /// Move the camera zoom one configured step in.
+    ZoomCameraStepIn {},
+    /// Move the camera zoom one configured step out.
+    ZoomCameraStepOut {},
     /// Zoom the camera of the output under the cursor by a factor (greater than 1 zooms in).
     ZoomCamera {
         /// Zoom factor to apply.

@@ -532,6 +532,8 @@ impl From<europa_ipc::Action> for Action {
             europa_ipc::Action::PanCameraDown {} => Self::PanCameraDown,
             europa_ipc::Action::ResetCamera {} => Self::ResetCamera,
             europa_ipc::Action::ToggleWindowFollow {} => Self::ToggleWindowFollow,
+            europa_ipc::Action::ZoomCameraStepIn {} => Self::ZoomCameraStepIn,
+            europa_ipc::Action::ZoomCameraStepOut {} => Self::ZoomCameraStepOut,
             europa_ipc::Action::ZoomCamera { factor } => Self::ZoomCamera(ZoomFactor(factor)),
             europa_ipc::Action::NewIsland {} => Self::NewIsland,
             europa_ipc::Action::MoveIslandLeft {} => Self::MoveIslandLeft,
