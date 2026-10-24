@@ -21,6 +21,7 @@ use smithay::utils::{Logical, Point, SERIAL_COUNTER};
 
 use crate::europa::State;
 use crate::input::AnyStartData;
+use crate::utils::center;
 
 pub struct CameraPanGrab {
     start_data: AnyStartData<State>,
@@ -157,15 +158,26 @@ impl PointerGrab<State> for CameraPanGrab {
         if !handle.current_pressed().contains(&event.button) {
             // A middle-button click resets zoom and keeps the ocean point under the pointer centered.
             // Any motion or scroll during the press suppresses the reset.
+            let mut warp_to = None;
             if !self.interacted {
                 if let Some(output_geo) = data.europa.global_space.output_geometry(&self.output) {
                     let cursor = self.new_location - output_geo.loc.to_f64();
                     if data.europa.layout.reset_camera_at_cursor(&self.output, cursor) {
+                        // The clicked ocean point is now in the middle of the screen, so the
+                        // pointer follows it there instead of being left behind at the press
+                        // position. Warp after the grab is released: a warp inside the grab is
+                        // read as pointer motion and would pan the camera straight back off.
+                        warp_to = Some(center(output_geo).to_f64());
                         data.europa.queue_redraw_all();
                     }
                 }
             }
+
             handle.unset_grab(self, data, event.serial, event.time, true);
+
+            if let Some(location) = warp_to {
+                data.move_cursor(location);
+            }
         }
     }
 

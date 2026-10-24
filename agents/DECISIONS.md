@@ -750,3 +750,11 @@
   must not also fire.
 - Why: user: scrolling while holding Mod+middle still reset zoom and recentred on the pointer.
 - Reversible: yes (5a21370)
+
+## [2026-10-24] Middle-click reset warps the pointer to the view center
+- Decision: after `reset_camera_at_cursor` recenters the clicked ocean point, the pointer is
+  moved to the center of that output. The warp happens after the grab is released: warping while
+  the grab is active feeds the camera grab a motion event, which pans the camera straight back
+  off the fresh center.
+- Why: user wants the mouse to sit where the content it clicked now is.
+- Reversible: yes
