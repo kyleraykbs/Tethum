@@ -7,7 +7,8 @@
 //!
 //! A press that never moves the pointer is a *click*, not a drag: on release it resets that
 //! output's camera — pan back to home and zoom back to 1 — which is the quick way back to a
-//! normal view. Mod + middle is the pan gesture, so the reset has to share the button.
+//! normal view. Mod + middle is the pan gesture, so the reset has to share the button. Any
+//! motion at all, however small, makes it a drag and suppresses the reset.
 
 use smithay::input::pointer::{
     AxisFrame, ButtonEvent, CursorImageStatus, GestureHoldBeginEvent, GestureHoldEndEvent,
@@ -20,12 +21,6 @@ use smithay::utils::{Logical, Point, SERIAL_COUNTER};
 
 use crate::europa::State;
 use crate::input::AnyStartData;
-
-/// How far the pointer may move, in output pixels, and still count as a click rather than a drag.
-///
-/// Generous enough for the jitter of a physical middle-button press, small enough that any
-/// deliberate pan goes past it in the first event or two.
-const CLICK_SLOP: f64 = 4.;
 
 pub struct CameraPanGrab {
     start_data: AnyStartData<State>,
@@ -44,8 +39,9 @@ pub struct CameraPanGrab {
     /// the absolute delta, like niri's other grabs.
     relative_delta: Option<Point<f64, Logical>>,
 
-    /// Whether the pointer has moved far enough to make this a drag rather than a click.
-    dragged: bool,
+    /// Whether the pointer moved at all during the press, which makes it a drag rather than a
+    /// click. Any motion counts: a click is a press that is released without moving.
+    moved: bool,
 }
 
 impl CameraPanGrab {
@@ -58,7 +54,7 @@ impl CameraPanGrab {
             new_location: location,
             last_pos: None,
             relative_delta: None,
-            dragged: false,
+            moved: false,
         }
     }
 
@@ -100,9 +96,10 @@ impl CameraPanGrab {
         // the view's offset from home, so moving the view left moves the content right.
         let pan = Point::from((-delta.x / zoom, -delta.y / zoom));
 
-        // Screen pixels, not view units: how far the hand moved is what distinguishes a click.
-        if delta.x.hypot(delta.y) > CLICK_SLOP {
-            self.dragged = true;
+        // Any motion at all makes this a drag: only a press released without moving resets the
+        // camera.
+        if delta.x != 0. || delta.y != 0. {
+            self.moved = true;
         }
 
         if data.europa.layout.pan_camera(&self.output, pan) {
@@ -159,8 +156,8 @@ impl PointerGrab<State> for CameraPanGrab {
 
         if !handle.current_pressed().contains(&event.button) {
             // A middle-button click resets zoom and keeps the ocean point under the pointer centered.
-            // A real drag keeps the existing pan behavior.
-            if !self.dragged {
+            // Any movement during the press suppresses the reset.
+            if !self.moved {
                 if let Some(output_geo) = data.europa.global_space.output_geometry(&self.output) {
                     let cursor = self.new_location - output_geo.loc.to_f64();
                     if data.europa.layout.reset_camera_at_cursor(&self.output, cursor) {
