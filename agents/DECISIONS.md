@@ -743,3 +743,10 @@
 - Why: user: "Any movement at all should make it so the middle click doesn't do the snap zoom
   thing" — a slow pan starting with jitter was resetting the camera.
 - Reversible: yes (bbe52ff)
+
+## [2026-10-24] Mod+middle resets only on a press with no motion and no scroll
+- Decision: the grab records any pointer motion or any axis event; the release resets the camera
+  only when the press had neither. Wheel input during the hold is a zoom gesture, so the reset
+  must not also fire.
+- Why: user: scrolling while holding Mod+middle still reset zoom and recentred on the pointer.
+- Reversible: yes (5a21370)
