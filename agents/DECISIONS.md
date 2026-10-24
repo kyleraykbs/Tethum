@@ -735,3 +735,11 @@
 - Bounds: 8192 px per side and 16 Mpx total; the canvas resolution drops for a large ocean. A
   failed canvas capture leaves the old screen-only freeze in place.
 - Reversible: yes (85d67dc)
+
+## [2026-10-24] Mod+middle resets only on exactly zero motion
+- Decision: the middle-click camera reset fires only when the press is released without the
+  pointer moving at all. Any nonzero delta (absolute or relative) marks the press as a drag and
+  suppresses the reset; the 4 px slop is gone.
+- Why: user: "Any movement at all should make it so the middle click doesn't do the snap zoom
+  thing" — a slow pan starting with jitter was resetting the camera.
+- Reversible: yes (bbe52ff)
