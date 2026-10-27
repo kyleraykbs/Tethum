@@ -758,3 +758,15 @@
   off the fresh center.
 - Why: user wants the mouse to sit where the content it clicked now is.
 - Reversible: yes
+
+## [2026-10-27] Pointer warps from grabs are deferred; Mod+D resets zoom
+- Decision: a pointer grab never touches the seat pointer. `CameraPanGrab` records the desired
+  location in `State::pending_pointer_warp` and `State::refresh` applies it with `State::move_cursor`
+  once the grab dispatch is off the stack. Calling `move_cursor` inside the grab's button handler
+  re-entered the pointer while its state was held and froze the session (mouse icon redrawn once,
+  then dead).
+- Decision: `toggle_follow_window` resets the followed camera's zoom to 1 before centering, so
+  Mod+D leaves the view at 1:1 like the middle-click reset does. Zoom still breaks the snap.
+- Verified live: a nested instance received a real Mod+middle click (uinput, Alt as nested mod) and
+  stayed responsive; before the change the same path froze.
+- Reversible: yes (a059f55)
