@@ -473,6 +473,22 @@ impl<W: LayoutElement> FreeSpace<W> {
                 edges |= ResizeEdge::BOTTOM;
             }
 
+            // A press in the middle of the window still resizes it, from the nearest corner.
+            // Returning no edges here would let Mod+right-click fall through to the client as a
+            // plain right-click.
+            if edges.is_empty() {
+                edges |= if pos_within_tile.x < size.w / 2. {
+                    ResizeEdge::LEFT
+                } else {
+                    ResizeEdge::RIGHT
+                };
+                edges |= if pos_within_tile.y < size.h / 2. {
+                    ResizeEdge::TOP
+                } else {
+                    ResizeEdge::BOTTOM
+                };
+            }
+
             return Some(edges);
         }
 

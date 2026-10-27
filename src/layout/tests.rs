@@ -1090,11 +1090,18 @@ fn free_window_resize_uses_the_edge_bands() {
     let edges = layout.resize_edges_under(&output, output_pos).unwrap();
     assert!(edges.contains(ResizeEdge::TOP | ResizeEdge::LEFT), "{edges:?}");
 
-    // The middle of the window is not a resize band.
+    // The middle of the window still resizes, from the nearest corner: a Mod+right-click there
+    // must never fall through to the client.
     let middle = rect.loc + tile_size.to_point().downscale(2.);
     let output_pos = mon.ocean_to_output(layout.ocean(), middle);
     let edges = layout.resize_edges_under(&output, output_pos).unwrap();
-    assert!(edges.is_empty(), "{edges:?}");
+    assert!(
+        edges.contains(ResizeEdge::TOP | ResizeEdge::LEFT)
+            || edges.contains(ResizeEdge::TOP | ResizeEdge::RIGHT)
+            || edges.contains(ResizeEdge::BOTTOM | ResizeEdge::LEFT)
+            || edges.contains(ResizeEdge::BOTTOM | ResizeEdge::RIGHT),
+        "{edges:?}"
+    );
 
     // A resize from the top-left corner grows by the drag delta.
     assert!(layout.interactive_resize_begin(1, ResizeEdge::TOP | ResizeEdge::LEFT));
