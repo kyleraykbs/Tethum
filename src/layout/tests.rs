@@ -1069,6 +1069,50 @@ fn follow_snap_centers_the_focused_window_and_pan_breaks_it() {
 }
 
 #[test]
+fn free_window_resize_uses_the_edge_bands() {
+    let mut layout = check_ops([
+        Op::AddOutput(1),
+        Op::AddWindow {
+            params: TestWindowParams::new(1),
+        },
+    ]);
+    let output = layout.outputs().next().unwrap().clone();
+
+    // Anchor the window at a known ocean position, then probe its top-left band.
+    let pos = layout.ocean().free().position(&1).unwrap();
+    layout.ocean_mut_free_move_by(&1, Point::from((100., 100.)) - pos);
+    let rect = layout.ocean().free().render_rectangle(&1).unwrap();
+    let tile_size = layout.ocean().free().tile(&1).unwrap().tile_size();
+
+    let probe = rect.loc + Point::from((4., 4.));
+    let mon = layout.monitor_for_output(&output).unwrap();
+    let output_pos = mon.ocean_to_output(layout.ocean(), probe);
+    let edges = layout.resize_edges_under(&output, output_pos).unwrap();
+    assert!(edges.contains(ResizeEdge::TOP | ResizeEdge::LEFT), "{edges:?}");
+
+    // The middle of the window is not a resize band.
+    let middle = rect.loc + tile_size.to_point().downscale(2.);
+    let output_pos = mon.ocean_to_output(layout.ocean(), middle);
+    let edges = layout.resize_edges_under(&output, output_pos).unwrap();
+    assert!(edges.is_empty(), "{edges:?}");
+
+    // A resize from the top-left corner grows by the drag delta.
+    assert!(layout.interactive_resize_begin(1, ResizeEdge::TOP | ResizeEdge::LEFT));
+    assert!(layout.interactive_resize_update(&1, Point::from((-60., -40.))));
+    layout.interactive_resize_end(&1);
+    let requested = layout
+        .ocean()
+        .free()
+        .tile(&1)
+        .unwrap()
+        .window()
+        .requested_size()
+        .unwrap();
+    assert_eq!(requested, Size::from((160, 240)), "drag did not grow the window");
+    layout.verify_invariants();
+}
+
+#[test]
 fn middle_click_reset_centers_the_clicked_ocean_point() {
     let mut layout = check_ops([
         Op::AddOutput(1),

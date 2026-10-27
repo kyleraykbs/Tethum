@@ -449,10 +449,12 @@ impl<W: LayoutElement> FreeSpace<W> {
 
     /// Resize edges under an ocean-absolute point, for the topmost free window.
     ///
-    /// Mirrors the island behaviour: the outer third of each side is a resize edge.
+    /// Mirrors the island behaviour: the outer third of each side is a resize edge. Uses the
+    /// rendered position like hit-testing does, so a window that is animating into place can be
+    /// grabbed where it is drawn.
     pub fn resize_edges_under(&self, pos_in_ocean: Point<f64, Logical>) -> Option<ResizeEdge> {
-        for (tile, tile_pos) in &self.tiles {
-            let pos_within_tile = pos_in_ocean - *tile_pos;
+        for (tile, tile_pos) in self.tiles_with_render_positions() {
+            let pos_within_tile = pos_in_ocean - tile_pos;
             if tile.hit(pos_within_tile).is_none() {
                 continue;
             }
