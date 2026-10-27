@@ -1058,8 +1058,11 @@ fn follow_snap_centers_the_focused_window_and_pan_breaks_it() {
     assert_eq!(layout.follow_target(), None);
     assert_eq!(layout.camera_zoom(&output), Some(2.));
 
-    // The toggle is a toggle: arming it again and pressing it again stops following.
+    // Arming the snap resets the zoom to 1, like the middle-click reset does.
     assert!(layout.toggle_follow_window());
+    assert_eq!(layout.camera_zoom(&output), Some(1.));
+
+    // The toggle is a toggle: pressing it again stops following.
     assert!(layout.toggle_follow_window());
     assert_eq!(layout.follow_target(), None);
     layout.verify_invariants();

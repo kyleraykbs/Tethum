@@ -175,8 +175,10 @@ impl PointerGrab<State> for CameraPanGrab {
 
             handle.unset_grab(self, data, event.serial, event.time, true);
 
+            // Never move the pointer from inside a grab: this runs with the pointer state held.
+            // The event loop applies the warp on the next refresh.
             if let Some(location) = warp_to {
-                data.move_cursor(location);
+                data.pending_pointer_warp = Some(location);
             }
         }
     }

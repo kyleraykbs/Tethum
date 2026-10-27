@@ -1844,8 +1844,29 @@ impl<W: LayoutElement> Layout<W> {
         }
 
         self.follow_target = Some(id);
+        // Snapping is the "back to a normal view" gesture, like the middle-click reset: zoom back
+        // to 1 before centering.
+        self.reset_followed_zoom();
         self.snap_following_camera();
         true
+    }
+
+    /// Resets the zoom of the camera that follows the target, so a snap always shows it at 1:1.
+    fn reset_followed_zoom(&mut self) {
+        let Some(id) = self.follow_target.clone() else {
+            return;
+        };
+        let Some(rect) = self.free_window_ocean_rect(&id) else {
+            return;
+        };
+        let center = rect.loc + rect.size.to_point().downscale(2.);
+        let Some(idx) = self.follow_monitor_idx(center, rect) else {
+            return;
+        };
+        let MonitorSet::Normal { monitors, .. } = &mut self.monitor_set else {
+            return;
+        };
+        monitors[idx].camera.zoom = 1.;
     }
 
     /// Stops following the snapped window, if any.

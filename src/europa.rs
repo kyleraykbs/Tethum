@@ -744,6 +744,12 @@ impl KeyboardFocus {
 pub struct State {
     pub backend: Backend,
     pub europa: Europa,
+    /// Pointer location to move to on the next refresh.
+    ///
+    /// Pointer grabs must not touch the seat pointer directly: the grab runs with the pointer
+    /// state held, so calling into it again deadlocks the session. A grab records the warp here
+    /// and the event loop applies it once it is off the grabs' stack.
+    pub pending_pointer_warp: Option<Point<f64, Logical>>,
 }
 
 impl State {
@@ -787,7 +793,11 @@ impl State {
         );
         backend.init(&mut europa);
 
-        let mut state = Self { backend, europa };
+        let mut state = Self {
+            backend,
+            europa,
+            pending_pointer_warp: None,
+        };
 
         // Load the xkb_file config option if set by the user.
         state.load_xkb_file();
@@ -884,6 +894,12 @@ impl State {
         // Needs to be called after updating the keyboard focus.
         #[cfg(feature = "dbus")]
         self.europa.refresh_a11y();
+
+        // Pointer grabs record warps instead of moving the pointer themselves; apply them here,
+        // outside the grab dispatch.
+        if let Some(location) = self.pending_pointer_warp.take() {
+            self.move_cursor(location);
+        }
     }
 
     /// Stop sessions whose source is gone and sync buffer constraints. Runs as
