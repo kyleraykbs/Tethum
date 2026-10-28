@@ -770,3 +770,14 @@
 - Verified live: a nested instance received a real Mod+middle click (uinput, Alt as nested mod) and
   stayed responsive; before the change the same path froze.
 - Reversible: yes (a059f55)
+
+## [2026-10-28] Straight border edges anti-alias like the arcs
+- Decision: `europa_rounding_alpha`'s straight-edge branch uses the same centred transition as the
+  corner arcs (`clamp(d / one_pixel + 0.5)`), instead of being opaque up to the boundary and
+  fading only outside it.
+- Why: the outward bias made flat edges half a pixel wider than the arcs, so the outer border edge
+  stepped where an arc meets an edge — visible at any zoom as a 1 px notch, and it survived every
+  geometry-side attempt because it is a coverage convention mismatch, not a rounding one.
+- Measured on a live corner: outer AA rows now run 45/158/165/165/71 along the flat top edge and
+  42/153 at the junction just before it; previously the junction jumped between 129 and 155 alpha.
+- Reversible: yes (f8f1e5a)
