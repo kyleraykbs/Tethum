@@ -191,6 +191,43 @@ impl FocusRing {
             // Bottom-left corner.
             self.sizes[7] = Size::from((bottom_left, bottom_left));
             self.locations[7] = Point::from((-width, win_size.h + width - bottom_left));
+            // The original, pre-growth part rectangles partition the full tile in geometry
+            // coordinates. Expand only outward and inward toward the cut-out; keep shared corner
+            // boundaries exact so the overlapping quads cannot double-draw a shared AA edge.
+            let m = 1.;
+            let full_w = self.full_size.w;
+            let full_h = self.full_size.h;
+            let cells: [Rectangle<f64, Logical>; 8] = [
+                Rectangle::new(
+                    Point::from((top_left, -m)),
+                    Size::from((full_w - top_left - top_right, width + grow + m)),
+                ),
+                Rectangle::new(
+                    Point::from((bottom_left, full_h - width - grow)),
+                    Size::from((full_w - bottom_left - bottom_right, width + grow + m)),
+                ),
+                Rectangle::new(
+                    Point::from((-m, top_left)),
+                    Size::from((width + grow + m, full_h - top_left - bottom_left)),
+                ),
+                Rectangle::new(
+                    Point::from((full_w - width - grow, top_right)),
+                    Size::from((width + grow + m, full_h - top_right - bottom_right)),
+                ),
+                Rectangle::new(Point::from((-m, -m)), Size::from((top_left + m, top_left + m))),
+                Rectangle::new(
+                    Point::from((full_w - top_right, -m)),
+                    Size::from((top_right + m, top_right + m)),
+                ),
+                Rectangle::new(
+                    Point::from((full_w - bottom_right, full_h - bottom_right)),
+                    Size::from((bottom_right + m, bottom_right + m)),
+                ),
+                Rectangle::new(
+                    Point::from((-m, full_h - bottom_left)),
+                    Size::from((bottom_left + m, bottom_left + m)),
+                ),
+            ];
 
             if is_border {
                 // Every part reaches past the mask on its outward side and past the cut-out on its
@@ -228,7 +265,9 @@ impl FocusRing {
                 buf.resize(size);
             }
 
-            for (border, (loc, size)) in zip(&mut self.borders, zip(self.locations, self.sizes)) {
+            for (i, (border, (loc, size))) in
+                zip(&mut self.borders, zip(self.locations, self.sizes)).enumerate()
+            {
                 border.update(
                     size,
                     Rectangle::new(gradient_area.loc - loc, gradient_area.size),
@@ -239,6 +278,7 @@ impl FocusRing {
                     Rectangle::new(full_rect.loc - loc, full_rect.size),
                     rounded_corner_border_width,
                     radius,
+                    cells[i],
                     scale as f32,
                     alpha,
                 );
@@ -258,6 +298,7 @@ impl FocusRing {
                 Rectangle::new(full_rect.loc - self.locations[0], full_rect.size),
                 rounded_corner_border_width,
                 radius,
+                Rectangle::new(Point::from((-1e6, -1e6)), Size::from((2e6, 2e6))),
                 scale as f32,
                 alpha,
             );

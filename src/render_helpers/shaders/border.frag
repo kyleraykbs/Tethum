@@ -24,6 +24,10 @@ uniform mat3 input_to_geo;
 uniform vec2 geo_size;
 uniform vec4 outer_radius;
 uniform float border_width;
+// Parts may overlap to survive independent physical rounding, but each pixel belongs to one
+// mathematical cell. Clipping here prevents overlapping parts from drawing the same AA edge twice.
+uniform vec2 clip_min;
+uniform vec2 clip_max;
 
 vec4 premul_rect(vec4 color) {
     color.rgb *= color.a;
@@ -215,6 +219,7 @@ float europa_rounding_alpha(vec2 coords, vec2 size, vec4 corner_radius, float on
 
 void main() {
     vec3 coords_geo = input_to_geo * vec3(europa_v_coords, 1.0);
+    vec2 cell_coords = coords_geo.xy;
     float outer_px = europa_one_pixel(coords_geo.xy);
     vec4 color = gradient_color(coords_geo.xy);
     color = color * europa_rounding_alpha(coords_geo.xy, geo_size, outer_radius, outer_px);
@@ -230,6 +235,11 @@ void main() {
             color = color * (1.0 - europa_rounding_alpha(coords_geo.xy, inner_geo_size, inner_radius, inner_px));
         }
     }
+
+    // Keep the overlap for geometric coverage, but make its mathematical coverage exclusive.
+    if (cell_coords.x < clip_min.x || clip_max.x <= cell_coords.x
+            || cell_coords.y < clip_min.y || clip_max.y <= cell_coords.y)
+        color = vec4(0.0);
 
     color = color * europa_alpha;
 

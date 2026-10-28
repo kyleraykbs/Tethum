@@ -41,9 +41,15 @@ struct Parameters {
     geometry: Rectangle<f64, Logical>,
     border_width: f32,
     corner_radius: CornerRadius,
+    /// Mathematical cell this part owns, in geometry coordinates.
+    clip: Rectangle<f64, Logical>,
     // Should only be used for visual improvements, i.e. corner radius anti-aliasing.
     scale: f32,
     alpha: f32,
+}
+
+fn unbounded_clip() -> Rectangle<f64, Logical> {
+    Rectangle::new(Point::from((-1e6, -1e6)), Size::from((2e6, 2e6)))
 }
 
 impl BorderRenderElement {
@@ -74,9 +80,10 @@ impl BorderRenderElement {
                 geometry,
                 border_width,
                 corner_radius,
+                clip: unbounded_clip(),
                 scale,
                 alpha,
-            },
+            }
         };
         rv.update_inner();
         rv
@@ -96,6 +103,7 @@ impl BorderRenderElement {
                 geometry: Default::default(),
                 border_width: 0.,
                 corner_radius: Default::default(),
+                clip: unbounded_clip(),
                 scale: 1.,
                 alpha: 1.,
             },
@@ -118,6 +126,7 @@ impl BorderRenderElement {
         geometry: Rectangle<f64, Logical>,
         border_width: f32,
         corner_radius: CornerRadius,
+        clip: Rectangle<f64, Logical>,
         scale: f32,
         alpha: f32,
     ) {
@@ -131,6 +140,7 @@ impl BorderRenderElement {
             geometry,
             border_width,
             corner_radius,
+            clip,
             scale,
             alpha,
         };
@@ -153,6 +163,7 @@ impl BorderRenderElement {
             geometry,
             border_width,
             corner_radius,
+            clip,
             scale,
             alpha,
         } = self.params;
@@ -213,6 +224,11 @@ impl BorderRenderElement {
                 Uniform::new("geo_size", geo_size.to_array()),
                 Uniform::new("outer_radius", <[f32; 4]>::from(corner_radius)),
                 Uniform::new("border_width", border_width),
+                Uniform::new("clip_min", [clip.loc.x as f32, clip.loc.y as f32]),
+                Uniform::new(
+                    "clip_max",
+                    [(clip.loc.x + clip.size.w) as f32, (clip.loc.y + clip.size.h) as f32],
+                ),
             ]),
             HashMap::new(),
         );

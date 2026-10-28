@@ -263,6 +263,7 @@ impl TabIndicator {
                 Rectangle::from_size(rect.size),
                 0.,
                 radius,
+                Rectangle::new(Point::from((-1e6, -1e6)), Size::from((2e6, 2e6))),
                 scale as f32,
                 1.,
             );

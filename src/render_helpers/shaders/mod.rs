@@ -54,6 +54,8 @@ impl Shaders {
                 UniformName::new("geo_size", UniformType::_2f),
                 UniformName::new("outer_radius", UniformType::_4f),
                 UniformName::new("border_width", UniformType::_1f),
+                UniformName::new("clip_min", UniformType::_2f),
+                UniformName::new("clip_max", UniformType::_2f),
             ],
             &[],
         )
@@ -61,7 +63,6 @@ impl Shaders {
             warn!("error compiling border shader: {err:?}");
         })
         .ok();
-
         let shadow = ShaderProgram::compile(
             renderer,
             concat!(
