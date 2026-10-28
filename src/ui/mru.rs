@@ -426,6 +426,11 @@ impl Thumbnail {
                 // Otherwise, render the solid color as is.
                 LayoutElementRenderElement::SolidColor(elem).into()
             }
+            elem @ LayoutElementRenderElement::SharpWayland(_) => {
+                // Thumbnails render the window at 1:1, so this is only reachable if a thumbnail is
+                // ever drawn through a magnified camera; draw it as it is.
+                ThumbnailRenderElement::LayoutElement(elem)
+            }
             elem @ LayoutElementRenderElement::BackgroundEffect(_) => {
                 // This is only used on popups for now. If subsurface blur is implemented, this
                 // will need to be handled somehow.

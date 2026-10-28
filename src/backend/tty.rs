@@ -1917,6 +1917,7 @@ impl Tty {
             renderer: &mut renderer,
             target: RenderTarget::Output,
             xray: None,
+            zoom: 1.,
         };
         let mut elements = europa.render_to_vec(ctx, output, true);
 

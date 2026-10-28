@@ -32,6 +32,7 @@ use crate::render_helpers::background_effect::BackgroundEffectElement;
 use crate::render_helpers::border::BorderRenderElement;
 use crate::render_helpers::offscreen::OffscreenData;
 use crate::render_helpers::renderer::EuropaRenderer;
+use crate::render_helpers::sharp_bilinear::SharpBilinearRenderElement;
 use crate::render_helpers::snapshot::RenderSnapshot;
 use crate::render_helpers::solid_color::{SolidColorBuffer, SolidColorRenderElement};
 use crate::render_helpers::surface::{
@@ -548,6 +549,7 @@ impl Mapped {
                 renderer,
                 target: RenderTarget::Screencast,
                 xray: None,
+                zoom: 1.,
             },
             location,
             scale,
@@ -698,6 +700,7 @@ impl LayoutElement for Mapped {
             let surface = popup.wl_surface();
             let popup_geo = popup.geometry();
             let surface_loc = location + (offset - popup.geometry().loc).to_f64();
+            let zoomed = ctx.zoom > 1.;
 
             push_elements_from_surface_tree(
                 ctx.renderer,
@@ -706,7 +709,16 @@ impl LayoutElement for Mapped {
                 scale,
                 alpha,
                 Kind::ScanoutCandidate,
-                &mut |elem| push(elem.into()),
+                &mut |elem| {
+                    // Popups follow the camera zoom like the window they belong to.
+                    if zoomed {
+                        push(LayoutElementRenderElement::SharpWayland(
+                            SharpBilinearRenderElement::new(elem),
+                        ));
+                    } else {
+                        push(elem.into());
+                    }
+                },
             );
 
             let geometry = Rectangle::new(location + offset.to_f64(), popup_geo.size.to_f64());

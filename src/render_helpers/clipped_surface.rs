@@ -86,7 +86,11 @@ impl<R: EuropaRenderer> ClippedSurfaceRenderElement<R> {
         )
     }
 
-    fn compute_uniforms(&self) -> Vec<Uniform<'static>> {
+    fn compute_uniforms(
+        &self,
+        src: Rectangle<f64, Buffer>,
+        dst: Rectangle<i32, Physical>,
+    ) -> Vec<Uniform<'static>> {
         let scale = Scale::from(f64::from(self.scale));
         let elem_geo = self.draw_geometry(scale);
 
@@ -100,9 +104,9 @@ impl<R: EuropaRenderer> ClippedSurfaceRenderElement<R> {
         let buf_size = self.inner.buffer_size();
         let buf_size = Vec2::new(buf_size.w as f32, buf_size.h as f32);
 
-        let src = self.draw_src();
-        let src_loc = Vec2::new(src.loc.x as f32, src.loc.y as f32);
-        let src_size = Vec2::new(src.size.w as f32, src.size.h as f32);
+        let draw_src = self.draw_src();
+        let src_loc = Vec2::new(draw_src.loc.x as f32, draw_src.loc.y as f32);
+        let src_size = Vec2::new(draw_src.size.w as f32, draw_src.size.h as f32);
 
         let transform = self.inner.transform();
         // HACK: ??? for some reason flipped ones are fine.
@@ -130,12 +134,25 @@ impl<R: EuropaRenderer> ClippedSurfaceRenderElement<R> {
 
         let geo_size = (self.geometry.size.w as f32, self.geometry.size.h as f32);
 
+        // Magnified window content samples through the sharp bilinear path. At scale 1 the shader
+        // is the identity, so unzoomed content is untouched.
+        let (sharp_tex_size, sharp_scale) =
+            match super::sharp_bilinear::texture_size(&self.inner) {
+                Some(tex_size) => (
+                    (tex_size.w as f32, tex_size.h as f32),
+                    super::sharp_bilinear::prescale(src.size, dst.size, self.inner.transform()),
+                ),
+                None => ((1., 1.), [1., 1.]),
+            };
+
         vec![
             Uniform::new("europa_scale", self.scale),
             Uniform::new("geo_size", geo_size),
             Uniform::new("corner_radius", <[f32; 4]>::from(self.corner_radius)),
             Uniform::new("clip_bleed", self.bleed),
             mat3_uniform("input_to_geo", input_to_geo),
+            Uniform::new("sharp_tex_size", sharp_tex_size),
+            Uniform::new("sharp_scale", (sharp_scale[0], sharp_scale[1])),
         ]
     }
 
@@ -278,7 +295,10 @@ impl RenderElement<GlesRenderer> for ClippedSurfaceRenderElement<GlesRenderer> {
         opaque_regions: &[Rectangle<i32, Physical>],
         cache: Option<&UserDataMap>,
     ) -> Result<(), GlesError> {
-        frame.override_default_tex_program(self.program.clone(), self.compute_uniforms());
+        frame.override_default_tex_program(
+            self.program.clone(),
+            self.compute_uniforms(src, dst),
+        );
         RenderElement::<GlesRenderer>::draw(
             &self.inner,
             frame,
@@ -313,7 +333,7 @@ impl<'render> RenderElement<TtyRenderer<'render>>
     ) -> Result<(), TtyRendererError<'render>> {
         frame
             .as_gles_frame()
-            .override_default_tex_program(self.program.clone(), self.compute_uniforms());
+            .override_default_tex_program(self.program.clone(), self.compute_uniforms(src, dst));
         RenderElement::draw(&self.inner, frame, src, dst, damage, opaque_regions, cache)?;
         frame.as_gles_frame().clear_tex_program_override();
         Ok(())

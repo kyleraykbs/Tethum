@@ -45,6 +45,7 @@ pub mod resources;
 pub mod shader_element;
 pub mod shaders;
 pub mod shadow;
+pub mod sharp_bilinear;
 pub mod snapshot;
 pub mod solid_color;
 pub mod surface;
@@ -58,6 +59,11 @@ pub struct RenderCtx<'a, R> {
     pub renderer: &'a mut R,
     pub target: RenderTarget,
     pub xray: Option<&'a Xray>,
+    /// Camera magnification of the output being rendered, or 1 for renders that are not seen
+    /// through a camera.
+    ///
+    /// Window content samples with sharp bilinear filtering while this is greater than 1.
+    pub zoom: f64,
 }
 
 impl<'a, R> RenderCtx<'a, R> {
@@ -68,6 +74,7 @@ impl<'a, R> RenderCtx<'a, R> {
             renderer: self.renderer,
             target: self.target,
             xray: self.xray,
+            zoom: self.zoom,
         }
     }
 }
@@ -78,6 +85,7 @@ impl<'a, R: AsGlesRenderer> RenderCtx<'a, R> {
             renderer: self.renderer.as_gles_renderer(),
             target: self.target,
             xray: self.xray,
+            zoom: self.zoom,
         }
     }
 }

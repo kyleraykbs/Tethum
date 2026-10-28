@@ -15,6 +15,7 @@ pub struct Shaders {
     pub shadow: Option<ShaderProgram>,
     pub clipped_surface: Option<GlesTexProgram>,
     pub postprocess_and_clip: Option<GlesTexProgram>,
+    pub sharp_bilinear: Option<GlesTexProgram>,
     pub resize: Option<ShaderProgram>,
     pub gradient_fade: Option<GlesTexProgram>,
     pub blur: Option<BlurProgram>,
@@ -92,6 +93,7 @@ impl Shaders {
                     include_str!("clipped_surface.frag"),
                     include_str!("rounding_alpha.frag"),
                     "\nvec4 postprocess(vec4 color) { return color; }",
+                    include_str!("sharp_sample.frag"),
                 ),
                 &[
                     UniformName::new("europa_scale", UniformType::_1f),
@@ -99,6 +101,8 @@ impl Shaders {
                     UniformName::new("corner_radius", UniformType::_4f),
                     UniformName::new("input_to_geo", UniformType::Matrix3x3),
                     UniformName::new("clip_bleed", UniformType::_1f),
+                    UniformName::new("sharp_tex_size", UniformType::_2f),
+                    UniformName::new("sharp_scale", UniformType::_2f),
                 ],
             )
             .map_err(|err| {
@@ -112,6 +116,7 @@ impl Shaders {
                     include_str!("clipped_surface.frag"),
                     include_str!("rounding_alpha.frag"),
                     include_str!("postprocess.frag"),
+                    include_str!("sharp_sample.frag"),
                 ),
                 &[
                     UniformName::new("europa_scale", UniformType::_1f),
@@ -125,10 +130,28 @@ impl Shaders {
                     UniformName::new("grain_tex", UniformType::_1i),
                     UniformName::new("effect_tex_size", UniformType::_2f),
                     UniformName::new("effect_opacity", UniformType::_1f),
+                    UniformName::new("sharp_tex_size", UniformType::_2f),
+                    UniformName::new("sharp_scale", UniformType::_2f),
                 ],
             )
             .map_err(|err| {
                 warn!("error compiling postprocess_and_clip shader: {err:?}");
+            })
+            .ok();
+
+        let sharp_bilinear = renderer
+            .compile_custom_texture_shader(
+                concat!(
+                    include_str!("sharp_bilinear.frag"),
+                    include_str!("sharp_sample.frag"),
+                ),
+                &[
+                    UniformName::new("sharp_tex_size", UniformType::_2f),
+                    UniformName::new("sharp_scale", UniformType::_2f),
+                ],
+            )
+            .map_err(|err| {
+                warn!("error compiling sharp bilinear shader: {err:?}");
             })
             .ok();
 
@@ -159,6 +182,7 @@ impl Shaders {
             shadow,
             clipped_surface,
             postprocess_and_clip,
+            sharp_bilinear,
             resize,
             gradient_fade,
             blur,

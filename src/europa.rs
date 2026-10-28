@@ -2276,6 +2276,7 @@ impl State {
                     target: RenderTarget::Output,
                     renderer,
                     xray: None,
+                    zoom: 1.,
                 };
 
                 self.europa.fill_xray_elements(ctx.r(), output);
@@ -4421,19 +4422,15 @@ impl Europa {
     ) {
         let _span = tracy_client::span!("Europa::render");
 
-        // Zoomed in is pixels: magnifying a camera samples window textures with
-        // nearest-neighbour so the blocky look is kept. Zooming out minifies instead, and there
-        // the linear filter supersamples rather than aliases. At zoom 1 the upscale filter stays
-        // linear too, so fractional scales keep their smooth downscale.
+        // Magnified camera content samples with sharp bilinear filtering (see `sharp_bilinear`): the
+        // sampler snaps to an integer prescale of the magnification and lets the hardware bilinear
+        // filter interpolate, which keeps window pixels hard without nearest sampling's uneven
+        // texel sizes. That needs the linear filter here; nearest would defeat the interpolation.
+        // Minifying (zoom below 1) also wants linear, to supersample instead of aliasing.
         if let Some(mon) = self.layout.monitor_for_output(output) {
-            let upscale_filter = if mon.camera.zoom > 1. {
-                TextureFilter::Nearest
-            } else {
-                TextureFilter::Linear
-            };
-
-            let _ = ctx.renderer.upscale_filter(upscale_filter);
+            let _ = ctx.renderer.upscale_filter(TextureFilter::Linear);
             let _ = ctx.renderer.downscale_filter(TextureFilter::Linear);
+            ctx.zoom = mon.view_zoom();
         }
 
         if ctx.target == RenderTarget::Output {
@@ -5722,6 +5719,7 @@ impl Europa {
                         renderer,
                         target: RenderTarget::ScreenCapture,
                         xray: None,
+                    zoom: 1.,
                     };
                     let offset = screencopy.region_loc().upscale(-1);
                     let mut elements = Vec::new();
@@ -5800,6 +5798,7 @@ impl Europa {
             renderer,
             target: RenderTarget::ScreenCapture,
             xray: None,
+                    zoom: 1.,
         };
         let offset = screencopy.region_loc().upscale(-1);
         let mut elements = Vec::new();
@@ -5887,6 +5886,7 @@ impl Europa {
                     renderer: &mut *renderer,
                     target: RenderTarget::ScreenCapture,
                     xray: None,
+                    zoom: 1.,
                 };
                 let mut elements = Vec::new();
                 self.render(ctx, output, draw_cursor, &mut |elem| {
@@ -6376,6 +6376,7 @@ impl Europa {
                 renderer,
                 target: RenderTarget::Output,
                 xray: None,
+                    zoom: 1.,
             };
             for (tile, pos) in ocean.free().tiles_with_render_positions() {
                 if Rectangle::new(pos, tile.tile_size())
@@ -6445,6 +6446,7 @@ impl Europa {
                     renderer,
                     target,
                     xray: None,
+                    zoom: 1.,
                 };
                 let elements = self.render_to_vec(ctx, &output, false);
                 let elements = elements.iter().rev();
@@ -6527,6 +6529,7 @@ impl Europa {
             renderer,
             target: RenderTarget::ScreenCapture,
             xray: None,
+                    zoom: 1.,
         };
         let elements = self.render_to_vec(ctx, output, include_pointer);
         let elements = elements.iter().rev();
@@ -6582,6 +6585,7 @@ impl Europa {
             renderer,
             target: RenderTarget::ScreenCapture,
             xray: None,
+                    zoom: 1.,
         };
         mapped.render(
             ctx,
@@ -6760,6 +6764,7 @@ impl Europa {
                 renderer,
                 target: RenderTarget::ScreenCapture,
                 xray: None,
+                    zoom: 1.,
             };
             let elements = self.render_to_vec(ctx, output, include_pointer);
 
@@ -7284,6 +7289,7 @@ impl Europa {
                         renderer,
                         target,
                         xray: None,
+                    zoom: 1.,
                     };
                     let elements = self.render_to_vec(ctx, &output, false);
                     let elements = elements.iter().rev();

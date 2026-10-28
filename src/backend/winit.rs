@@ -312,6 +312,7 @@ impl Winit {
             renderer: self.backend.renderer(),
             target: RenderTarget::Output,
             xray: None,
+            zoom: 1.,
         };
         let mut elements = europa.render_to_vec(ctx, output, true);
 

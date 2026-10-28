@@ -28,8 +28,14 @@ uniform vec4 corner_radius;
 uniform mat3 input_to_geo;
 uniform float clip_bleed;
 
+// Magnified window content samples through the sharp bilinear path. At scale 1 this is the
+// identity, so unzoomed content is untouched.
+uniform vec2 sharp_tex_size;
+uniform vec2 sharp_scale;
+
 float europa_one_pixel(vec2 coords);
 float europa_rounding_alpha(vec2 coords, vec2 size, vec4 corner_radius, float one_pixel);
+vec2 europa_sharp_coords(vec2 coords);
 vec4 postprocess(vec4 color);
 
 void main() {
@@ -38,7 +44,7 @@ void main() {
     float rounding_px = europa_one_pixel(rounding_coords);
 
     // Sample the texture.
-    vec4 color = texture2D(tex, v_coords);
+    vec4 color = texture2D(tex, europa_sharp_coords(v_coords));
 #if defined(NO_ALPHA)
     color = vec4(color.rgb, 1.0);
 #endif

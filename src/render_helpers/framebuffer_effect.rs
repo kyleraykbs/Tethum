@@ -103,7 +103,7 @@ impl FramebufferEffectElement {
         crop: Rectangle<f64, Logical>,
         transform: Transform,
         texture_size: Vec2,
-    ) -> [Uniform<'static>; 10] {
+    ) -> [Uniform<'static>; 12] {
         let offset = crop.loc - (self.clip_geo.loc - self.geometry.loc);
         let offset = Vec2::new(offset.x as f32, offset.y as f32);
         let crop_size = Vec2::new(crop.size.w as f32, crop.size.h as f32);
@@ -132,6 +132,10 @@ impl FramebufferEffectElement {
             Uniform::new("grain_tex", 1i32),
             Uniform::new("effect_tex_size", (texture_size.x, texture_size.y)),
             Uniform::new("effect_opacity", self.opacity),
+            // Framebuffer effects sample their own intermediate texture; sharp bilinear is for
+            // client surface content only, so keep it disabled here.
+            Uniform::new("sharp_tex_size", (1f32, 1.)),
+            Uniform::new("sharp_scale", (1f32, 1.)),
         ]
     }
 }

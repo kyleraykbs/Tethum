@@ -24,6 +24,7 @@ use crate::render_helpers::clipped_surface::{ClippedSurfaceRenderElement, Rounde
 use crate::render_helpers::damage::ExtraDamage;
 use crate::render_helpers::offscreen::{OffscreenBuffer, OffscreenRenderElement};
 use crate::render_helpers::renderer::EuropaRenderer;
+use crate::render_helpers::sharp_bilinear::SharpBilinearRenderElement;
 use crate::render_helpers::resize::ResizeRenderElement;
 use crate::render_helpers::shadow::ShadowRenderElement;
 use crate::render_helpers::snapshot::RenderSnapshot;
@@ -1208,6 +1209,7 @@ impl<W: LayoutElement> Tile<W> {
             let radius = radius.fit_to(window_size.w as f32, window_size.h as f32);
 
             let clip_shader = ClippedSurfaceRenderElement::shader(ctx.renderer).cloned();
+            let zoomed = ctx.zoom > 1.;
             let clip = |elem| match elem {
                 LayoutElementRenderElement::Wayland(elem) => {
                     // Rounded geometry is compositor-owned: clip it even when the client did not
@@ -1238,6 +1240,16 @@ impl<W: LayoutElement> Tile<W> {
                                 .into();
                             }
                         }
+                    }
+
+                    // A magnified camera samples the content with sharp bilinear filtering
+                    // instead of nearest, so window pixels keep hard edges without the uneven
+                    // texel sizes nearest sampling produces at fractional zoom.
+                    if zoomed {
+                        return LayoutElementRenderElement::SharpWayland(
+                            SharpBilinearRenderElement::new(elem),
+                        )
+                        .into();
                     }
 
                     // Otherwise, render it normally.
@@ -1271,6 +1283,7 @@ impl<W: LayoutElement> Tile<W> {
                     // Otherwise, render the solid color as is.
                     LayoutElementRenderElement::SolidColor(elem).into()
                 }
+                elem @ LayoutElementRenderElement::SharpWayland(_) => elem.into(),
                 elem @ LayoutElementRenderElement::BackgroundEffect(_) => {
                     // This is only used on popups for now. If subsurface blur is implemented, this
                     // will need to be handled somehow.
@@ -1473,6 +1486,7 @@ impl<W: LayoutElement> Tile<W> {
                 target: RenderTarget::Output,
                 renderer,
                 xray: xray.as_deref(),
+                zoom: 1.,
             },
             Point::from((0., 0.)),
             xray_pos,
@@ -1524,6 +1538,7 @@ impl<W: LayoutElement> Tile<W> {
                         target: RenderTarget::Output,
                         renderer,
                         xray: Some(xray),
+                        zoom: 1.,
                     },
                     Point::from((0., 0.)),
                     xray_pos,
@@ -1544,6 +1559,7 @@ impl<W: LayoutElement> Tile<W> {
                 target: RenderTarget::Screencast,
                 renderer,
                 xray: xray.as_deref(),
+                zoom: 1.,
             },
             Point::from((0., 0.)),
             xray_pos,

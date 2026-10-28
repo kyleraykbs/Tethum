@@ -54,6 +54,7 @@ impl PickColorGrab {
                     // This is an interactive operation so we can render without blocking out.
                     target: RenderTarget::Output,
                     xray: None,
+                    zoom: 1.,
                 };
                 let elements = data.europa.render_to_vec(ctx, &output, false);
 

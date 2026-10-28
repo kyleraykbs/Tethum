@@ -789,3 +789,30 @@
 - Why: monitors are cameras over one shared ocean and do not own windows. Pointer position is the
   only unambiguous camera target for a camera-specific action.
 - Reversible: yes (1e41e93)
+
+## [2026-10-28] Free-window resize anchors and snaps
+- Decision: Mod+right-click resize selects the nearest window corner, keeps the opposite corner
+  fixed, and snaps the active edge to nearby free-window edges within the existing
+  `SNAP_DISTANCE`.
+- Why: resizing follows the same direct-manipulation model as free-window placement; snapping the
+  active edge avoids moving the fixed corner.
+- Reversible: yes
+
+## [2026-10-28] Camera magnification samples with sharp bilinear, not nearest
+- Decision: window content sampled at camera zoom > 1 goes through a sharp-bilinear sampler
+  (integer prescale of the *actual* magnification, then the hardware bilinear filter) instead of
+  the renderer's nearest mag filter. Supersedes the 2026-10-07 "pixels are pixels" nearest rule.
+  The prescale is `floor(dst_px / src_texels)` clamped to [2, ∞) while magnifying and 1 otherwise,
+  so the interpolated band stays about one destination pixel wide at any zoom; below 2x it is
+  forced to 2 rather than degrading to plain bilinear. At zoom <= 1 (and for every non-camera
+  render: snapshots, thumbnails, screencasts) the shader is the identity and behaviour is unchanged.
+- Implementation: `render_helpers/sharp_bilinear.rs` (`SharpBilinearRenderElement`, `prescale`);
+  shaders `sharp_bilinear.frag` + `sharp_sample.frag`, with the same sampling helper compiled into
+  `clipped_surface.frag` so rounded/clipped windows use it too. `LayoutElementRenderElement` gained
+  a `SharpWayland` variant; `Tile::render_inner` wraps toplevel surfaces and popups when
+  `RenderCtx::zoom > 1`. The output's upscale filter is now always Linear (the shader needs the
+  interpolation); nearest no longer exists on the zoom path.
+- Why: nearest at fractional zoom gives uneven texel sizes (pixel wobble); the user asked for the
+  rsn8887/themaister sharp-bilinear look — hard pixel edges with ~1px softness — and described it
+  as "supersample 2-3x then bilinear down".
+- Reversible: yes (drop the wrapper and restore the Nearest branch in `Europa::render`)

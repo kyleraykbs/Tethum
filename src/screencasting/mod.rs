@@ -766,6 +766,7 @@ impl Europa {
                     renderer,
                     target: RenderTarget::Screencast,
                     xray: None,
+                    zoom: 1.,
                 };
                 self.render(ctx, output, false, &mut |elem| elements.push(elem.into()));
 
@@ -894,6 +895,7 @@ impl Europa {
                 renderer,
                 target: RenderTarget::Screencast,
                 xray: None,
+                    zoom: 1.,
             };
 
             for (tile, pos) in self.layout.ocean().free().tiles_with_render_positions() {
@@ -960,6 +962,7 @@ impl Europa {
                     renderer,
                     target: RenderTarget::Screencast,
                     xray: None,
+                    zoom: 1.,
                 };
                 self.render_background_for_cast(
                     ctx_bg.r(),
