@@ -21,6 +21,9 @@ You can customize the look of the window insertion preview in the [`insert-hint`
 <sup>Since: 0.1.6</sup>
 
 You can resize windows by holding <kbd>Mod</kbd> and the right mouse button.
+The active corner is the corner nearest the pointer when the resize starts. Resizing keeps the
+opposite corner fixed. Free windows also snap the moving edge to nearby window edges, like window
+placement does.
 
 #### Reset Window Height
 

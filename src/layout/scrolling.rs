@@ -3587,10 +3587,12 @@ impl<W: LayoutElement> ScrollingSpace<W> {
             .unwrap();
 
         let original_window_size = tile.window_size();
-
+        let original_tile_size = tile.tile_size();
         let resize = InteractiveResize {
             window,
             original_window_size,
+            original_tile_size,
+            original_window_position: None,
             data: InteractiveResizeData { edges },
         };
         self.interactive_resize = Some(resize);

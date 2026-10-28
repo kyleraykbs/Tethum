@@ -3207,6 +3207,11 @@ impl State {
                         .layout
                         .resize_edges_under(output, pos_within_output)
                         .unwrap_or(ResizeEdge::empty());
+                    let gesture_edges = self
+                        .europa
+                        .layout
+                        .resize_gesture_edges_under(output, pos_within_output)
+                        .unwrap_or(edges);
 
                     if !edges.is_empty() {
                         // See if we got a double resize-click gesture.
@@ -3214,7 +3219,7 @@ impl State {
                         let time = get_monotonic_time();
                         let last_cell = mapped.last_interactive_resize_start();
                         let mut last = last_cell.get();
-                        last_cell.set(Some((time, edges)));
+                        last_cell.set(Some((time, gesture_edges)));
 
                         // Floating windows don't have either of the double-resize-click
                         // gestures, so just allow it to resize.
@@ -3228,7 +3233,7 @@ impl State {
                                 // Allow quick resize after a triple click.
                                 last_cell.set(None);
 
-                                let intersection = edges.intersection(last_edges);
+                                let intersection = gesture_edges.intersection(last_edges);
                                 if intersection.intersects(ResizeEdge::LEFT_RIGHT) {
                                     // FIXME: don't activate once we can pass specific windows
                                     // to actions.

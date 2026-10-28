@@ -136,6 +136,30 @@ fn snap_axis(edges: &[f64], start: f64, len: f64) -> (f64, Option<f64>) {
     }
 }
 
+/// Snaps only the actively dragged edge of a resize, keeping the opposite edge fixed.
+pub(super) fn snap_resize_axis(
+    edges: &[f64],
+    start: f64,
+    len: f64,
+    resize_start: bool,
+) -> (f64, f64, Option<f64>) {
+    let moving = if resize_start { start } else { start + len };
+    let Some((delta, guide)) = edges
+        .iter()
+        .map(|edge| (*edge - moving, *edge))
+        .filter(|(delta, _)| delta.abs() <= SNAP_DISTANCE)
+        .min_by(|(a, _), (b, _)| a.abs().total_cmp(&b.abs()))
+    else {
+        return (start, len, None);
+    };
+
+    if resize_start {
+        (start + delta, len - delta, Some(guide))
+    } else {
+        (start, len + delta, Some(guide))
+    }
+}
+
 /// Picks the nearest window in `dir` from `current`, over ocean geometry.
 ///
 /// A candidate must lie beyond `current`'s edge in that direction (touching counts); among
@@ -2449,6 +2473,27 @@ impl<W: LayoutElement> Layout<W> {
         mon.resize_edges_under(&self.ocean, pos_within_output)
     }
 
+    /// Resize edges for the double-click gestures, which keep the original side-band semantics.
+    pub fn resize_gesture_edges_under(
+        &self,
+        output: &Output,
+        pos_within_output: Point<f64, Logical>,
+    ) -> Option<ResizeEdge> {
+        let mon = self.monitor_for_output(output)?;
+
+        if let Some(edges) = mon
+            .free_window_under(&self.ocean, pos_within_output)
+            .and_then(|_| {
+                let pos_in_ocean = mon.output_to_ocean(&self.ocean, pos_within_output);
+                self.ocean.free().resize_gesture_edges_under(pos_in_ocean)
+            })
+        {
+            return Some(edges);
+        }
+
+        mon.resize_edges_under(&self.ocean, pos_within_output)
+    }
+
     /// Free canvas: no workspaces exist under the pointer.
     pub fn workspace_under(
         &self,
@@ -3375,6 +3420,7 @@ impl<W: LayoutElement> Layout<W> {
 
     pub fn interactive_resize_begin(&mut self, window: W::Id, edges: ResizeEdge) -> bool {
         if self.ocean.free().has_window(&window) {
+            self.free_snap = None;
             return self.ocean.free_mut().interactive_resize_begin(window, edges);
         }
 
@@ -3393,7 +3439,13 @@ impl<W: LayoutElement> Layout<W> {
         }
 
         if self.ocean.free().has_window(window) {
-            return self.ocean.free_mut().interactive_resize_update(window, delta);
+            let (xs, ys) = self.snap_edges(Some(window));
+            let (ongoing, snap) = self
+                .ocean
+                .free_mut()
+                .interactive_resize_update(window, delta, &xs, &ys);
+            self.free_snap = ongoing.then_some(snap);
+            return ongoing;
         }
 
         false
@@ -3408,6 +3460,7 @@ impl<W: LayoutElement> Layout<W> {
 
         if self.ocean.free().has_window(window) {
             self.ocean.free_mut().interactive_resize_end(Some(window));
+            self.free_snap = None;
         }
     }
 

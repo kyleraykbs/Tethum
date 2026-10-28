@@ -447,12 +447,11 @@ impl<W: LayoutElement> FreeSpace<W> {
         self.active_window_id = None;
     }
 
-    /// Resize edges under an ocean-absolute point, for the topmost free window.
-    ///
-    /// Mirrors the island behaviour: the outer third of each side is a resize edge. Uses the
-    /// rendered position like hit-testing does, so a window that is animating into place can be
-    /// grabbed where it is drawn.
-    pub fn resize_edges_under(&self, pos_in_ocean: Point<f64, Logical>) -> Option<ResizeEdge> {
+    /// Side-band resize edges for the double-click gestures.
+    pub fn resize_gesture_edges_under(
+        &self,
+        pos_in_ocean: Point<f64, Logical>,
+    ) -> Option<ResizeEdge> {
         for (tile, tile_pos) in self.tiles_with_render_positions() {
             let pos_within_tile = pos_in_ocean - tile_pos;
             if tile.hit(pos_within_tile).is_none() {
@@ -460,7 +459,6 @@ impl<W: LayoutElement> FreeSpace<W> {
             }
 
             let size = tile.tile_size().to_f64();
-
             let mut edges = ResizeEdge::empty();
             if pos_within_tile.x < size.w / 3. {
                 edges |= ResizeEdge::LEFT;
@@ -473,21 +471,38 @@ impl<W: LayoutElement> FreeSpace<W> {
                 edges |= ResizeEdge::BOTTOM;
             }
 
-            // A press in the middle of the window still resizes it, from the nearest corner.
-            // Returning no edges here would let Mod+right-click fall through to the client as a
-            // plain right-click.
-            if edges.is_empty() {
-                edges |= if pos_within_tile.x < size.w / 2. {
-                    ResizeEdge::LEFT
-                } else {
-                    ResizeEdge::RIGHT
-                };
-                edges |= if pos_within_tile.y < size.h / 2. {
-                    ResizeEdge::TOP
-                } else {
-                    ResizeEdge::BOTTOM
-                };
+            return Some(edges);
+        }
+
+        None
+    }
+
+    /// Resize edges under an ocean-absolute point, for the topmost free window.
+    ///
+    /// The active corner is the corner nearest the pointer. A press in the middle still returns a
+    /// corner so Mod+right-click never falls through to the client as a plain right-click.
+    pub fn resize_edges_under(&self, pos_in_ocean: Point<f64, Logical>) -> Option<ResizeEdge> {
+        for (tile, tile_pos) in self.tiles_with_render_positions() {
+            let pos_within_tile = pos_in_ocean - tile_pos;
+            if tile.hit(pos_within_tile).is_none() {
+                continue;
             }
+
+            let size = tile.tile_size().to_f64();
+
+            // Resize from the corner nearest the pointer. A side press therefore chooses the
+            // nearer vertical and horizontal half instead of resizing only one axis.
+            let mut edges = ResizeEdge::empty();
+            edges |= if pos_within_tile.x < size.w / 2. {
+                ResizeEdge::LEFT
+            } else {
+                ResizeEdge::RIGHT
+            };
+            edges |= if pos_within_tile.y < size.h / 2. {
+                ResizeEdge::TOP
+            } else {
+                ResizeEdge::BOTTOM
+            };
 
             return Some(edges);
         }
@@ -495,12 +510,40 @@ impl<W: LayoutElement> FreeSpace<W> {
         None
     }
 
+    fn snap_resize_geometry(
+        pos: Point<f64, Logical>,
+        size: Size<f64, Logical>,
+        edges: ResizeEdge,
+        xs: &[f64],
+        ys: &[f64],
+    ) -> (Point<f64, Logical>, Size<f64, Logical>, super::FreeSnap) {
+        let (x, width, guide_x) = if edges.intersects(ResizeEdge::LEFT_RIGHT) {
+            super::snap_resize_axis(xs, pos.x, size.w, edges.contains(ResizeEdge::LEFT))
+        } else {
+            (pos.x, size.w, None)
+        };
+        let (y, height, guide_y) = if edges.intersects(ResizeEdge::TOP_BOTTOM) {
+            super::snap_resize_axis(ys, pos.y, size.h, edges.contains(ResizeEdge::TOP))
+        } else {
+            (pos.y, size.h, None)
+        };
+
+        (
+            Point::from((x, y)),
+            Size::from((width, height)),
+            super::FreeSnap {
+                x: guide_x,
+                y: guide_y,
+            },
+        )
+    }
+
     pub fn interactive_resize_begin(&mut self, window: W::Id, edges: ResizeEdge) -> bool {
         if self.interactive_resize.is_some() {
             return false;
         }
 
-        let Some((tile, _)) = self
+        let Some((tile, position)) = self
             .tiles
             .iter_mut()
             .find(|(tile, _)| tile.window().id() == &window)
@@ -508,9 +551,14 @@ impl<W: LayoutElement> FreeSpace<W> {
             return false;
         };
 
+        let original_window_size = tile.window_size();
+        let original_tile_size = tile.tile_size();
+        let original_window_position = Some(*position);
         self.interactive_resize = Some(InteractiveResize {
             window,
-            original_window_size: tile.window_size(),
+            original_window_size,
+            original_tile_size,
+            original_window_position,
             data: InteractiveResizeData { edges },
         });
 
@@ -521,61 +569,131 @@ impl<W: LayoutElement> FreeSpace<W> {
         &mut self,
         window: &W::Id,
         delta: Point<f64, Logical>,
-    ) -> bool {
+        xs: &[f64],
+        ys: &[f64],
+    ) -> (bool, super::FreeSnap) {
+        let no_snap = super::FreeSnap { x: None, y: None };
         let Some(resize) = &self.interactive_resize else {
-            return false;
+            return (false, no_snap);
         };
-
         if window != &resize.window {
-            return false;
+            return (false, no_snap);
         }
 
         let original_window_size = resize.original_window_size;
+        let original_tile_size = resize.original_tile_size;
+        let original_pos = resize.original_window_position.unwrap_or_default();
         let edges = resize.data.edges;
-
-        let Some((tile, _)) = self
-            .tiles
-            .iter_mut()
-            .find(|(tile, _)| tile.window().id() == window)
-        else {
-            return false;
+        let Some(tile) = self.tile(window) else {
+            return (false, no_snap);
         };
+        let min_size = tile.window().min_size();
+        let max_size = tile.window().max_size();
 
-        // Free windows have no working area, so sizes are absolute: resize from the original
-        // size by the pointer delta, clamped to what the window allows.
-        const MAX_PX: i32 = 100_000;
-
-        let win = tile.window_mut();
-        let min_size = win.min_size();
-        let max_size = win.max_size();
-
-        let mut width = original_window_size.w.round() as i32;
-        let mut height = original_window_size.h.round() as i32;
-
+        let border_w = original_tile_size.w - original_window_size.w;
+        let border_h = original_tile_size.h - original_window_size.h;
+        let mut tile_size = original_tile_size;
         if edges.intersects(ResizeEdge::LEFT_RIGHT) {
-            let dx = if edges.contains(ResizeEdge::LEFT) {
+            tile_size.w += if edges.contains(ResizeEdge::LEFT) {
                 -delta.x
             } else {
                 delta.x
             };
-            width = (original_window_size.w + dx).round().clamp(1., f64::from(MAX_PX)) as i32;
         }
-
         if edges.intersects(ResizeEdge::TOP_BOTTOM) {
-            let dy = if edges.contains(ResizeEdge::TOP) {
+            tile_size.h += if edges.contains(ResizeEdge::TOP) {
                 -delta.y
             } else {
                 delta.y
             };
-            height = (original_window_size.h + dy).round().clamp(1., f64::from(MAX_PX)) as i32;
         }
 
-        let width = ensure_min_max_size(width, min_size.w, max_size.w);
-        let height = ensure_min_max_size(height, min_size.h, max_size.h);
+        let client_w = ensure_min_max_size(
+            (tile_size.w - border_w).round().clamp(1., 100_000.) as i32,
+            min_size.w,
+            max_size.w,
+        );
+        let client_h = ensure_min_max_size(
+            (tile_size.h - border_h).round().clamp(1., 100_000.) as i32,
+            min_size.h,
+            max_size.h,
+        );
+        tile_size = Size::from((
+            f64::from(client_w) + border_w,
+            f64::from(client_h) + border_h,
+        ));
 
-        win.request_size_once(Size::from((width, height)), false);
+        let fixed_right = original_pos.x + original_tile_size.w;
+        let fixed_bottom = original_pos.y + original_tile_size.h;
+        let pos = Point::from((
+            if edges.contains(ResizeEdge::LEFT) {
+                fixed_right - tile_size.w
+            } else {
+                original_pos.x
+            },
+            if edges.contains(ResizeEdge::TOP) {
+                fixed_bottom - tile_size.h
+            } else {
+                original_pos.y
+            },
+        ));
 
-        true
+        let (mut pos, mut tile_size, mut snap) =
+            Self::snap_resize_geometry(pos, tile_size, edges, xs, ys);
+        let client_w = ensure_min_max_size(
+            (tile_size.w - border_w).round().clamp(1., 100_000.) as i32,
+            min_size.w,
+            max_size.w,
+        );
+        let client_h = ensure_min_max_size(
+            (tile_size.h - border_h).round().clamp(1., 100_000.) as i32,
+            min_size.h,
+            max_size.h,
+        );
+        tile_size = Size::from((
+            f64::from(client_w) + border_w,
+            f64::from(client_h) + border_h,
+        ));
+        pos.x = if edges.contains(ResizeEdge::LEFT) {
+            fixed_right - tile_size.w
+        } else {
+            original_pos.x
+        };
+        pos.y = if edges.contains(ResizeEdge::TOP) {
+            fixed_bottom - tile_size.h
+        } else {
+            original_pos.y
+        };
+
+        // Size limits can move the active edge off a snap target; don't draw a guide that no
+        // longer corresponds to the resized edge.
+        if let Some(guide) = snap.x {
+            let active = if edges.contains(ResizeEdge::LEFT) {
+                pos.x
+            } else {
+                pos.x + tile_size.w
+            };
+            if (active - guide).abs() > 0.5 {
+                snap.x = None;
+            }
+        }
+        if let Some(guide) = snap.y {
+            let active = if edges.contains(ResizeEdge::TOP) {
+                pos.y
+            } else {
+                pos.y + tile_size.h
+            };
+            if (active - guide).abs() > 0.5 {
+                snap.y = None;
+            }
+        }
+
+        if let Some(tile) = self.tile_mut(window) {
+            tile.window_mut()
+                .request_size_once(Size::from((client_w, client_h)), false);
+        }
+        self.move_to(window, pos, false);
+        (true, snap)
     }
 
     pub fn interactive_resize_end(&mut self, window: Option<&W::Id>) {

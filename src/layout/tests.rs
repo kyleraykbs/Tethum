@@ -1069,7 +1069,7 @@ fn follow_snap_centers_the_focused_window_and_pan_breaks_it() {
 }
 
 #[test]
-fn free_window_resize_uses_the_edge_bands() {
+fn free_window_resize_uses_nearest_corner_and_snaps() {
     let mut layout = check_ops([
         Op::AddOutput(1),
         Op::AddWindow {
@@ -1090,20 +1090,34 @@ fn free_window_resize_uses_the_edge_bands() {
     let edges = layout.resize_edges_under(&output, output_pos).unwrap();
     assert!(edges.contains(ResizeEdge::TOP | ResizeEdge::LEFT), "{edges:?}");
 
-    // The middle of the window still resizes, from the nearest corner: a Mod+right-click there
+    // A point near the bottom-right corner selects exactly that corner.
+    let probe = rect.loc + tile_size.to_point() - Point::from((4., 4.));
+    let output_pos = mon.ocean_to_output(layout.ocean(), probe);
+    let edges = layout.resize_edges_under(&output, output_pos).unwrap();
+    assert_eq!(edges, ResizeEdge::BOTTOM | ResizeEdge::RIGHT);
+
+    // The middle of the window still resizes from the nearest corner: a Mod+right-click there
     // must never fall through to the client.
     let middle = rect.loc + tile_size.to_point().downscale(2.);
     let output_pos = mon.ocean_to_output(layout.ocean(), middle);
     let edges = layout.resize_edges_under(&output, output_pos).unwrap();
-    assert!(
-        edges.contains(ResizeEdge::TOP | ResizeEdge::LEFT)
-            || edges.contains(ResizeEdge::TOP | ResizeEdge::RIGHT)
-            || edges.contains(ResizeEdge::BOTTOM | ResizeEdge::LEFT)
-            || edges.contains(ResizeEdge::BOTTOM | ResizeEdge::RIGHT),
-        "{edges:?}"
-    );
+    assert!(!edges.is_empty(), "middle resize press was not assigned a corner");
 
-    // A resize from the top-left corner grows by the drag delta.
+    // The double-click gestures still use single-axis side bands.
+    let side = rect.loc + Point::from((4., tile_size.h / 2.));
+    let output_pos = mon.ocean_to_output(layout.ocean(), side);
+    let gesture = layout
+        .resize_gesture_edges_under(&output, output_pos)
+        .unwrap();
+    assert_eq!(gesture, ResizeEdge::LEFT);
+    let output_pos = mon.ocean_to_output(layout.ocean(), middle);
+    let gesture = layout
+        .resize_gesture_edges_under(&output, output_pos)
+        .unwrap();
+    assert!(gesture.is_empty());
+
+    // A resize from the top-left corner grows by the drag delta and moves that corner while
+    // keeping the opposite corner fixed.
     assert!(layout.interactive_resize_begin(1, ResizeEdge::TOP | ResizeEdge::LEFT));
     assert!(layout.interactive_resize_update(&1, Point::from((-60., -40.))));
     layout.interactive_resize_end(&1);
@@ -1116,6 +1130,40 @@ fn free_window_resize_uses_the_edge_bands() {
         .requested_size()
         .unwrap();
     assert_eq!(requested, Size::from((160, 240)), "drag did not grow the window");
+    assert_eq!(layout.ocean().free().position(&1), Some(Point::from((40., 60.))));
+
+    // The right/bottom active corner snaps to another window's left edge.
+    let mut other = TestWindowParams::new(2);
+    other.bbox = Rectangle::from_size(Size::from((100, 200)));
+    let mut layout = check_ops([
+        Op::AddOutput(1),
+        Op::AddWindow {
+            params: TestWindowParams::new(1),
+        },
+        Op::AddWindow { params: other },
+    ]);
+    let first = layout.ocean().free().position(&1).unwrap();
+    layout.ocean_mut_free_move_by(&1, Point::from((100., 100.)) - first);
+    let second = layout.ocean().free().position(&2).unwrap();
+    layout.ocean_mut_free_move_by(&2, Point::from((300., 500.)) - second);
+    assert!(layout.interactive_resize_begin(1, ResizeEdge::BOTTOM | ResizeEdge::RIGHT));
+    assert!(layout.interactive_resize_update(&1, Point::from((99., 0.))));
+    assert_eq!(layout.free_snap_guides().unwrap().x, Some(300.));
+    layout.interactive_resize_end(&1);
+    assert_eq!(
+        layout.ocean().free().position(&1),
+        Some(Point::from((100., 100.)))
+    );
+    assert_eq!(
+        layout
+            .ocean()
+            .free()
+            .tile(&1)
+            .unwrap()
+            .window()
+            .requested_size(),
+        Some(Size::from((200, 200)))
+    );
     layout.verify_invariants();
 }
 

@@ -154,6 +154,8 @@ europa_render_elements! {
 pub(super) struct InteractiveResize<W: LayoutElement> {
     pub window: W::Id,
     pub original_window_size: Size<f64, Logical>,
+    pub original_tile_size: Size<f64, Logical>,
+    pub original_window_position: Option<Point<f64, Logical>>,
     pub data: InteractiveResizeData,
 }
 
