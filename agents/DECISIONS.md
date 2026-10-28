@@ -781,3 +781,11 @@
 - Measured on a live corner: outer AA rows now run 45/158/165/165/71 along the flat top edge and
   42/153 at the junction just before it; previously the junction jumped between 129 and 155 alpha.
 - Reversible: yes (f8f1e5a)
+
+## [2026-10-28] Mod+D selects the pointer's camera
+- Decision: `toggle-window-follow` receives the output under the pointer from the input layer and
+  stores it as `Layout.follow_output`. Refreshes keep centering the active window in that camera;
+  they no longer infer or transfer the target from which cameras happen to contain the window.
+- Why: monitors are cameras over one shared ocean and do not own windows. Pointer position is the
+  only unambiguous camera target for a camera-specific action.
+- Reversible: yes (1e41e93)
