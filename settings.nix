@@ -1314,6 +1314,26 @@
                     Saturation of the blurred background. Above 1.0 boosts the colour behind the blur.
                   '';
                 };
+                tint = nullable types.str // {
+                  description = ''
+                    Color mixed over the blurred background for a frosted-glass appearance.
+                  '';
+                };
+                tint-opacity = optional float-or-int 0.0 // {
+                  description = ''
+                    How strongly ${fmt.code "tint"} is mixed over the blur, from 0 (none) to 1 (full).
+                  '';
+                };
+                opacity = optional float-or-int 1.0 // {
+                  description = ''
+                    Opacity of the processed blurred background, from 0 (transparent) to 1 (opaque).
+                  '';
+                };
+                zoom-scaling = optional types.bool false // {
+                  description = ''
+                    Rebuild blur textures at the camera-zoomed output size so blur spread tracks zoom. This can reallocate the blur pyramid while zooming and is off by default.
+                  '';
+                };
               }
               // {
                 description = ''
@@ -3688,6 +3708,10 @@
           (leaf "offset" cfg.blur.offset)
           (leaf "noise" cfg.blur.noise)
           (leaf "saturation" cfg.blur.saturation)
+          (nullable leaf "tint" cfg.blur.tint)
+          (leaf "tint-opacity" cfg.blur.tint-opacity)
+          (leaf "opacity" cfg.blur.opacity)
+          (leaf "zoom-scaling" cfg.blur.zoom-scaling)
         ])
 
         (plain' "casts" [

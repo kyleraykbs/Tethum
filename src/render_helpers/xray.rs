@@ -2,8 +2,8 @@ use std::array;
 use std::cell::RefCell;
 use std::rc::Rc;
 
+use europa_config::{Color, CornerRadius};
 use glam::{Mat3, Vec2};
-use europa_config::CornerRadius;
 use smithay::backend::renderer::element::{Element, Id, RenderElement};
 use smithay::backend::renderer::gles::{
     GlesError, GlesFrame, GlesRenderer, GlesTexProgram, Uniform,
@@ -79,6 +79,9 @@ pub struct XrayElement {
     blur: bool,
     noise: f32,
     saturation: f32,
+    tint_color: Color,
+    tint_opacity: f32,
+    opacity: f32,
     bg_color: Color32F,
     program: Option<GlesTexProgram>,
 }
@@ -102,6 +105,9 @@ impl Xray {
         blur: bool,
         noise: f32,
         saturation: f32,
+        tint_color: Color,
+        tint_opacity: f32,
+        opacity: f32,
         push: &mut dyn FnMut(XrayElement),
     ) {
         let program = Shaders::get(ctx.renderer).postprocess_and_clip.clone();
@@ -200,6 +206,9 @@ impl Xray {
                     blur,
                     noise,
                     saturation,
+                    tint_color,
+                    tint_opacity,
+                    opacity,
                     bg_color: *bg_color,
                     program: program.clone(),
                 };
@@ -250,6 +259,9 @@ impl Xray {
                 blur,
                 noise,
                 saturation,
+                tint_color,
+                tint_opacity,
+                opacity,
                 bg_color: self.backdrop_color,
                 program: program.clone(),
             };
@@ -259,7 +271,7 @@ impl Xray {
 }
 
 impl XrayElement {
-    fn compute_uniforms(&self) -> [Uniform<'static>; 7] {
+    fn compute_uniforms(&self) -> [Uniform<'static>; 10] {
         [
             Uniform::new("europa_scale", self.scale),
             Uniform::new("geo_size", <[f32; 2]>::from(self.clip_geo_size)),
@@ -268,6 +280,9 @@ impl XrayElement {
             Uniform::new("noise", self.noise),
             Uniform::new("saturation", self.saturation),
             Uniform::new("bg_color", self.bg_color.components()),
+            Uniform::new("tint_color", self.tint_color.to_array_unpremul()),
+            Uniform::new("tint_opacity", self.tint_opacity),
+            Uniform::new("effect_opacity", self.opacity),
         ]
     }
 }

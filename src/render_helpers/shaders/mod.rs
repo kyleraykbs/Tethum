@@ -122,6 +122,9 @@ impl Shaders {
                     UniformName::new("noise", UniformType::_1f),
                     UniformName::new("saturation", UniformType::_1f),
                     UniformName::new("bg_color", UniformType::_4f),
+                    UniformName::new("tint_color", UniformType::_4f),
+                    UniformName::new("tint_opacity", UniformType::_1f),
+                    UniformName::new("effect_opacity", UniformType::_1f),
                 ],
             )
             .map_err(|err| {

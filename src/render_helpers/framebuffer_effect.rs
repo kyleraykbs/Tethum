@@ -1,7 +1,7 @@
 use std::cell::RefCell;
 
+use europa_config::{Color, CornerRadius};
 use glam::{Mat3, Vec2};
-use europa_config::CornerRadius;
 use smithay::backend::allocator::Fourcc;
 use smithay::backend::renderer::element::{Element, Id, RenderElement};
 use smithay::backend::renderer::gles::{
@@ -38,6 +38,9 @@ pub struct FramebufferEffectElement {
     blur_options: Option<BlurOptions>,
     noise: f32,
     saturation: f32,
+    tint_color: Color,
+    tint_opacity: f32,
+    opacity: f32,
 }
 
 #[derive(Debug)]
@@ -68,6 +71,9 @@ impl FramebufferEffect {
         blur_options: Option<BlurOptions>,
         noise: f32,
         saturation: f32,
+        tint_color: Color,
+        tint_opacity: f32,
+        opacity: f32,
     ) -> FramebufferEffectElement {
         let (clip_geo, corner_radius) = params
             .clip
@@ -89,6 +95,9 @@ impl FramebufferEffect {
             blur_options,
             noise,
             saturation,
+            tint_color,
+            tint_opacity,
+            opacity,
         }
     }
 }
@@ -98,7 +107,7 @@ impl FramebufferEffectElement {
         &self,
         crop: Rectangle<f64, Logical>,
         transform: Transform,
-    ) -> [Uniform<'static>; 7] {
+    ) -> [Uniform<'static>; 10] {
         let offset = crop.loc - (self.clip_geo.loc - self.geometry.loc);
         let offset = Vec2::new(offset.x as f32, offset.y as f32);
         let crop_size = Vec2::new(crop.size.w as f32, crop.size.h as f32);
@@ -124,6 +133,9 @@ impl FramebufferEffectElement {
             Uniform::new("noise", self.noise),
             Uniform::new("saturation", self.saturation),
             Uniform::new("bg_color", [0f32, 0., 0., 0.]),
+            Uniform::new("tint_color", self.tint_color.to_array_unpremul()),
+            Uniform::new("tint_opacity", self.tint_opacity),
+            Uniform::new("effect_opacity", self.opacity),
         ]
     }
 }
@@ -187,29 +199,23 @@ impl RenderElement<GlesRenderer> for FramebufferEffectElement {
 
             let dst = transform.transform_rect_in(clamped_dst, &output_rect.size);
 
-            // Compute size from our geometry and scale.
-            //
-            // The "correct" size is always dst.size since that's the pixel region we're actually
-            // blitting. However, using dst.size causes two undesirable things when zooming out for
-            // the overview:
-            // 1. dst.size shrinks every frame, causing a texture realloaction for every fb effect
-            //    element every frame.
-            // 2. The underlying blur visually expands. This is technically correct, since the
-            //    underlying contents shrink, but it's not what you visually expect: you expect the
-            //    blur to also shrink as the windows zoom out, to give the zooming out effect.
-            //
-            // Using size computed from geometry and scale solves both of those problems (even
-            // though there's a bit of a cost in that zoomed-out elements still blur the entire
-            // unzoomed texture size, and even though the blur ends up slightly wrong as there's two
-            // layers of texture resampling, up and back down).
-            //
-            // Here we use src.size rather than geometry directly because src takes into account
-            // cropping.
-            let size = src
-                .size
-                .to_logical(1., Transform::Normal)
-                .upscale(clamp_scale)
-                .to_physical_precise_round(self.scale);
+            // By default, size the pyramid from the unzoomed source geometry. This avoids
+            // reallocating textures while zooming out and keeps blur spread visually stable.
+            // The opt-in zoom-scaling mode instead uses the clipped destination size so the blur
+            // follows the camera zoom, at the cost of recreating textures as that size changes.
+            // Here we use src.size rather than geometry directly because src takes cropping into
+            // account.
+            let size = if self
+                .blur_options
+                .is_some_and(|options| options.zoom_scaling)
+            {
+                clamped_dst.size
+            } else {
+                src.size
+                    .to_logical(1., Transform::Normal)
+                    .upscale(clamp_scale)
+                    .to_physical_precise_round(self.scale)
+            };
             let size = transform.transform_size(size);
 
             let size = size.to_logical(1).to_buffer(1, Transform::Normal);

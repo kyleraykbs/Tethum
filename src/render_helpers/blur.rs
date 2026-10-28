@@ -26,6 +26,9 @@ pub struct Blur {
 pub struct BlurOptions {
     pub passes: u8,
     pub offset: f64,
+    /// Rebuild the blur pyramid at the camera-scaled output size. This makes blur spread track
+    /// camera zoom but can reallocate textures as the zoom changes.
+    pub zoom_scaling: bool,
 }
 
 impl From<europa_config::Blur> for BlurOptions {
@@ -33,6 +36,7 @@ impl From<europa_config::Blur> for BlurOptions {
         Self {
             passes: config.passes,
             offset: config.offset,
+            zoom_scaling: config.zoom_scaling,
         }
     }
 }

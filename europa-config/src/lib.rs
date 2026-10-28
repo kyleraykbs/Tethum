@@ -253,7 +253,7 @@ where
                 }
                 "zoom-step-interval" => {
                     let part: ZoomStepInterval = knuffel::Decode::decode_node(node, ctx)?;
-                    config.borrow_mut().zoom_step_interval = part.0.0;
+                    config.borrow_mut().zoom_step_interval = part.0.0
                 }
 
                 "layout" => {
@@ -641,6 +641,38 @@ mod tests {
     #[test]
     fn can_create_default_config() {
         let _ = Config::load_default();
+    }
+
+    #[test]
+    fn parse_blur_frosted_options() {
+        let parsed = do_parse(
+            r##"
+            blur {
+                off
+                passes 2
+                offset 2.0
+                noise 0.05
+                saturation 0.85
+                tint "#1e1e2e"
+                tint-opacity 0.25
+                opacity 0.9
+                zoom-scaling true
+            }
+            "##,
+        );
+
+        assert!(parsed.blur.off);
+        assert_eq!(parsed.blur.passes, 2);
+        assert_eq!(parsed.blur.offset, 2.0);
+        assert_eq!(parsed.blur.noise, 0.05);
+        assert_eq!(parsed.blur.saturation, 0.85);
+        assert_eq!(
+            parsed.blur.tint,
+            Color::from_rgba8_unpremul(0x1e, 0x1e, 0x2e, 255)
+        );
+        assert_eq!(parsed.blur.tint_opacity, 0.25);
+        assert_eq!(parsed.blur.opacity, 0.9);
+        assert!(parsed.blur.zoom_scaling);
     }
 
     #[test]
@@ -1709,6 +1741,15 @@ mod tests {
                 offset: 3.0,
                 noise: 0.02,
                 saturation: 1.5,
+                tint: Color {
+                    r: 0.0,
+                    g: 0.0,
+                    b: 0.0,
+                    a: 0.0,
+                },
+                tint_opacity: 0.0,
+                opacity: 1.0,
+                zoom_scaling: false,
             },
             gestures: Gestures {
                 dnd_edge_view_scroll: DndEdgeViewScroll {

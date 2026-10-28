@@ -15,7 +15,7 @@ You should preferably not be using these outputs directly. Instead, you should u
 
 The latest development version of europa, built from the source of this flake.
 
-Currently, this is commit `101d4d7-dirty`.
+Currently, this is commit `78af1a6-dirty`.
 
 > [!warning]
 > `europa` is pre-release software. There are no stability guarantees, and it may break your workflow from time to time.
@@ -497,6 +497,13 @@ Dithering applied to the blur, to hide banding in smooth gradients.
 How far the blur spreads per pass, in logical pixels.
 
 
+## `programs.europa.settings.blur.opacity`
+- type: `floating point number or signed integer`
+- default: `1.000000`
+
+Opacity of the processed blurred background, from 0 (transparent) to 1 (opaque).
+
+
 ## `programs.europa.settings.blur.passes`
 - type: `signed integer`
 - default: `3`
@@ -509,6 +516,27 @@ How many downsample/upsample passes the blur takes. More passes spread it furthe
 - default: `1.500000`
 
 Saturation of the blurred background. Above 1.0 boosts the colour behind the blur.
+
+
+## `programs.europa.settings.blur.tint`
+- type: `null or string`
+- default: `null`
+
+Color mixed over the blurred background for a frosted-glass appearance.
+
+
+## `programs.europa.settings.blur.tint-opacity`
+- type: `floating point number or signed integer`
+- default: `0.000000`
+
+How strongly `tint` is mixed over the blur, from 0 (none) to 1 (full).
+
+
+## `programs.europa.settings.blur.zoom-scaling`
+- type: `boolean`
+- default: `false`
+
+Rebuild blur textures at the camera-zoomed output size so blur spread tracks zoom. This can reallocate the blur pyramid while zooming and is off by default.
 
 
 ## `programs.europa.settings.spawn-at-startup`

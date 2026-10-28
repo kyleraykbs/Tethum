@@ -1013,6 +1013,14 @@ pub struct Blur {
     pub offset: f64,
     pub noise: f64,
     pub saturation: f64,
+    /// Color mixed over the blurred background for a frosted-glass tint.
+    pub tint: Color,
+    /// Amount of `tint` to mix over the blur, in the range 0..=1.
+    pub tint_opacity: f64,
+    /// Opacity of the processed background effect, in the range 0..=1.
+    pub opacity: f64,
+    /// Use zoomed output-sized blur textures, tracking camera zoom at additional texture cost.
+    pub zoom_scaling: bool,
 }
 
 impl Default for Blur {
@@ -1023,6 +1031,10 @@ impl Default for Blur {
             offset: 3.,
             noise: 0.02,
             saturation: 1.5,
+            tint: Color::default(),
+            tint_opacity: 0.,
+            opacity: 1.,
+            zoom_scaling: false,
         }
     }
 }
@@ -1041,6 +1053,14 @@ pub struct BlurPart {
     pub noise: Option<FloatOrInt<0, 1000>>,
     #[knuffel(child, unwrap(argument))]
     pub saturation: Option<FloatOrInt<0, 1000>>,
+    #[knuffel(child)]
+    pub tint: Option<Color>,
+    #[knuffel(child, unwrap(argument))]
+    pub tint_opacity: Option<FloatOrInt<0, 1000>>,
+    #[knuffel(child, unwrap(argument))]
+    pub opacity: Option<FloatOrInt<0, 1000>>,
+    #[knuffel(child, unwrap(argument))]
+    pub zoom_scaling: Option<bool>,
 }
 
 impl MergeWith<BlurPart> for Blur {
@@ -1050,8 +1070,15 @@ impl MergeWith<BlurPart> for Blur {
             self.off = false;
         }
 
-        merge_clone!((self, part), passes);
-        merge!((self, part), offset, noise, saturation);
+        merge_clone!((self, part), passes, tint, zoom_scaling);
+        merge!(
+            (self, part),
+            offset,
+            noise,
+            saturation,
+            tint_opacity,
+            opacity
+        );
     }
 }
 

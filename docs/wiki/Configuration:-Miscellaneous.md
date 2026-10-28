@@ -407,3 +407,29 @@ blur {
     saturation 1.5
 }
 ```
+
+#### `tint`, `tint-opacity`, and `opacity`
+
+`tint` is a CSS color mixed over the blurred background. `tint-opacity` controls the mix from
+`0` (no tint) to `1` (full tint). `opacity` controls how strongly the processed background is
+drawn over the scene.
+
+```kdl
+blur {
+    tint "#1e1e2e"
+    tint-opacity 0.25
+    opacity 0.9
+}
+```
+
+#### `zoom-scaling`
+
+When enabled, the blur texture pyramid is sized to the camera-zoomed destination. This makes the
+blur spread track camera zoom, but can recreate the textures as zoom changes. It is disabled by
+default.
+
+```kdl
+blur {
+    zoom-scaling true
+}
+```

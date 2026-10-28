@@ -6,8 +6,8 @@ use smithay::utils::{Logical, Point, Rectangle, Scale};
 use smithay::wayland::compositor::{with_states, SurfaceData};
 use wayland_server::protocol::wl_surface::WlSurface;
 
-use crate::handlers::background_effect::get_cached_blur_region;
 use crate::europa_render_elements;
+use crate::handlers::background_effect::get_cached_blur_region;
 use crate::render_helpers::blur::BlurOptions;
 use crate::render_helpers::damage::ExtraDamage;
 use crate::render_helpers::framebuffer_effect::{FramebufferEffect, FramebufferEffectElement};
@@ -179,6 +179,21 @@ impl BackgroundEffect {
             1.
         };
         let saturation = self.options.saturation.unwrap_or(saturation) as f32;
+        let tint_color = if blur {
+            self.blur_config.tint
+        } else {
+            europa_config::Color::default()
+        };
+        let tint_opacity = if blur {
+            self.blur_config.tint_opacity as f32
+        } else {
+            0.
+        };
+        let opacity = if blur {
+            self.blur_config.opacity as f32
+        } else {
+            1.
+        };
 
         if self.options.xray {
             let Some(xray) = ctx.xray else {
@@ -193,13 +208,23 @@ impl BackgroundEffect {
                 blur,
                 noise,
                 saturation,
+                tint_color,
+                tint_opacity,
+                opacity,
                 &mut |elem| push(elem.into()),
             );
         } else {
             // Render non-xray effect.
-            let elem = self
-                .nonxray
-                .render(ns, params, blur_options, noise, saturation);
+            let elem = self.nonxray.render(
+                ns,
+                params,
+                blur_options,
+                noise,
+                saturation,
+                tint_color,
+                tint_opacity,
+                opacity,
+            );
             push(elem.into());
         }
     }

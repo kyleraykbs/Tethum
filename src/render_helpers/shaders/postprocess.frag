@@ -1,6 +1,9 @@
 uniform float noise;
 uniform float saturation;
 uniform vec4 bg_color;
+uniform vec4 tint_color;
+uniform float tint_opacity;
+uniform float effect_opacity;
 
 // Sin-less white noise by David Hoskins (MIT License).
 // https://www.shadertoy.com/view/4djSRW
@@ -24,6 +27,11 @@ vec4 postprocess(vec4 color) {
         vec2 uv = gl_FragCoord.xy;
         color.rgb += (hash12(uv) - 0.5) * noise;
     }
+
+    if (tint_opacity > 0.0) {
+        color.rgb = mix(color.rgb, tint_color.rgb * color.a, clamp(tint_opacity, 0.0, 1.0));
+    }
+    color *= clamp(effect_opacity, 0.0, 1.0);
 
     // Mix bg_color behind the texture (both premultiplied alpha).
     color = color + bg_color * (1.0 - color.a);
