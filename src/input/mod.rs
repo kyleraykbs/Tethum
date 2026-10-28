@@ -1320,8 +1320,10 @@ impl State {
                 }
             }
             Action::ToggleWindowFollow => {
-                if self.europa.layout.toggle_follow_window() {
-                    self.europa.queue_redraw_all();
+                if let Some((output, _)) = self.camera_action_target() {
+                    if self.europa.layout.toggle_follow_window(&output) {
+                        self.europa.queue_redraw(&output);
+                    }
                 }
             }
             Action::ZoomCameraStepIn | Action::ZoomCameraStepOut => {

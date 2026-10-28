@@ -1023,7 +1023,7 @@ fn follow_snap_centers_the_focused_window_and_pan_breaks_it() {
     layout.ocean_mut_free_move_by(&1, Point::from((900., 400.)));
     let center = free_window_center(&layout, 1);
 
-    assert!(layout.toggle_follow_window());
+    assert!(layout.toggle_follow_window(&output));
     assert_eq!(layout.follow_target(), Some(&1));
 
     // The window center lands on the view center, at the camera's current zoom.
@@ -1052,18 +1052,18 @@ fn follow_snap_centers_the_focused_window_and_pan_breaks_it() {
     assert_eq!(layout.update_follow(), None);
 
     // The zoom is locked while snapped: a zoom event is what breaks the lock.
-    assert!(layout.toggle_follow_window());
+    assert!(layout.toggle_follow_window(&output));
     assert_eq!(layout.follow_target(), Some(&1));
     assert!(layout.zoom_camera(&output, 2., Some(Point::from((100., 100.)))));
     assert_eq!(layout.follow_target(), None);
     assert_eq!(layout.camera_zoom(&output), Some(2.));
 
     // Arming the snap resets the zoom to 1, like the middle-click reset does.
-    assert!(layout.toggle_follow_window());
+    assert!(layout.toggle_follow_window(&output));
     assert_eq!(layout.camera_zoom(&output), Some(1.));
 
     // The toggle is a toggle: pressing it again stops following.
-    assert!(layout.toggle_follow_window());
+    assert!(layout.toggle_follow_window(&output));
     assert_eq!(layout.follow_target(), None);
     layout.verify_invariants();
 }
@@ -1165,19 +1165,19 @@ fn follow_hands_the_snap_to_the_camera_showing_the_window() {
     let out1 = layout.outputs().find(|o| o.name() == "output1").cloned().unwrap();
     let out2 = layout.outputs().find(|o| o.name() == "output2").cloned().unwrap();
 
-    // Camera 1 looks at a region camera 2 cannot see.
+    // The pointer-selected camera follows even when the window moves through another camera's
+    // visible region: monitors do not own windows in the shared ocean.
     assert!(layout.pan_camera(&out1, Point::from((2400., 0.))));
     layout.ocean_mut_free_move_by(&1, Point::from((2500., 100.)));
-    assert!(layout.toggle_follow_window());
+    assert!(layout.toggle_follow_window(&out1));
     assert_eq!(layout.follow_output(), Some(&out1));
 
-    // Moving the window onto the other camera hands the snap over, and the first camera keeps
-    // the pan the snap left it at.
-    let cam1_pan = layout.monitor_for_output(&out1).unwrap().camera.pan;
+    let before = layout.monitor_for_output(&out1).unwrap().camera.pan;
     layout.ocean_mut_free_move_by(&1, Point::from((-2400., 0.)));
-    assert_eq!(layout.update_follow(), Some(out2.clone()));
-    assert_eq!(layout.follow_output(), Some(&out2));
-    assert_eq!(layout.monitor_for_output(&out1).unwrap().camera.pan, cam1_pan);
+    assert_eq!(layout.update_follow(), Some(out1.clone()));
+    assert_eq!(layout.follow_output(), Some(&out1));
+    assert_ne!(layout.monitor_for_output(&out1).unwrap().camera.pan, before);
+    assert_eq!(layout.monitor_for_output(&out2).unwrap().camera.pan, Point::from((0., 0.)));
     layout.verify_invariants();
 }
 
@@ -1194,7 +1194,7 @@ fn followed_fullscreen_window_covers_the_top_layer() {
     // Not following: windows stay under the bar, as before.
     assert!(!layout.render_above_top_layer(&output));
 
-    assert!(layout.toggle_follow_window());
+    assert!(layout.toggle_follow_window(&output));
     // A snapped but windowed window does not cover the bar.
     assert!(!layout.render_above_top_layer(&output));
 
