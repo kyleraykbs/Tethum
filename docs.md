@@ -15,7 +15,7 @@ You should preferably not be using these outputs directly. Instead, you should u
 
 The latest development version of europa, built from the source of this flake.
 
-Currently, this is commit `78af1a6-dirty`.
+Currently, this is commit `5ab4335-dirty`.
 
 > [!warning]
 > `europa` is pre-release software. There are no stability guarantees, and it may break your workflow from time to time.
@@ -487,7 +487,7 @@ Whether to blur what is drawn behind windows and layer surfaces. When false, the
 - type: `floating point number or signed integer`
 - default: `0.020000`
 
-Dithering applied to the blur, to hide banding in smooth gradients.
+Strength of the baked frosted-glass grain and surface refraction.
 
 
 ## `programs.europa.settings.blur.offset`
@@ -516,20 +516,6 @@ How many downsample/upsample passes the blur takes. More passes spread it furthe
 - default: `1.500000`
 
 Saturation of the blurred background. Above 1.0 boosts the colour behind the blur.
-
-
-## `programs.europa.settings.blur.tint`
-- type: `null or string`
-- default: `null`
-
-Color mixed over the blurred background for a frosted-glass appearance.
-
-
-## `programs.europa.settings.blur.tint-opacity`
-- type: `floating point number or signed integer`
-- default: `0.000000`
-
-How strongly `tint` is mixed over the blur, from 0 (none) to 1 (full).
 
 
 ## `programs.europa.settings.blur.zoom-scaling`

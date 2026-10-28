@@ -1,17 +1,9 @@
 uniform float noise;
 uniform float saturation;
 uniform vec4 bg_color;
-uniform vec4 tint_color;
-uniform float tint_opacity;
+uniform sampler2D grain_tex;
+uniform vec2 effect_tex_size;
 uniform float effect_opacity;
-
-// Sin-less white noise by David Hoskins (MIT License).
-// https://www.shadertoy.com/view/4djSRW
-float hash12(vec2 p) {
-    vec3 p3 = fract(vec3(p.xyx) * 0.1031);
-    p3 += dot(p3, p3.yzx + 33.33);
-    return fract((p3.x + p3.y) * p3.z);
-}
 
 vec3 saturate(vec3 color, float sat) {
     const vec3 w = vec3(0.2126, 0.7152, 0.0722);
@@ -24,13 +16,16 @@ vec4 postprocess(vec4 color) {
     }
 
     if (noise > 0.0) {
-        vec2 uv = gl_FragCoord.xy;
-        color.rgb += (hash12(uv) - 0.5) * noise;
+        // The grain is attached to the effect texture, not the screen: it scales with the window
+        // and camera zoom, like the frosted surface it represents. The source is re-sampled with
+        // a sub-pixel refraction offset from the grain's normal channels.
+        vec3 grain = texture2D(grain_tex, v_coords * effect_tex_size * (1.0 / 512.0)).rgb - 0.5;
+        vec2 texel = 1.0 / effect_tex_size;
+        vec2 warped = clamp(v_coords + grain.xy * texel * (noise * 24.0), vec2(0.0), vec2(1.0));
+        color = texture2D(tex, warped);
+        color.rgb += grain.b * noise;
     }
 
-    if (tint_opacity > 0.0) {
-        color.rgb = mix(color.rgb, tint_color.rgb * color.a, clamp(tint_opacity, 0.0, 1.0));
-    }
     color *= clamp(effect_opacity, 0.0, 1.0);
 
     // Mix bg_color behind the texture (both premultiplied alpha).

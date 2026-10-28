@@ -653,8 +653,6 @@ mod tests {
                 offset 2.0
                 noise 0.05
                 saturation 0.85
-                tint "#1e1e2e"
-                tint-opacity 0.25
                 opacity 0.9
                 zoom-scaling true
             }
@@ -666,11 +664,6 @@ mod tests {
         assert_eq!(parsed.blur.offset, 2.0);
         assert_eq!(parsed.blur.noise, 0.05);
         assert_eq!(parsed.blur.saturation, 0.85);
-        assert_eq!(
-            parsed.blur.tint,
-            Color::from_rgba8_unpremul(0x1e, 0x1e, 0x2e, 255)
-        );
-        assert_eq!(parsed.blur.tint_opacity, 0.25);
         assert_eq!(parsed.blur.opacity, 0.9);
         assert!(parsed.blur.zoom_scaling);
     }
@@ -1741,13 +1734,6 @@ mod tests {
                 offset: 3.0,
                 noise: 0.02,
                 saturation: 1.5,
-                tint: Color {
-                    r: 0.0,
-                    g: 0.0,
-                    b: 0.0,
-                    a: 0.0,
-                },
-                tint_opacity: 0.0,
                 opacity: 1.0,
                 zoom_scaling: false,
             },

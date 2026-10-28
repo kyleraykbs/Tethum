@@ -386,13 +386,12 @@ blur {
 
 #### `noise`
 
-Amount of noise to add on top of the blur.
-
-This is helpful to reduce color banding artifacts.
+Strength of the baked frosted-glass grain and its small surface refraction. The grain is a
+tileable material texture, not animated per-pixel white noise. `0` disables it.
 
 ```kdl
 blur {
-    noise 0.02
+    noise 0.05
 }
 ```
 
@@ -408,16 +407,13 @@ blur {
 }
 ```
 
-#### `tint`, `tint-opacity`, and `opacity`
+#### `opacity`
 
-`tint` is a CSS color mixed over the blurred background. `tint-opacity` controls the mix from
-`0` (no tint) to `1` (full tint). `opacity` controls how strongly the processed background is
-drawn over the scene.
+Opacity of the processed blurred background. This controls how strongly the blur is composited;
+the window still controls its own background colour and opacity.
 
 ```kdl
 blur {
-    tint "#1e1e2e"
-    tint-opacity 0.25
     opacity 0.9
 }
 ```

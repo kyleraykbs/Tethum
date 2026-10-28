@@ -1,12 +1,23 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use smithay::backend::renderer::gles::{ffi, Capability, GlesError, GlesFrame, GlesRenderer};
+use smithay::backend::allocator::Fourcc;
+use smithay::backend::renderer::gles::{
+    ffi, Capability, GlesError, GlesFrame, GlesRenderer, GlesTexture,
+};
+use smithay::backend::renderer::ImportMem;
+use smithay::utils::Size;
 
 pub struct Resources {
     pub vertices: Vec<f32>,
     pub vbos: [ffi::types::GLuint; 2],
+    /// Tileable frosted-glass grain texture, bound to unit 1 by the blur postprocess.
+    pub grain: GlesTexture,
 }
+
+const FROST_GRAIN: &[u8] = include_bytes!("../../resources/frost-grain.rgba");
+const FROST_GRAIN_SIZE: i32 = 512;
+const FROST_GRAIN_FALLBACK: [u8; 4] = [128, 128, 128, 255];
 
 static INSTANCED_VERTS: [ffi::types::GLfloat; 8] = [
     1.0, 0.0, // top right
@@ -58,6 +69,24 @@ impl Resources {
     fn create(renderer: &mut GlesRenderer) -> Result<Self, GlesError> {
         let _span = tracy_client::span!("Resources::init");
 
+        let grain = match renderer.import_memory(
+            FROST_GRAIN,
+            Fourcc::Abgr8888,
+            Size::new(FROST_GRAIN_SIZE, FROST_GRAIN_SIZE),
+            false,
+        ) {
+            Ok(texture) => texture,
+            Err(err) => {
+                warn!("error uploading frost grain texture: {err:?}");
+                renderer.import_memory(
+                    &FROST_GRAIN_FALLBACK,
+                    Fourcc::Abgr8888,
+                    Size::new(1, 1),
+                    false,
+                )?
+            }
+        };
+
         let supports_instancing = renderer.capabilities().contains(&Capability::Instancing);
         renderer.with_context(|gl| unsafe {
             let vertices: &[ffi::types::GLfloat] = if supports_instancing {
@@ -81,6 +110,7 @@ impl Resources {
             Self {
                 vertices: vec![],
                 vbos,
+                grain,
             }
         })
     }
@@ -89,6 +119,27 @@ impl Resources {
         let data = frame.egl_context().user_data();
         data.get().cloned()
     }
+}
+
+/// Bind the frosted-grain texture to texture unit 1.
+///
+/// The postprocess shader samples it through a plain `_1i` sampler uniform because Smithay's
+/// texture-program helper owns unit 0 for the effect texture.
+pub fn bind_grain(frame: &mut GlesFrame) {
+    let Some(resources) = Resources::get(frame) else {
+        return;
+    };
+    let tex_id = resources.borrow().grain.tex_id();
+
+    let _ = frame.with_context(|gl| unsafe {
+        gl.ActiveTexture(ffi::TEXTURE1);
+        gl.BindTexture(ffi::TEXTURE_2D, tex_id);
+        gl.TexParameteri(ffi::TEXTURE_2D, ffi::TEXTURE_MIN_FILTER, ffi::LINEAR as i32);
+        gl.TexParameteri(ffi::TEXTURE_2D, ffi::TEXTURE_MAG_FILTER, ffi::LINEAR as i32);
+        gl.TexParameteri(ffi::TEXTURE_2D, ffi::TEXTURE_WRAP_S, ffi::REPEAT as i32);
+        gl.TexParameteri(ffi::TEXTURE_2D, ffi::TEXTURE_WRAP_T, ffi::REPEAT as i32);
+        gl.ActiveTexture(ffi::TEXTURE0);
+    });
 }
 
 pub fn init(renderer: &mut GlesRenderer) {

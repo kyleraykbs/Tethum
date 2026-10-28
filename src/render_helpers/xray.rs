@@ -2,14 +2,14 @@ use std::array;
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use europa_config::{Color, CornerRadius};
+use europa_config::CornerRadius;
 use glam::{Mat3, Vec2};
 use smithay::backend::renderer::element::{Element, Id, RenderElement};
 use smithay::backend::renderer::gles::{
     GlesError, GlesFrame, GlesRenderer, GlesTexProgram, Uniform,
 };
 use smithay::backend::renderer::utils::{CommitCounter, OpaqueRegions};
-use smithay::backend::renderer::Color32F;
+use smithay::backend::renderer::{Color32F, Texture as _};
 use smithay::utils::user_data::UserDataMap;
 use smithay::utils::{Buffer, Logical, Physical, Point, Rectangle, Scale, Size, Transform};
 
@@ -17,6 +17,7 @@ use crate::backend::tty::{TtyFrame, TtyRenderer, TtyRendererError};
 use crate::render_helpers::background_effect::RenderParams;
 use crate::render_helpers::effect_buffer::EffectBuffer;
 use crate::render_helpers::renderer::AsGlesFrame as _;
+use crate::render_helpers::resources;
 use crate::render_helpers::shaders::{mat3_uniform, Shaders};
 use crate::render_helpers::{RenderCtx, RenderTarget};
 use crate::utils::region::TransformedRegion;
@@ -79,8 +80,6 @@ pub struct XrayElement {
     blur: bool,
     noise: f32,
     saturation: f32,
-    tint_color: Color,
-    tint_opacity: f32,
     opacity: f32,
     bg_color: Color32F,
     program: Option<GlesTexProgram>,
@@ -105,8 +104,6 @@ impl Xray {
         blur: bool,
         noise: f32,
         saturation: f32,
-        tint_color: Color,
-        tint_opacity: f32,
         opacity: f32,
         push: &mut dyn FnMut(XrayElement),
     ) {
@@ -206,8 +203,6 @@ impl Xray {
                     blur,
                     noise,
                     saturation,
-                    tint_color,
-                    tint_opacity,
                     opacity,
                     bg_color: *bg_color,
                     program: program.clone(),
@@ -259,8 +254,6 @@ impl Xray {
                 blur,
                 noise,
                 saturation,
-                tint_color,
-                tint_opacity,
                 opacity,
                 bg_color: self.backdrop_color,
                 program: program.clone(),
@@ -271,7 +264,7 @@ impl Xray {
 }
 
 impl XrayElement {
-    fn compute_uniforms(&self) -> [Uniform<'static>; 10] {
+    fn compute_uniforms(&self, texture_size: Vec2) -> [Uniform<'static>; 10] {
         [
             Uniform::new("europa_scale", self.scale),
             Uniform::new("geo_size", <[f32; 2]>::from(self.clip_geo_size)),
@@ -280,8 +273,8 @@ impl XrayElement {
             Uniform::new("noise", self.noise),
             Uniform::new("saturation", self.saturation),
             Uniform::new("bg_color", self.bg_color.components()),
-            Uniform::new("tint_color", self.tint_color.to_array_unpremul()),
-            Uniform::new("tint_opacity", self.tint_opacity),
+            Uniform::new("grain_tex", 1i32),
+            Uniform::new("effect_tex_size", (texture_size.x, texture_size.y)),
             Uniform::new("effect_opacity", self.opacity),
         ]
     }
@@ -354,7 +347,15 @@ impl RenderElement<GlesRenderer> for XrayElement {
             damage
         };
 
-        let uniforms = self.program.is_some().then(|| self.compute_uniforms());
+        let texture_size = texture.size();
+        let texture_size = Vec2::new(texture_size.w as f32, texture_size.h as f32);
+        if self.program.is_some() {
+            resources::bind_grain(frame);
+        }
+        let uniforms = self
+            .program
+            .is_some()
+            .then(|| self.compute_uniforms(texture_size));
         let uniforms = uniforms.as_ref().map_or(&[][..], |x| &x[..]);
 
         frame.render_texture_from_to(

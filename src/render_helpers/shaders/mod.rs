@@ -122,8 +122,8 @@ impl Shaders {
                     UniformName::new("noise", UniformType::_1f),
                     UniformName::new("saturation", UniformType::_1f),
                     UniformName::new("bg_color", UniformType::_4f),
-                    UniformName::new("tint_color", UniformType::_4f),
-                    UniformName::new("tint_opacity", UniformType::_1f),
+                    UniformName::new("grain_tex", UniformType::_1i),
+                    UniformName::new("effect_tex_size", UniformType::_2f),
                     UniformName::new("effect_opacity", UniformType::_1f),
                 ],
             )

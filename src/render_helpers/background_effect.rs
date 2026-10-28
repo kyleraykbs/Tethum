@@ -179,16 +179,6 @@ impl BackgroundEffect {
             1.
         };
         let saturation = self.options.saturation.unwrap_or(saturation) as f32;
-        let tint_color = if blur {
-            self.blur_config.tint
-        } else {
-            europa_config::Color::default()
-        };
-        let tint_opacity = if blur {
-            self.blur_config.tint_opacity as f32
-        } else {
-            0.
-        };
         let opacity = if blur {
             self.blur_config.opacity as f32
         } else {
@@ -208,8 +198,6 @@ impl BackgroundEffect {
                 blur,
                 noise,
                 saturation,
-                tint_color,
-                tint_opacity,
                 opacity,
                 &mut |elem| push(elem.into()),
             );
@@ -221,8 +209,6 @@ impl BackgroundEffect {
                 blur_options,
                 noise,
                 saturation,
-                tint_color,
-                tint_opacity,
                 opacity,
             );
             push(elem.into());

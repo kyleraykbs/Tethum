@@ -1,6 +1,6 @@
 use std::cell::RefCell;
 
-use europa_config::{Color, CornerRadius};
+use europa_config::CornerRadius;
 use glam::{Mat3, Vec2};
 use smithay::backend::allocator::Fourcc;
 use smithay::backend::renderer::element::{Element, Id, RenderElement};
@@ -17,6 +17,7 @@ use crate::backend::tty::{TtyFrame, TtyRenderer, TtyRendererError};
 use crate::render_helpers::background_effect::RenderParams;
 use crate::render_helpers::blur::{Blur, BlurOptions};
 use crate::render_helpers::renderer::AsGlesFrame as _;
+use crate::render_helpers::resources;
 use crate::render_helpers::shaders::{mat3_uniform, Shaders};
 use crate::utils::region::TransformedRegion;
 
@@ -38,8 +39,6 @@ pub struct FramebufferEffectElement {
     blur_options: Option<BlurOptions>,
     noise: f32,
     saturation: f32,
-    tint_color: Color,
-    tint_opacity: f32,
     opacity: f32,
 }
 
@@ -71,8 +70,6 @@ impl FramebufferEffect {
         blur_options: Option<BlurOptions>,
         noise: f32,
         saturation: f32,
-        tint_color: Color,
-        tint_opacity: f32,
         opacity: f32,
     ) -> FramebufferEffectElement {
         let (clip_geo, corner_radius) = params
@@ -95,8 +92,6 @@ impl FramebufferEffect {
             blur_options,
             noise,
             saturation,
-            tint_color,
-            tint_opacity,
             opacity,
         }
     }
@@ -107,6 +102,7 @@ impl FramebufferEffectElement {
         &self,
         crop: Rectangle<f64, Logical>,
         transform: Transform,
+        texture_size: Vec2,
     ) -> [Uniform<'static>; 10] {
         let offset = crop.loc - (self.clip_geo.loc - self.geometry.loc);
         let offset = Vec2::new(offset.x as f32, offset.y as f32);
@@ -133,8 +129,8 @@ impl FramebufferEffectElement {
             Uniform::new("noise", self.noise),
             Uniform::new("saturation", self.saturation),
             Uniform::new("bg_color", [0f32, 0., 0., 0.]),
-            Uniform::new("tint_color", self.tint_color.to_array_unpremul()),
-            Uniform::new("tint_opacity", self.tint_opacity),
+            Uniform::new("grain_tex", 1i32),
+            Uniform::new("effect_tex_size", (texture_size.x, texture_size.y)),
             Uniform::new("effect_opacity", self.opacity),
         ]
     }
@@ -395,9 +391,14 @@ impl RenderElement<GlesRenderer> for FramebufferEffectElement {
         );
 
         let program = Shaders::get_from_frame(frame).postprocess_and_clip.clone();
+        let texture_size = texture.size();
+        let texture_size = Vec2::new(texture_size.w as f32, texture_size.h as f32);
+        if program.is_some() {
+            resources::bind_grain(frame);
+        }
         let uniforms = program
             .is_some()
-            .then(|| self.compute_uniforms(crop, frame.transformation()));
+            .then(|| self.compute_uniforms(crop, frame.transformation(), texture_size));
         let uniforms = uniforms.as_ref().map_or(&[][..], |x| &x[..]);
 
         frame.render_texture_from_to(
