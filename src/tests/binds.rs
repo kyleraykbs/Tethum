@@ -458,6 +458,47 @@ fn inhibiting_by_rule() {
 }
 
 #[test]
+fn inhibiting_by_rule_off_overrides_protocol_inhibitor() {
+    let config = "
+    window-rule {
+        inhibit-shortcuts false
+    }
+    binds {
+        Q { close-window; }
+    }
+    ";
+
+    let (mut f, id, surface) = set_up(config);
+
+    // Apps like Discord grab shortcuts for themselves (Electron globalShortcut); the rule keeps the
+    // compositor's binds working instead of forwarding every key to them.
+    let _inhibitor = f.client(id).state.inhibit_shortcuts(&surface);
+    f.roundtrip(id);
+
+    assert_snapshot!(
+        run_f(&mut f, id, &surface, "+LatQ -LatQ"),
+        @"
+    +AD01  24 XK_q
+        europa test-action
+    -AD01  24 XK_q
+    "
+    );
+
+    // The toggle still lets the user hand shortcuts back to the window.
+    f.europa_state()
+        .do_action(Action::ToggleKeyboardShortcutsInhibit, true);
+    assert_snapshot!(
+        run_f(&mut f, id, &surface, "+LatQ -LatQ"),
+        @"
+    +AD01  24 XK_q
+        surface key pressed: 16
+    -AD01  24 XK_q
+        surface key released: 16
+    "
+    );
+}
+
+#[test]
 fn inhibiting_by_toggle() {
     let config = "
     binds {

@@ -2811,6 +2811,8 @@
                         This is like the window requesting a keyboard shortcuts inhibitor itself, except the decision lives in the config instead of the app.
 
                         While the window is focused, all binds with the default `allow-inhibiting=true` are passed to the window. The `toggle-keyboard-shortcuts-inhibit` action toggles this inhibition off and on; it resets to on when the window regains focus.
+
+                        Setting this to `false` also overrides an inhibitor the app requests for itself through the `zwp_keyboard_shortcuts_inhibit_manager_v1` protocol. That is what makes compositor binds work in apps that grab shortcuts for their own hotkeys, like Discord, browsers and games.
                       '';
                     };
 

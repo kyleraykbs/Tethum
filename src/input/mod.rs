@@ -424,6 +424,18 @@ impl State {
     }
 
     fn is_inhibiting_shortcuts(&self) -> bool {
+        let focused = self.europa.layout.focus();
+
+        // An explicit `inhibit-shortcuts false` rule wins over the app's own request. Apps that
+        // grab shortcuts for themselves (Discord/vesktop, browsers, games through globalShortcut or
+        // the protocol) otherwise disable every compositor bind while they are focused.
+        if let Some(mapped) = focused {
+            if mapped.rules().inhibit_shortcuts == Some(false) {
+                // Only the user toggling it back on inhibits.
+                return self.europa.inhibit_shortcuts_toggled.contains(&mapped.id());
+            }
+        }
+
         // Protocol-based inhibitor (app requested via Wayland protocol).
         let protocol_inhibit = self
             .europa
@@ -440,7 +452,7 @@ impl State {
             return true;
         }
 
-        if let Some(mapped) = self.europa.layout.focus() {
+        if let Some(mapped) = focused {
             // Rule-based inhibitor, unless the user toggled it off.
             if mapped.rules().inhibit_shortcuts == Some(true) {
                 return !self.europa.rule_inhibit_disabled.contains(&mapped.id());
@@ -933,12 +945,26 @@ impl State {
                 }
             }
             Action::ToggleKeyboardShortcutsInhibit => {
+                // A window whose rule opts out of inhibition ignores the app's own inhibitor, so
+                // the toggle has to drive the compositor-side one instead.
+                let rule_opt_out = self
+                    .europa
+                    .layout
+                    .focus()
+                    .is_some_and(|mapped| mapped.rules().inhibit_shortcuts == Some(false));
+
                 // First try the protocol-based inhibitor.
-                if let Some(inhibitor) = self.europa.keyboard_focus.surface().and_then(|surface| {
-                    self.europa
-                        .keyboard_shortcuts_inhibiting_surfaces
-                        .get(surface)
-                }) {
+                if let Some(inhibitor) = self
+                    .europa
+                    .keyboard_focus
+                    .surface()
+                    .and_then(|surface| {
+                        self.europa
+                            .keyboard_shortcuts_inhibiting_surfaces
+                            .get(surface)
+                    })
+                    .filter(|_| !rule_opt_out)
+                {
                     if inhibitor.is_active() {
                         inhibitor.inactivate();
                     } else {
