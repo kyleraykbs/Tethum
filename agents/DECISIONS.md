@@ -816,3 +816,19 @@
   rsn8887/themaister sharp-bilinear look — hard pixel edges with ~1px softness — and described it
   as "supersample 2-3x then bilinear down".
 - Reversible: yes (drop the wrapper and restore the Nearest branch in `Europa::render`)
+
+## [2026-11-14] A rule's inhibit-shortcuts false beats the app's own inhibitor
+- Decision: in `State::is_inhibiting_shortcuts`, a focused window whose resolved
+  `inhibit-shortcuts` is `Some(false)` ignores the protocol inhibitor it requested through
+  `zwp_keyboard_shortcuts_inhibit_manager_v1`; only the user's compositor-side toggle
+  (`inhibit_shortcuts_toggled`, driven by `toggle-keyboard-shortcuts-inhibit`) can hand it the
+  keys. A `Some(true)` rule keeps its existing meaning and still wins if it comes later,
+  because `ResolvedWindowRules::compute` applies rules in order.
+- Why: Discord/Electron (`globalShortcut`), browsers and games request the protocol inhibitor and
+  silently disabled every compositor bind while focused, including Mod+R. Kyle wants the
+  compositor's mod key to always respond; his config opts every window out with one catch-all
+  rule, while the nested-compositor `app-id ^europa$` rule sets it back to true afterwards.
+- Known wart: the compositor-side toggle is not cleared when the window regains focus, so
+  Mod+Escape in that window stays latched until it is pressed again (the option docs say it
+  should reset).
+- Reversible: yes (drop the early return in `is_inhibiting_shortcuts`)
