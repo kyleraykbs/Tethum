@@ -639,3 +639,48 @@ fn layouts() {
     "
     );
 }
+
+#[test]
+fn inhibiting_by_toggle_resets_on_refocus() {
+    let (mut f, id, surface) = set_up(
+        "
+    binds {
+        Q { close-window; }
+    }
+    ",
+    );
+
+    // The toggle hands the focused window the keys.
+    f.europa_state()
+        .do_action(Action::ToggleKeyboardShortcutsInhibit, true);
+    assert_snapshot!(
+        run_f(&mut f, id, &surface, "+LatQ -LatQ"),
+        @"
+    +AD01  24 XK_q
+        surface key pressed: 16
+    -AD01  24 XK_q
+        surface key released: 16
+    "
+    );
+
+    // Focus away (the overview takes keyboard focus) and back. The hand-off must end with the
+    // focus change; otherwise one Mod+Escape latches the window into stealing every bind.
+    f.europa().layout.toggle_overview();
+    f.europa_state().update_keyboard_focus();
+    f.roundtrip(id);
+    f.europa().layout.toggle_overview();
+    f.europa_state().update_keyboard_focus();
+    f.roundtrip(id);
+
+    // Drop the focus-change keyboard events so the snapshot only covers the key press.
+    let _ = f.client(id).state.recent_keyboard_events(&surface);
+
+    assert_snapshot!(
+        run_f(&mut f, id, &surface, "+LatQ -LatQ"),
+        @"
+    +AD01  24 XK_q
+        europa test-action
+    -AD01  24 XK_q
+    "
+    );
+}

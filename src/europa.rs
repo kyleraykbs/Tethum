@@ -1443,6 +1443,10 @@ impl State {
                         self.europa.rule_inhibit_disabled.remove(&mapped.id());
                     }
 
+                    // The manual toggle is momentary too: a window must not keep stealing the
+                    // compositor's binds after it regains focus, or one Mod+Escape latches it.
+                    self.europa.inhibit_shortcuts_toggled.remove(&mapped.id());
+
                     // If `mapped` does not have a focus timestamp, then the window is newly
                     // created/mapped and a timestamp is unconditionally created.
                     //
