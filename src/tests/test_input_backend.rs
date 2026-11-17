@@ -1,8 +1,9 @@
 use smithay::backend::input::{
     Device, DeviceCapability, Event, InputBackend, InputTime, KeyState, KeyboardKeyEvent, Keycode,
-    UnusedEvent,
+    PointerMotionEvent, UnusedEvent,
 };
 use smithay::output::Output;
+use smithay::utils::{Logical, Point};
 
 use crate::input::backend_ext::EuropaInputDevice;
 
@@ -18,13 +19,18 @@ pub struct TestKeyboardKeyEvent {
     pub count: u32,
 }
 
+pub struct TestPointerMotionEvent {
+    pub time: InputTime,
+    pub delta: Point<f64, Logical>,
+}
+
 impl InputBackend for TestInputBackend {
     type Device = TestInputDevice;
 
     type KeyboardKeyEvent = TestKeyboardKeyEvent;
     type PointerAxisEvent = UnusedEvent;
     type PointerButtonEvent = UnusedEvent;
-    type PointerMotionEvent = UnusedEvent;
+    type PointerMotionEvent = TestPointerMotionEvent;
     type PointerMotionAbsoluteEvent = UnusedEvent;
 
     type GestureSwipeBeginEvent = UnusedEvent;
@@ -100,5 +106,33 @@ impl KeyboardKeyEvent<TestInputBackend> for TestKeyboardKeyEvent {
 
     fn count(&self) -> u32 {
         self.count
+    }
+}
+
+impl Event<TestInputBackend> for TestPointerMotionEvent {
+    fn time(&self) -> InputTime {
+        self.time
+    }
+
+    fn device(&self) -> <TestInputBackend as InputBackend>::Device {
+        TestInputDevice
+    }
+}
+
+impl PointerMotionEvent<TestInputBackend> for TestPointerMotionEvent {
+    fn delta_x(&self) -> f64 {
+        self.delta.x
+    }
+
+    fn delta_y(&self) -> f64 {
+        self.delta.y
+    }
+
+    fn delta_x_unaccel(&self) -> f64 {
+        self.delta.x
+    }
+
+    fn delta_y_unaccel(&self) -> f64 {
+        self.delta.y
     }
 }

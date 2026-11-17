@@ -12,6 +12,8 @@ use calloop_wayland_source::WaylandSource;
 use single_pixel_buffer::v1::client::wp_single_pixel_buffer_manager_v1::WpSinglePixelBufferManagerV1;
 use smithay::reexports::wayland_protocols::wp::keyboard_shortcuts_inhibit::zv1::client::zwp_keyboard_shortcuts_inhibit_manager_v1::ZwpKeyboardShortcutsInhibitManagerV1;
 use smithay::reexports::wayland_protocols::wp::keyboard_shortcuts_inhibit::zv1::client::zwp_keyboard_shortcuts_inhibitor_v1::{self, ZwpKeyboardShortcutsInhibitorV1};
+use smithay::reexports::wayland_protocols::wp::pointer_constraints::zv1::client::zwp_locked_pointer_v1::{self, ZwpLockedPointerV1};
+use smithay::reexports::wayland_protocols::wp::pointer_constraints::zv1::client::zwp_pointer_constraints_v1::{self as pointer_constraints, ZwpPointerConstraintsV1};
 use smithay::reexports::wayland_protocols::wp::single_pixel_buffer;
 use smithay::reexports::wayland_protocols::wp::viewporter::client::wp_viewport::WpViewport;
 use smithay::reexports::wayland_protocols::wp::viewporter::client::wp_viewporter::WpViewporter;
@@ -34,6 +36,7 @@ use wayland_client::protocol::wl_compositor::WlCompositor;
 use wayland_client::protocol::wl_display::WlDisplay;
 use wayland_client::protocol::wl_keyboard::{self, WlKeyboard};
 use wayland_client::protocol::wl_output::{self, WlOutput};
+use wayland_client::protocol::wl_pointer::{self, WlPointer};
 use wayland_client::protocol::wl_registry::{self, WlRegistry};
 use wayland_client::protocol::wl_seat::{self, WlSeat};
 use wayland_client::protocol::wl_surface::{self, WlSurface};
@@ -65,6 +68,8 @@ pub struct State {
     pub spbm: Option<WpSinglePixelBufferManagerV1>,
     pub viewporter: Option<WpViewporter>,
     pub ksim: Option<ZwpKeyboardShortcutsInhibitManagerV1>,
+    pub pcm: Option<ZwpPointerConstraintsV1>,
+    pub pointer_locked: bool,
 
     pub windows: Vec<Window>,
     pub layers: Vec<LayerSurface>,
@@ -101,6 +106,7 @@ pub struct LayerSurface {
 #[derive(Debug, Default)]
 pub struct Seat {
     pub keyboard: Option<Keyboard>,
+    pub pointer: Option<WlPointer>,
 }
 
 #[derive(Debug)]
@@ -265,6 +271,8 @@ impl Client {
             spbm: None,
             viewporter: None,
             ksim: None,
+            pcm: None,
+            pointer_locked: false,
             windows: Vec::new(),
             layers: Vec::new(),
         };
@@ -429,6 +437,23 @@ impl State {
         let ksim = self.ksim.as_ref().unwrap();
         let seat = self.seats.keys().next().unwrap();
         ksim.inhibit_shortcuts(surface, seat, &self.qh, ())
+    }
+
+    pub fn lock_pointer(&mut self, surface: &WlSurface) -> ZwpLockedPointerV1 {
+        let qh = self.qh.clone();
+        let (seat, data) = self.seats.iter_mut().next().unwrap();
+        let pointer = data
+            .pointer
+            .get_or_insert_with(|| seat.get_pointer(&qh, seat.clone()));
+        let pcm = self.pcm.as_ref().unwrap();
+        pcm.lock_pointer(
+            surface,
+            pointer,
+            None,
+            pointer_constraints::Lifetime::Persistent,
+            &qh,
+            (),
+        )
     }
 }
 
@@ -655,6 +680,9 @@ impl Dispatch<WlRegistry, ()> for State {
                         ZwpKeyboardShortcutsInhibitManagerV1::interface().version,
                     );
                     state.ksim = Some(registry.bind(name, version, qh, ()));
+                } else if interface == ZwpPointerConstraintsV1::interface().name {
+                    let version = min(version, ZwpPointerConstraintsV1::interface().version);
+                    state.pcm = Some(registry.bind(name, version, qh, ()));
                 }
 
                 let global = Global {
@@ -706,6 +734,10 @@ impl Dispatch<WlSeat, ()> for State {
             wl_seat::Event::Capabilities { capabilities } => {
                 let capabilities = capabilities.into_result().unwrap();
                 let data = state.seats.get_mut(seat).unwrap();
+
+                if capabilities.contains(wl_seat::Capability::Pointer) && data.pointer.is_none() {
+                    data.pointer = Some(seat.get_pointer(qh, seat.clone()));
+                }
 
                 if capabilities.contains(wl_seat::Capability::Keyboard) {
                     if data.keyboard.is_none() {
@@ -1040,5 +1072,47 @@ impl Dispatch<ZwpKeyboardShortcutsInhibitorV1, ()> for State {
             zwp_keyboard_shortcuts_inhibitor_v1::Event::Inactive => (),
             _ => unreachable!(),
         }
+    }
+}
+
+impl Dispatch<ZwpPointerConstraintsV1, ()> for State {
+    fn event(
+        _state: &mut Self,
+        _proxy: &ZwpPointerConstraintsV1,
+        _event: <ZwpPointerConstraintsV1 as wayland_client::Proxy>::Event,
+        _data: &(),
+        _conn: &Connection,
+        _qhandle: &QueueHandle<Self>,
+    ) {
+        unreachable!()
+    }
+}
+
+impl Dispatch<ZwpLockedPointerV1, ()> for State {
+    fn event(
+        _state: &mut Self,
+        _proxy: &ZwpLockedPointerV1,
+        event: <ZwpLockedPointerV1 as wayland_client::Proxy>::Event,
+        _data: &(),
+        _conn: &Connection,
+        _qhandle: &QueueHandle<Self>,
+    ) {
+        match event {
+            zwp_locked_pointer_v1::Event::Locked => _state.pointer_locked = true,
+            zwp_locked_pointer_v1::Event::Unlocked => _state.pointer_locked = false,
+            _ => unreachable!(),
+        }
+    }
+}
+
+impl Dispatch<WlPointer, WlSeat> for State {
+    fn event(
+        _state: &mut Self,
+        _proxy: &WlPointer,
+        _event: <WlPointer as wayland_client::Proxy>::Event,
+        _seat: &WlSeat,
+        _conn: &Connection,
+        _qhandle: &QueueHandle<Self>,
+    ) {
     }
 }
