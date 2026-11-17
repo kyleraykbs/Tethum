@@ -828,7 +828,7 @@
   silently disabled every compositor bind while focused, including Mod+R. Kyle wants the
   compositor's mod key to always respond; his config opts every window out with one catch-all
   rule, while the nested-compositor `app-id ^europa$` rule sets it back to true afterwards.
-- Known wart: the compositor-side toggle is not cleared when the window regains focus, so
-  Mod+Escape in that window stays latched until it is pressed again (the option docs say it
-  should reset).
+- The compositor-side toggle is cleared when the window regains focus (`8f0b524`): one Mod+Escape
+  must not latch a window into taking every bind. The option docs already promised this reset;
+  the code now matches. Rule=true windows keep the same reset through `rule_inhibit_disabled`.
 - Reversible: yes (drop the early return in `is_inhibiting_shortcuts`)
