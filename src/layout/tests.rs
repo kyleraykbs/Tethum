@@ -1168,6 +1168,33 @@ fn free_window_resize_uses_nearest_corner_and_snaps() {
 }
 
 #[test]
+fn closing_a_free_window_mid_resize_frees_later_resizes() {
+    let mut layout = check_ops([
+        Op::AddOutput(1),
+        Op::AddWindow {
+            params: TestWindowParams::new(1),
+        },
+        Op::AddWindow {
+            params: TestWindowParams::new(2),
+        },
+    ]);
+
+    // Start resizing window 1, then close it before the resize ends — what happens when an app
+    // exits or a dialog dismisses itself mid-drag.
+    assert!(layout.interactive_resize_begin(1, ResizeEdge::BOTTOM | ResizeEdge::RIGHT));
+    layout.remove_window(&1, Transaction::new());
+
+    // The free space must not stay wedged: another window can still begin a resize. Before the
+    // fix this returned false forever, because the interactive resize was never cleared.
+    assert!(
+        layout.interactive_resize_begin(2, ResizeEdge::BOTTOM | ResizeEdge::RIGHT),
+        "the free space stayed wedged in a resize after the resized window closed"
+    );
+    layout.interactive_resize_end(&2);
+    layout.verify_invariants();
+}
+
+#[test]
 fn middle_click_reset_centers_the_clicked_ocean_point() {
     let mut layout = check_ops([
         Op::AddOutput(1),

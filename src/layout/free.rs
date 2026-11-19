@@ -280,6 +280,13 @@ impl<W: LayoutElement> FreeSpace<W> {
         let idx = self.idx_of(id)?;
         let (tile, _) = self.tiles.remove(idx);
 
+        // End any interactive resize of this window here. The resize grab's own
+        // `interactive_resize_end` is routed through `Layout` and gated on the window still being
+        // present, so a window that goes away mid-resize (an app exiting, a dialog dismissing
+        // itself) would otherwise leave the free space wedged in a resizing state and refuse to
+        // begin every later resize.
+        self.interactive_resize_end(Some(id));
+
         if self.active_window_id.as_ref() == Some(id) {
             self.active_window_id = self.tiles.first().map(|(tile, _)| tile.window().id().clone());
         }
