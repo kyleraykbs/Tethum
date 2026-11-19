@@ -130,6 +130,7 @@ impl Shaders {
                     UniformName::new("grain_tex", UniformType::_1i),
                     UniformName::new("effect_tex_size", UniformType::_2f),
                     UniformName::new("effect_opacity", UniformType::_1f),
+                    UniformName::new("grain_offset", UniformType::_2f),
                     UniformName::new("sharp_tex_size", UniformType::_2f),
                     UniformName::new("sharp_scale", UniformType::_2f),
                 ],

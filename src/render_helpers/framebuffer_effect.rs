@@ -11,7 +11,7 @@ use smithay::backend::renderer::utils::CommitCounter;
 use smithay::backend::renderer::{Frame as _, FrameContext, Offscreen, Texture as _};
 use smithay::gpu_span_location;
 use smithay::utils::user_data::UserDataMap;
-use smithay::utils::{Buffer, Logical, Physical, Rectangle, Scale, Transform};
+use smithay::utils::{Buffer, Logical, Physical, Point, Rectangle, Scale, Size, Transform};
 
 use crate::backend::tty::{TtyFrame, TtyRenderer, TtyRendererError};
 use crate::render_helpers::background_effect::RenderParams;
@@ -103,7 +103,8 @@ impl FramebufferEffectElement {
         crop: Rectangle<f64, Logical>,
         transform: Transform,
         texture_size: Vec2,
-    ) -> [Uniform<'static>; 12] {
+        grain_offset: Vec2,
+    ) -> [Uniform<'static>; 13] {
         let offset = crop.loc - (self.clip_geo.loc - self.geometry.loc);
         let offset = Vec2::new(offset.x as f32, offset.y as f32);
         let crop_size = Vec2::new(crop.size.w as f32, crop.size.h as f32);
@@ -132,6 +133,7 @@ impl FramebufferEffectElement {
             Uniform::new("grain_tex", 1i32),
             Uniform::new("effect_tex_size", (texture_size.x, texture_size.y)),
             Uniform::new("effect_opacity", self.opacity),
+            Uniform::new("grain_offset", (grain_offset.x, grain_offset.y)),
             // Framebuffer effects sample their own intermediate texture; sharp bilinear is for
             // client surface content only, so keep it disabled here.
             Uniform::new("sharp_tex_size", (1f32, 1.)),
@@ -397,12 +399,13 @@ impl RenderElement<GlesRenderer> for FramebufferEffectElement {
         let program = Shaders::get_from_frame(frame).postprocess_and_clip.clone();
         let texture_size = texture.size();
         let texture_size = Vec2::new(texture_size.w as f32, texture_size.h as f32);
+        let grain_offset = clamp_grain_offset(clamp_offset, texture.size(), clamped_dst.size);
         if program.is_some() {
             resources::bind_grain(frame);
         }
-        let uniforms = program
-            .is_some()
-            .then(|| self.compute_uniforms(crop, frame.transformation(), texture_size));
+        let uniforms = program.is_some().then(|| {
+            self.compute_uniforms(crop, frame.transformation(), texture_size, grain_offset)
+        });
         let uniforms = uniforms.as_ref().map_or(&[][..], |x| &x[..]);
 
         frame.render_texture_from_to(
@@ -464,5 +467,52 @@ impl Inner {
             intermediate: None,
             subregion_damage: Vec::new(),
         }
+    }
+}
+
+/// Texel offset that keeps the frost grain anchored to the element.
+///
+/// The effect texture only covers the part of the element that is on screen, so its origin is the
+/// clamped rect, not the element. `v_coords * effect_tex_size` addresses that texture; adding the
+/// clamp offset expressed in texels moves the grain back onto the element, so panning a camera across
+/// a partially off-screen window no longer drags the pattern along with the view.
+fn clamp_grain_offset(
+    clamp_offset: Point<i32, Physical>,
+    texture: Size<i32, Buffer>,
+    clamped: Size<i32, Physical>,
+) -> Vec2 {
+    let texels_per_pixel = Vec2::new(
+        texture.w as f32 / clamped.w as f32,
+        texture.h as f32 / clamped.h as f32,
+    );
+    Vec2::new(clamp_offset.x as f32, clamp_offset.y as f32) * texels_per_pixel
+}
+
+#[cfg(test)]
+mod tests {
+    use super::clamp_grain_offset;
+    use glam::Vec2;
+    use smithay::utils::{Buffer, Physical, Point, Size};
+
+    #[test]
+    fn grain_offset_is_zero_without_clamping() {
+        let offset = clamp_grain_offset(
+            Point::from((0, 0)),
+            Size::<i32, Buffer>::from((800, 466)),
+            Size::<i32, Physical>::from((800, 466)),
+        );
+        assert_eq!(offset, Vec2::ZERO);
+    }
+
+    #[test]
+    fn grain_offset_undoes_the_clamp_in_texels() {
+        // 100x50 px were cut off the left/top edge and the texture is twice the element's scale,
+        // so the pattern has to move by 200x100 texels to stay on the same part of the window.
+        let offset = clamp_grain_offset(
+            Point::from((100, 50)),
+            Size::<i32, Buffer>::from((1600, 932)),
+            Size::<i32, Physical>::from((800, 466)),
+        );
+        assert_eq!(offset, Vec2::new(200., 100.));
     }
 }

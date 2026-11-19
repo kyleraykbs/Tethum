@@ -264,7 +264,7 @@ impl Xray {
 }
 
 impl XrayElement {
-    fn compute_uniforms(&self, texture_size: Vec2) -> [Uniform<'static>; 10] {
+    fn compute_uniforms(&self, texture_size: Vec2, grain_offset: Vec2) -> [Uniform<'static>; 11] {
         [
             Uniform::new("europa_scale", self.scale),
             Uniform::new("geo_size", <[f32; 2]>::from(self.clip_geo_size)),
@@ -276,6 +276,7 @@ impl XrayElement {
             Uniform::new("grain_tex", 1i32),
             Uniform::new("effect_tex_size", (texture_size.x, texture_size.y)),
             Uniform::new("effect_opacity", self.opacity),
+            Uniform::new("grain_offset", (grain_offset.x, grain_offset.y)),
         ]
     }
 }
@@ -352,10 +353,14 @@ impl RenderElement<GlesRenderer> for XrayElement {
         if self.program.is_some() {
             resources::bind_grain(frame);
         }
+        // The xray buffers cover the whole output, so the grain would otherwise be sampled in
+        // screen space and stay put while the camera moves. Offset it onto the element's own crop
+        // of the buffer: `v_coords * effect_tex_size` minus the crop origin.
+        let grain_offset = Vec2::new(-src.loc.x as f32, -src.loc.y as f32);
         let uniforms = self
             .program
             .is_some()
-            .then(|| self.compute_uniforms(texture_size));
+            .then(|| self.compute_uniforms(texture_size, grain_offset));
         let uniforms = uniforms.as_ref().map_or(&[][..], |x| &x[..]);
 
         frame.render_texture_from_to(
