@@ -64,6 +64,10 @@ pub struct Monitor<W: LayoutElement> {
     working_area: Rectangle<f64, Logical>,
     /// Camera viewing the ocean through this output.
     pub camera: Camera,
+    /// The window this camera is locked onto: the camera stays centered on it until a camera
+    /// gesture on this monitor (pan, zoom, reset) or the follow toggle releases it. Nothing that
+    /// happens on another monitor does.
+    pub(super) follow: Option<W::Id>,
     /// Whether the overview is open.
     pub(super) overview_open: bool,
     /// Progress of the overview zoom animation, 1 is fully in overview.
@@ -144,6 +148,7 @@ impl<W: LayoutElement> Monitor<W> {
             view_size,
             working_area,
             camera: Default::default(),
+            follow: None,
             overview_open: false,
             overview_progress: None,
             clock,

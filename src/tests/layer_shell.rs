@@ -256,3 +256,78 @@ fn multiple_commits_before_mapping() {
     // Configure with new size.
     assert_snapshot!(layer.format_recent_configures(), @"size: 1920 × 50");
 }
+
+/// A camera locked onto a fullscreen window hides the top layer on its output: the bar takes no
+/// pointer input there until the lock is released.
+#[test]
+fn locked_fullscreen_window_hides_the_bar() {
+    let mut f = Fixture::new();
+    f.add_output(1, (1920, 1080));
+    let id = f.add_client();
+
+    // A 50 px bar across the top, like a shell panel.
+    let layer = f.client(id).create_layer(None, Layer::Top, "bar");
+    let bar = layer.surface.clone();
+    layer.set_configure_props(LayerConfigureProps {
+        anchor: Some(Anchor::Left | Anchor::Right | Anchor::Top),
+        size: Some((0, 50)),
+        ..Default::default()
+    });
+    layer.commit();
+    f.roundtrip(id);
+
+    let layer = f.client(id).layer(&bar);
+    layer.attach_new_buffer();
+    layer.set_size(1920, 50);
+    layer.ack_last_and_commit();
+    f.double_roundtrip(id);
+
+    let window = f.client(id).create_window();
+    let surface = window.surface.clone();
+    window.commit();
+    f.roundtrip(id);
+
+    let window = f.client(id).window(&surface);
+    window.attach_new_buffer();
+    window.set_size(400, 300);
+    window.ack_last_and_commit();
+    f.double_roundtrip(id);
+
+    let output = f.europa_output(1);
+    let on_bar = smithay::utils::Point::from((960., 20.));
+    let bar_is_hit = |f: &mut Fixture| f.europa().contents_under(on_bar).layer.is_some();
+
+    assert!(bar_is_hit(&mut f));
+
+    // Locked but windowed: the bar stays.
+    let europa = f.europa();
+    let window_id = europa.layout.windows().next().unwrap().1.window.clone();
+    assert!(europa.layout.toggle_follow_window(&output));
+    assert!(bar_is_hit(&mut f));
+
+    // Locked and fullscreen: the bar is gone, and the window is what the pointer finds there.
+    f.europa().layout.set_fullscreen(&window_id, true);
+    f.double_roundtrip(id);
+    let window = f.client(id).window(&surface);
+    window.attach_new_buffer();
+    window.set_size(1920, 1080);
+    window.ack_last_and_commit();
+    f.double_roundtrip(id);
+
+    let under = f.europa().contents_under(on_bar);
+    assert!(under.layer.is_none());
+    assert!(under.window.is_some());
+
+    // Releasing the lock brings it straight back, with the window still fullscreen.
+    assert!(f.europa().layout.toggle_follow_window(&output));
+    assert!(bar_is_hit(&mut f));
+
+    // Locking again hides it; a pan on this monitor releases the lock like the toggle does.
+    assert!(f.europa().layout.toggle_follow_window(&output));
+    assert!(!bar_is_hit(&mut f));
+    assert!(f
+        .europa()
+        .layout
+        .pan_camera(&output, smithay::utils::Point::from((300., 0.))));
+    assert!(bar_is_hit(&mut f));
+}

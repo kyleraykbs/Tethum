@@ -526,12 +526,6 @@ pub struct Layout<W: LayoutElement> {
     free_drag: Option<FreeWindowDrag<W>>,
     /// Snap guides for the ongoing free drag, in ocean coordinates.
     free_snap: Option<FreeSnap>,
-    /// The window whose camera snap is active: its selected monitor's camera stays centered on it
-    /// until the camera is panned or the window goes away.
-    follow_target: Option<W::Id>,
-    /// The camera selected when follow was armed. Mod+D targets the output under the pointer, not
-    /// whichever monitor happens to contain the window already.
-    follow_output: Option<Output>,
     /// Clock for driving animations.
     clock: Clock,
     /// Time that we last updated render elements for.
@@ -687,6 +681,12 @@ struct FreeWindowDrag<W: LayoutElement> {
     ///
     /// Dropping uses this (not the window's centre) to pick where the window lands.
     pointer_ocean: Point<f64, Logical>,
+    /// Set while the pointer is on a camera locked onto the dragged window: the pointer's view
+    /// position and the window's ocean position when it got there.
+    ///
+    /// Such a camera follows the window mid-drag, so the pointer's ocean position moves with the
+    /// window it is positioning. The drag is measured on screen from this anchor instead.
+    locked_anchor: Option<(Point<f64, Logical>, Point<f64, Logical>)>,
     /// _Phantom data for the window type.
     _phantom: std::marker::PhantomData<W>,
 }
@@ -977,8 +977,6 @@ impl<W: LayoutElement> Layout<W> {
             interactive_move: None,
             free_drag: None,
             free_snap: None,
-            follow_target: None,
-            follow_output: None,
             dnd: None,
             clock,
             update_render_elements_time: Duration::ZERO,
@@ -1231,9 +1229,11 @@ impl<W: LayoutElement> Layout<W> {
         window: &W::Id,
         _transaction: Transaction,
     ) -> Option<RemovedTile<W>> {
-        if self.follow_target.as_ref() == Some(window) {
-            self.follow_target = None;
-            self.follow_output = None;
+        // A lock dies with its window, on every camera that held one.
+        for mon in self.monitor_set.monitors_mut() {
+            if mon.follow.as_ref() == Some(window) {
+                mon.follow = None;
+            }
         }
 
         if let Some(state) = &self.interactive_move {
@@ -1675,13 +1675,16 @@ impl<W: LayoutElement> Layout<W> {
         pointer_pos_within_output: Point<f64, Logical>,
         pointer_delta: Point<f64, Logical>,
     ) {
-        // Edge-panning during a drag is a camera move like any other: it breaks the snap.
-        self.follow_target = None;
-        self.follow_output = None;
-
         let Some(mon) = self.monitor_set.monitor_for_output_mut(output) else {
             return;
         };
+
+        // A locked camera stays on its window: a drag pushing into its edge is not a pan, so it
+        // does not break the lock. (Locked onto the dragged window itself, it follows the drag
+        // anyway and never gets here.)
+        if mon.follow.is_some() {
+            return;
+        }
 
         let pan = mon.drag_pan_delta(pointer_pos_within_output, pointer_delta);
         mon.camera.pan_by(pan);
@@ -1728,16 +1731,15 @@ impl<W: LayoutElement> Layout<W> {
 
     /// Pans the camera of the monitor showing `output` by `delta`.
     ///
-    /// Panning takes the camera back from a snap: the follow target is dropped first, so the
-    /// camera stays where the user puts it.
+    /// Panning takes this camera back from a lock: its follow target is dropped first, so the
+    /// camera stays where the user puts it. Locks on other cameras are untouched.
     ///
     /// Returns `false` if there's no such monitor.
     pub fn pan_camera(&mut self, output: &Output, delta: Point<f64, Logical>) -> bool {
-        self.follow_target = None;
-        self.follow_output = None;
         let Some(mon) = self.monitor_set.monitor_for_output_mut(output) else {
             return false;
         };
+        mon.follow = None;
         mon.camera.pan_by(delta);
         true
     }
@@ -1787,8 +1789,8 @@ impl<W: LayoutElement> Layout<W> {
     /// With `anchor` (an output-local point, usually the cursor), the ocean point under the
     /// anchor stays under it: the camera zooms about the pointer instead of the view center.
     ///
-    /// A zoom is a camera event like a pan: it takes the camera back from a snap, so a snapped
-    /// camera keeps its zoom until the user zooms.
+    /// A zoom is a camera event like a pan: it takes this camera back from a lock, so a locked
+    /// camera keeps its zoom until the user zooms it.
     ///
     /// Returns `false` if there's no such monitor.
     pub fn zoom_camera(
@@ -1797,11 +1799,10 @@ impl<W: LayoutElement> Layout<W> {
         factor: f64,
         anchor: Option<Point<f64, Logical>>,
     ) -> bool {
-        self.follow_target = None;
-        self.follow_output = None;
         let Some(mon) = self.monitor_set.monitor_for_output_mut(output) else {
             return false;
         };
+        mon.follow = None;
 
         let Some(anchor) = anchor else {
             mon.camera.zoom_by(factor);
@@ -1819,11 +1820,10 @@ impl<W: LayoutElement> Layout<W> {
 
     /// Resets the camera of the monitor showing `output` back home.
     pub fn reset_camera(&mut self, output: &Output) -> bool {
-        self.follow_target = None;
-        self.follow_output = None;
         let Some(mon) = self.monitor_set.monitor_for_output_mut(output) else {
             return false;
         };
+        mon.follow = None;
         mon.camera = Default::default();
         true
     }
@@ -1833,11 +1833,10 @@ impl<W: LayoutElement> Layout<W> {
         output: &Output,
         cursor: Point<f64, Logical>,
     ) -> bool {
-        self.follow_target = None;
-        self.follow_output = None;
         let Some((mon, ocean)) = self.monitor_and_ocean_mut(output) else {
             return false;
         };
+        mon.follow = None;
         let ocean_point = mon.output_to_ocean(ocean, cursor);
         mon.camera = Default::default();
         // Center that ocean point: the cursor keeps looking at the same content, now in the
@@ -1856,72 +1855,54 @@ impl<W: LayoutElement> Layout<W> {
         Some((mon, &mut self.ocean))
     }
 
-    /// The window the cameras are snapped to, if any.
-    pub fn follow_target(&self) -> Option<&W::Id> {
-        self.follow_target.as_ref()
+    /// The window the camera of `output` is locked onto, if any.
+    pub fn follow_target(&self, output: &Output) -> Option<&W::Id> {
+        self.monitor_for_output(output)?.follow.as_ref()
     }
 
-    /// Snaps the selected camera to the focused window and follows it, or stops following when it
-    /// already is. The caller selects the camera from the pointer output; windows are on one shared
-    /// ocean and do not determine an owning monitor.
+    /// Locks the camera of `output` onto the focused window, or releases it when it is locked.
+    ///
+    /// Locks are per camera: each monitor holds its own, several can follow the same window, and
+    /// only a camera gesture on that monitor (pan, zoom, reset) or this toggle releases one. The
+    /// caller selects the camera from the pointer output; windows are on one shared ocean and do
+    /// not determine an owning monitor.
     ///
     /// Returns whether anything changed.
     pub fn toggle_follow_window(&mut self, output: &Output) -> bool {
-        let Some(id) = self.focus().map(|win| win.id().clone()) else {
+        let focus = self.focus().map(|win| win.id().clone());
+        let Some(mon) = self.monitor_set.monitor_for_output_mut(output) else {
             return false;
         };
 
-        if self.follow_target.as_ref() == Some(&id) {
-            self.follow_target = None;
-            self.follow_output = None;
+        // A locked camera is released whatever has the keyboard focus now: the lock outlives
+        // focus changes, so the second press must not depend on them.
+        if mon.follow.take().is_some() {
             return true;
         }
 
-        self.follow_target = Some(id);
-        self.follow_output = Some(output.clone());
-        // Snapping is the "back to a normal view" gesture, like the middle-click reset: zoom back
+        let Some(id) = focus else {
+            return false;
+        };
+
+        mon.follow = Some(id);
+        // Locking is the "back to a normal view" gesture, like the middle-click reset: zoom back
         // to 1 before centering.
-        self.reset_followed_zoom();
-        self.snap_following_camera();
+        mon.camera.zoom = 1.;
+        self.update_follow();
         true
     }
 
-    /// Resets the zoom of the selected follow camera, so a snap always shows the window at 1:1.
-    fn reset_followed_zoom(&mut self) {
-        let Some(output) = self.follow_output.as_ref() else {
-            return;
-        };
-        let Some(mon) = self.monitor_set.monitor_for_output_mut(output) else {
-            return;
-        };
-        mon.camera.zoom = 1.;
-    }
-
-    /// Stops following the snapped window, if any.
-    pub fn clear_follow_window(&mut self) -> bool {
-        let changed = self.follow_target.take().is_some();
-        self.follow_output = None;
-        changed
-    }
-
-    /// The monitor selected when follow was armed.
-    pub fn follow_output(&self) -> Option<&Output> {
-        self.follow_output.as_ref()
-    }
-
-    /// Whether this camera draws its windows above the top layer, because the followed window is
-    /// fullscreen on it and covers the screen.
+    /// Whether the camera of `output` hides the top layer, because it is locked onto a
+    /// fullscreen window.
     ///
-    /// A layer-shell bar placed on the top layer is then covered like a fullscreen window covers
-    /// it in niri, which is what makes bars hide themselves while the screen is snapped.
+    /// The top layer (bars, and anything else a shell puts there) is neither drawn nor given
+    /// pointer input on that output, and the window layer takes keyboard focus first. The moment
+    /// the lock is released or the window leaves fullscreen, the top layer is back.
     pub fn render_above_top_layer(&self, output: &Output) -> bool {
         if self.overview_open {
             return false;
         }
-        if self.follow_output() != Some(output) {
-            return false;
-        }
-        let Some(id) = self.follow_target.as_ref() else {
+        let Some(id) = self.follow_target(output) else {
             return false;
         };
         self.ocean.free().tile(id).is_some_and(|tile| {
@@ -1930,52 +1911,41 @@ impl<W: LayoutElement> Layout<W> {
         })
     }
 
-    /// Re-centers the snapped camera on the followed window.
+    /// Re-centers every locked camera on the window it follows.
     ///
-    /// Returns the output whose camera moved, if any.
-    pub fn update_follow(&mut self) -> Option<Output> {
-        // The overview has its own camera treatment, and a drag drives the window from the
-        // pointer: re-centering in either case fights the gesture. The snap stays armed.
-        if self.overview_open || self.overview_progress.is_some() || self.free_drag.is_some() {
-            return None;
+    /// Returns the outputs whose cameras moved.
+    pub fn update_follow(&mut self) -> Vec<Output> {
+        let mut moved = Vec::new();
+
+        // The overview has its own camera treatment: re-centering fights it. Locks stay armed.
+        if self.overview_open || self.overview_progress.is_some() {
+            return moved;
         }
 
-        let Some(id) = self.follow_target.clone() else {
-            return None;
+        let MonitorSet::Normal { monitors, .. } = &mut self.monitor_set else {
+            return moved;
         };
-        let Some(rect) = self.free_window_ocean_rect(&id) else {
-            // The window went away without passing through remove_window().
-            self.follow_target = None;
-            self.follow_output = None;
-            return None;
-        };
-        let center = rect.loc + rect.size.to_point().downscale(2.);
-        let output = self.follow_output.clone()?;
-
         let ocean = &self.ocean;
-        let mon = self.monitor_set.monitor_for_output_mut(&output)?;
-        if mon.center_on_ocean(ocean, center) {
-            Some(output)
-        } else {
-            None
+
+        for mon in monitors {
+            let Some(id) = mon.follow.as_ref() else {
+                continue;
+            };
+
+            let Some(rect) = free_window_ocean_rect(ocean, id) else {
+                // The window went away without passing through remove_window().
+                mon.follow = None;
+                continue;
+            };
+            let center = rect.loc + rect.size.to_point().downscale(2.);
+            if mon.center_on_ocean(ocean, center) {
+                moved.push(mon.output.clone());
+            }
         }
+
+        moved
     }
 
-    /// Centers the snapped camera without reporting a redraw, for immediate effect on toggle.
-    fn snap_following_camera(&mut self) -> bool {
-        self.update_follow().is_some()
-    }
-
-    /// Ocean rectangle of a free window at its resting position, ignoring move animations.
-    ///
-    /// Following uses the resting geometry: during a drag the position is already live, and for
-    /// an animated move the destination is where the camera should end up, not the easing
-    /// intermediate.
-    fn free_window_ocean_rect(&self, id: &W::Id) -> Option<Rectangle<f64, Logical>> {
-        let pos = self.ocean.free().position(id)?;
-        let size = self.ocean.free().tile(id)?.tile_size();
-        Some(Rectangle::new(pos, size))
-    }
 
 
     /// Mutable monitor iterator plus the ocean, for callers that need both.
@@ -3075,7 +3045,7 @@ impl<W: LayoutElement> Layout<W> {
 
         // Free windows fullscreen by covering the view, remembering where they were.
         if self.ocean.free().has_window(id) {
-            if let Some(origin) = self.free_view_origin() {
+            if let Some(origin) = self.free_view_origin(id) {
                 self.ocean
                     .free_mut()
                     .set_window_fullscreen(id, is_fullscreen, origin, true, None);
@@ -3085,12 +3055,17 @@ impl<W: LayoutElement> Layout<W> {
 
     }
 
-    /// Ocean position of the selected follow camera's view top-left, for placing fullscreen free
-    /// windows. Without a follow target, use the active camera.
-    fn free_view_origin(&self) -> Option<Point<f64, Logical>> {
-        let mon = match self.follow_output.as_ref() {
-            Some(output) => self.monitor_set.monitor_for_output(output)?,
-            None => self.active_monitor_ref()?,
+    /// Ocean position of a camera's view top-left, for placing a fullscreen or maximized free
+    /// window. A camera locked onto the window is the one it should cover (the active camera
+    /// first, if several are); otherwise it is the active camera.
+    fn free_view_origin(&self, id: &W::Id) -> Option<Point<f64, Logical>> {
+        let active = self.active_monitor_ref()?;
+        let mon = if active.follow.as_ref() == Some(id) {
+            active
+        } else {
+            self.monitors()
+                .find(|mon| mon.follow.as_ref() == Some(id))
+                .unwrap_or(active)
         };
         Some(mon.camera_home_ocean(&self.ocean) + mon.camera.pan)
     }
@@ -3148,7 +3123,7 @@ impl<W: LayoutElement> Layout<W> {
 
         // Free windows maximize by filling the view, remembering where they were.
         if self.ocean.free().has_window(id) {
-            if let Some(origin) = self.free_view_origin() {
+            if let Some(origin) = self.free_view_origin(id) {
                 self.ocean
                     .free_mut()
                     .set_window_maximized(id, maximize, origin, true, None);
@@ -3316,12 +3291,17 @@ impl<W: LayoutElement> Layout<W> {
             let Some(pos) = self.ocean.free().position(&window_id) else {
                 return false;
             };
+            // Starting on a camera locked onto this window: anchor the drag here, so the very
+            // first motion already counts.
+            let locked_anchor = (mon.follow.as_ref() == Some(&window_id))
+                .then(|| (mon.output_to_view(start_pos_within_output), pos));
 
             self.free_drag = Some(FreeWindowDrag {
                 window: window_id,
                 output: output.clone(),
                 grab_offset: pointer_ocean - pos,
                 pointer_ocean,
+                locked_anchor,
                 _phantom: std::marker::PhantomData,
             });
             return true;
@@ -3343,9 +3323,47 @@ impl<W: LayoutElement> Layout<W> {
                 return false;
             }
             let grab_offset = drag.grab_offset;
+            let changed_output = drag.output != output;
 
             if let Some(drag) = &mut self.free_drag {
                 drag.output = output.clone();
+            }
+
+            // A camera locked onto the dragged window keeps following it, so the window stays
+            // centered and the ocean slides underneath. The pointer's ocean position is useless
+            // for placing the window then (it moves whenever the camera does), so the window
+            // moves by however far the pointer went on screen since it got onto this camera.
+            let locked = self
+                .monitor_for_output(&output)
+                .filter(|mon| mon.follow.as_ref() == Some(window))
+                .map(|mon| {
+                    (
+                        mon.output_to_view(pointer_pos_within_output),
+                        mon.output_to_ocean(&self.ocean, pointer_pos_within_output),
+                    )
+                });
+            if let Some((pointer_view, pointer_ocean)) = locked {
+                let Some(current) = self.ocean.free().position(window) else {
+                    return false;
+                };
+                let Some(drag) = &mut self.free_drag else {
+                    return false;
+                };
+                if changed_output {
+                    drag.locked_anchor = None;
+                }
+                let (anchor_view, anchor_pos) =
+                    *drag.locked_anchor.get_or_insert((pointer_view, current));
+                drag.pointer_ocean = pointer_ocean;
+                let pos = anchor_pos + (pointer_view - anchor_view);
+
+                let (snapped, guides) = self.snap_free_position_with_guides(window, pos);
+                self.free_snap = Some(guides);
+                self.ocean.free_mut().move_to(window, snapped, false);
+                return true;
+            }
+            if let Some(drag) = &mut self.free_drag {
+                drag.locked_anchor = None;
             }
 
             // Edge-panning changes the camera transform. Apply it before converting the pointer
@@ -3760,6 +3778,19 @@ impl<W: LayoutElement> Default for MonitorSet<W> {
     }
 }
 
+
+/// Ocean rectangle of a free window at its resting position, ignoring move animations.
+///
+/// Following uses the resting geometry: during a drag the position is already live, and for an
+/// animated move the destination is where the camera should end up, not the easing intermediate.
+fn free_window_ocean_rect<W: LayoutElement>(
+    ocean: &Ocean<W>,
+    id: &W::Id,
+) -> Option<Rectangle<f64, Logical>> {
+    let pos = ocean.free().position(id)?;
+    let size = ocean.free().tile(id)?.tile_size();
+    Some(Rectangle::new(pos, size))
+}
 
 fn compute_overview_zoom(options: &Options, overview_progress: Option<f64>) -> f64 {
     // Clamp to some sane values.

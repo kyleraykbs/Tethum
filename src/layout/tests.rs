@@ -1024,7 +1024,7 @@ fn follow_snap_centers_the_focused_window_and_pan_breaks_it() {
     let center = free_window_center(&layout, 1);
 
     assert!(layout.toggle_follow_window(&output));
-    assert_eq!(layout.follow_target(), Some(&1));
+    assert_eq!(layout.follow_target(&output), Some(&1));
 
     // The window center lands on the view center, at the camera's current zoom.
     let mon = layout.monitor_for_output(&output).unwrap();
@@ -1038,7 +1038,7 @@ fn follow_snap_centers_the_focused_window_and_pan_breaks_it() {
     // Following keeps the camera snapped while the window moves.
     layout.ocean_mut_free_move_by(&1, Point::from((-500., 250.)));
     let center = free_window_center(&layout, 1);
-    assert_eq!(layout.update_follow(), Some(output.clone()));
+    assert_eq!(layout.update_follow(), vec![output.clone()]);
     let on_output = layout
         .monitor_for_output(&output)
         .unwrap()
@@ -1048,14 +1048,14 @@ fn follow_snap_centers_the_focused_window_and_pan_breaks_it() {
 
     // Panning takes the camera back and drops the snap.
     assert!(layout.pan_camera(&output, Point::from((120., 0.))));
-    assert_eq!(layout.follow_target(), None);
-    assert_eq!(layout.update_follow(), None);
+    assert_eq!(layout.follow_target(&output), None);
+    assert!(layout.update_follow().is_empty());
 
     // The zoom is locked while snapped: a zoom event is what breaks the lock.
     assert!(layout.toggle_follow_window(&output));
-    assert_eq!(layout.follow_target(), Some(&1));
+    assert_eq!(layout.follow_target(&output), Some(&1));
     assert!(layout.zoom_camera(&output, 2., Some(Point::from((100., 100.)))));
-    assert_eq!(layout.follow_target(), None);
+    assert_eq!(layout.follow_target(&output), None);
     assert_eq!(layout.camera_zoom(&output), Some(2.));
 
     // Arming the snap resets the zoom to 1, like the middle-click reset does.
@@ -1064,7 +1064,7 @@ fn follow_snap_centers_the_focused_window_and_pan_breaks_it() {
 
     // The toggle is a toggle: pressing it again stops following.
     assert!(layout.toggle_follow_window(&output));
-    assert_eq!(layout.follow_target(), None);
+    assert_eq!(layout.follow_target(&output), None);
     layout.verify_invariants();
 }
 
@@ -1223,8 +1223,8 @@ fn middle_click_reset_centers_the_clicked_ocean_point() {
     layout.verify_invariants();
 }
 
-#[test]
-fn follow_hands_the_snap_to_the_camera_showing_the_window() {
+/// Two cameras on the shared ocean with one window, for the per-camera lock tests.
+fn two_cameras_one_window() -> (Layout<TestWindow>, Output, Output) {
     let mut layout = Layout::default();
     check_ops_on_layout(
         &mut layout,
@@ -1239,20 +1239,244 @@ fn follow_hands_the_snap_to_the_camera_showing_the_window() {
 
     let out1 = layout.outputs().find(|o| o.name() == "output1").cloned().unwrap();
     let out2 = layout.outputs().find(|o| o.name() == "output2").cloned().unwrap();
+    (layout, out1, out2)
+}
+
+/// Whether the camera of `output` has the window's resting center in the middle of its view.
+fn camera_is_centered_on(layout: &Layout<TestWindow>, output: &Output, id: usize) -> bool {
+    let mon = layout.monitor_for_output(output).unwrap();
+    let view_center = mon.view_size().to_point().downscale(2.);
+    let on_output = mon.ocean_to_output(layout.ocean(), free_window_center(layout, id));
+    (on_output.x - view_center.x).abs() < 0.001 && (on_output.y - view_center.y).abs() < 0.001
+}
+
+#[test]
+fn follow_stays_with_the_camera_it_was_armed_on() {
+    let (mut layout, out1, out2) = two_cameras_one_window();
 
     // The pointer-selected camera follows even when the window moves through another camera's
     // visible region: monitors do not own windows in the shared ocean.
     assert!(layout.pan_camera(&out1, Point::from((2400., 0.))));
     layout.ocean_mut_free_move_by(&1, Point::from((2500., 100.)));
     assert!(layout.toggle_follow_window(&out1));
-    assert_eq!(layout.follow_output(), Some(&out1));
+    assert_eq!(layout.follow_target(&out1), Some(&1));
+    assert_eq!(layout.follow_target(&out2), None);
 
     let before = layout.monitor_for_output(&out1).unwrap().camera.pan;
     layout.ocean_mut_free_move_by(&1, Point::from((-2400., 0.)));
-    assert_eq!(layout.update_follow(), Some(out1.clone()));
-    assert_eq!(layout.follow_output(), Some(&out1));
+    assert_eq!(layout.update_follow(), vec![out1.clone()]);
+    assert_eq!(layout.follow_target(&out1), Some(&1));
     assert_ne!(layout.monitor_for_output(&out1).unwrap().camera.pan, before);
     assert_eq!(layout.monitor_for_output(&out2).unwrap().camera.pan, Point::from((0., 0.)));
+    layout.verify_invariants();
+}
+
+#[test]
+fn camera_gestures_on_another_monitor_keep_the_lock() {
+    let (mut layout, out1, out2) = two_cameras_one_window();
+
+    assert!(layout.toggle_follow_window(&out1));
+    assert!(camera_is_centered_on(&layout, &out1, 1));
+
+    // Every camera gesture there is, all on the other monitor.
+    assert!(layout.pan_camera(&out2, Point::from((300., -120.))));
+    assert!(layout.zoom_camera(&out2, 2., Some(Point::from((100., 100.)))));
+    assert!(layout.step_zoom_camera(&out2, 0.25, -1, None));
+    assert!(layout.reset_camera_at_cursor(&out2, Point::from((40., 40.))));
+    assert!(layout.reset_camera(&out2));
+    assert_eq!(layout.follow_target(&out1), Some(&1));
+
+    // The locked camera still follows the window afterwards.
+    layout.ocean_mut_free_move_by(&1, Point::from((700., 300.)));
+    assert_eq!(layout.update_follow(), vec![out1.clone()]);
+    assert!(camera_is_centered_on(&layout, &out1, 1));
+
+    // Only a gesture on the locked monitor itself releases it.
+    assert!(layout.pan_camera(&out1, Point::from((10., 0.))));
+    assert_eq!(layout.follow_target(&out1), None);
+    layout.verify_invariants();
+}
+
+#[test]
+fn each_camera_holds_its_own_lock() {
+    let mut layout = Layout::default();
+    check_ops_on_layout(
+        &mut layout,
+        [
+            Op::AddOutput(1),
+            Op::AddOutput(2),
+            Op::AddWindow {
+                params: TestWindowParams::new(1),
+            },
+            Op::AddWindow {
+                params: TestWindowParams::new(2),
+            },
+        ],
+    );
+    let out1 = layout.outputs().find(|o| o.name() == "output1").cloned().unwrap();
+    let out2 = layout.outputs().find(|o| o.name() == "output2").cloned().unwrap();
+    layout.ocean_mut_free_move_by(&2, Point::from((3000., 900.)));
+
+    // Locking a second camera does not take the lock from the first.
+    layout.activate_window(&1);
+    assert!(layout.toggle_follow_window(&out1));
+    layout.activate_window(&2);
+    assert!(layout.toggle_follow_window(&out2));
+    assert_eq!(layout.follow_target(&out1), Some(&1));
+    assert_eq!(layout.follow_target(&out2), Some(&2));
+    assert!(camera_is_centered_on(&layout, &out1, 1));
+    assert!(camera_is_centered_on(&layout, &out2, 2));
+
+    // The toggle releases the camera it is pressed on, whatever has the focus by then (window 2
+    // here, not the window this camera follows), and leaves the other camera locked.
+    assert!(layout.toggle_follow_window(&out1));
+    assert_eq!(layout.follow_target(&out1), None);
+    assert_eq!(layout.follow_target(&out2), Some(&2));
+
+    // Two cameras can follow the same window.
+    assert!(layout.toggle_follow_window(&out1));
+    assert_eq!(layout.follow_target(&out1), Some(&2));
+    layout.ocean_mut_free_move_by(&2, Point::from((-450., 75.)));
+    assert_eq!(layout.update_follow().len(), 2);
+    assert!(camera_is_centered_on(&layout, &out1, 2));
+    assert!(camera_is_centered_on(&layout, &out2, 2));
+    layout.verify_invariants();
+}
+
+#[test]
+fn dragging_the_followed_window_on_another_monitor_keeps_the_lock() {
+    let (mut layout, out1, out2) = two_cameras_one_window();
+    assert!(layout.toggle_follow_window(&out1));
+
+    // Grab the window through the other camera and drag it into that camera's right edge, far
+    // enough for the edge-pan to kick in.
+    let grab = layout
+        .monitor_for_output(&out2)
+        .unwrap()
+        .ocean_to_output(layout.ocean(), free_window_center(&layout, 1));
+    assert!(layout.interactive_move_begin(1, &out2, grab));
+
+    let view = layout.monitor_for_output(&out2).unwrap().view_size();
+    let out2_pan = layout.monitor_for_output(&out2).unwrap().camera.pan;
+    for step in 1..=20 {
+        let x = grab.x + (view.w - 1. - grab.x) * f64::from(step) / 20.;
+        assert!(layout.interactive_move_update(
+            &1,
+            Point::from((30., 0.)),
+            out2.clone(),
+            Point::from((x, grab.y)),
+        ));
+
+        // The locked camera follows the window live while another camera drags it.
+        layout.update_follow();
+        assert_eq!(layout.follow_target(&out1), Some(&1));
+        assert!(camera_is_centered_on(&layout, &out1, 1));
+    }
+
+    // The dragging camera is not locked, so it edge-panned as usual.
+    assert_ne!(layout.monitor_for_output(&out2).unwrap().camera.pan, out2_pan);
+
+    layout.interactive_move_end(&1);
+    layout.update_follow();
+    assert_eq!(layout.follow_target(&out1), Some(&1));
+    assert!(camera_is_centered_on(&layout, &out1, 1));
+    layout.verify_invariants();
+}
+
+#[test]
+fn locked_camera_follows_its_window_through_a_drag_on_its_own_monitor() {
+    let (mut layout, out1, _out2) = two_cameras_one_window();
+    assert!(layout.toggle_follow_window(&out1));
+
+    let grab = layout
+        .monitor_for_output(&out1)
+        .unwrap()
+        .ocean_to_output(layout.ocean(), free_window_center(&layout, 1));
+    assert!(layout.interactive_move_begin(1, &out1, grab));
+
+    // Drag right and down in steps, re-centering after each one like a refresh does. The window
+    // moves over the ocean by exactly the distance the pointer went on screen (no runaway from
+    // the camera moving under the pointer), and the camera is on it after every step.
+    let start = layout.ocean().free().position(&1).unwrap();
+    for step in 1..=10 {
+        let moved = Point::from((40. * f64::from(step), 25. * f64::from(step)));
+        assert!(layout.interactive_move_update(
+            &1,
+            Point::from((40., 25.)),
+            out1.clone(),
+            grab + moved,
+        ));
+        assert_eq!(layout.update_follow(), vec![out1.clone()]);
+        assert_eq!(layout.follow_target(&out1), Some(&1));
+        assert!(camera_is_centered_on(&layout, &out1, 1));
+
+        let pos = layout.ocean().free().position(&1).unwrap();
+        assert!(
+            (pos.x - start.x - moved.x).abs() < 0.001 && (pos.y - start.y - moved.y).abs() < 0.001,
+            "window moved {:?}, pointer moved {moved:?}",
+            pos - start
+        );
+    }
+
+    layout.interactive_move_end(&1);
+    assert!(layout.update_follow().is_empty());
+    assert_eq!(layout.follow_target(&out1), Some(&1));
+    assert!(camera_is_centered_on(&layout, &out1, 1));
+    layout.verify_invariants();
+}
+
+#[test]
+fn dragging_another_window_into_a_locked_camera_edge_keeps_the_lock() {
+    let mut layout = Layout::default();
+    check_ops_on_layout(
+        &mut layout,
+        [
+            Op::AddOutput(1),
+            Op::AddWindow {
+                params: TestWindowParams::new(1),
+            },
+            Op::AddWindow {
+                params: TestWindowParams::new(2),
+            },
+        ],
+    );
+    let output = layout.outputs().next().unwrap().clone();
+    layout.activate_window(&1);
+    assert!(layout.toggle_follow_window(&output));
+    let pan = layout.monitor_for_output(&output).unwrap().camera.pan;
+
+    // Window 2 pushed into the right edge would edge-pan an unlocked camera. This one is locked
+    // onto window 1 and stays there.
+    let mon = layout.monitor_for_output(&output).unwrap();
+    let view = mon.view_size();
+    let grab = mon.ocean_to_output(layout.ocean(), free_window_center(&layout, 2));
+    assert!(layout.interactive_move_begin(2, &output, grab));
+    for _ in 0..5 {
+        assert!(layout.interactive_move_update(
+            &2,
+            Point::from((30., 0.)),
+            output.clone(),
+            Point::from((view.w - 1., grab.y)),
+        ));
+        assert!(layout.update_follow().is_empty());
+    }
+    layout.interactive_move_end(&2);
+
+    assert_eq!(layout.follow_target(&output), Some(&1));
+    assert_eq!(layout.monitor_for_output(&output).unwrap().camera.pan, pan);
+    assert!(camera_is_centered_on(&layout, &output, 1));
+    layout.verify_invariants();
+}
+
+#[test]
+fn closing_the_followed_window_releases_every_camera() {
+    let (mut layout, out1, out2) = two_cameras_one_window();
+    assert!(layout.toggle_follow_window(&out1));
+    assert!(layout.toggle_follow_window(&out2));
+
+    layout.remove_window(&1, Transaction::new());
+    assert_eq!(layout.follow_target(&out1), None);
+    assert_eq!(layout.follow_target(&out2), None);
     layout.verify_invariants();
 }
 
@@ -1287,6 +1511,53 @@ fn followed_fullscreen_window_covers_the_top_layer() {
     // Panning breaks the snap and gives the bar its place back.
     assert!(layout.pan_camera(&output, Point::from((-200., 0.))));
     assert!(!layout.render_above_top_layer(&output));
+
+    // So does the toggle, and leaving fullscreen while still locked.
+    assert!(layout.toggle_follow_window(&output));
+    assert!(layout.render_above_top_layer(&output));
+    assert!(layout.toggle_follow_window(&output));
+    assert!(!layout.render_above_top_layer(&output));
+
+    assert!(layout.toggle_follow_window(&output));
+    layout.set_fullscreen(&1, false);
+    assert!(!layout.render_above_top_layer(&output));
+    assert_eq!(layout.follow_target(&output), Some(&1));
+    layout.verify_invariants();
+}
+
+#[test]
+fn only_the_locked_camera_hides_the_top_layer() {
+    let (mut layout, out1, out2) = two_cameras_one_window();
+
+    // Fullscreen lands on the camera locked onto the window, not on the active one.
+    assert!(layout.pan_camera(&out1, Point::from((5000., 0.))));
+    layout.ocean_mut_free_move_by(&1, Point::from((5200., 300.)));
+    assert!(layout.toggle_follow_window(&out1));
+    layout.focus_output(&out2);
+    layout.set_fullscreen(&1, true);
+
+    let origin = layout.monitor_for_output(&out1).unwrap().ocean_view_rect(layout.ocean()).loc;
+    assert_eq!(layout.ocean().free().position(&1), Some(origin));
+
+    assert!(layout.render_above_top_layer(&out1));
+    assert!(!layout.render_above_top_layer(&out2));
+
+    // Nothing done on the other monitor brings the bar back on the locked one.
+    assert!(layout.pan_camera(&out2, Point::from((-640., 200.))));
+    assert!(layout.zoom_camera(&out2, 0.5, None));
+    assert!(layout.reset_camera(&out2));
+    layout.update_follow();
+    assert!(layout.render_above_top_layer(&out1));
+
+    // The overview shows the bar whatever is locked.
+    layout.toggle_overview();
+    assert!(!layout.render_above_top_layer(&out1));
+    layout.toggle_overview();
+    assert!(layout.render_above_top_layer(&out1));
+
+    // Releasing the lock on that monitor does.
+    assert!(layout.zoom_camera(&out1, 2., None));
+    assert!(!layout.render_above_top_layer(&out1));
     layout.verify_invariants();
 }
 

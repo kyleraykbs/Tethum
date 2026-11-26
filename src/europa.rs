@@ -1384,8 +1384,8 @@ impl State {
 
             surface = surface.or_else(|| focus_on_layer(Layer::Overlay));
 
-            // A snapped fullscreen window renders above the top layer, so it takes keyboard focus
-            // before the bar does; otherwise the top layer wins over the window layer.
+            // A camera locked onto a fullscreen window hides the top layer, so the window layer
+            // takes keyboard focus before it; otherwise the top layer wins over the window layer.
             let above_top_layer = self.europa.layout.render_above_top_layer(output);
             if above_top_layer {
                 surface = surface.or_else(layout_focus);
@@ -3396,12 +3396,12 @@ impl Europa {
             return true;
         }
 
-        if layer_popup_under(Layer::Top) || layer_toplevel_under(Layer::Top) {
-            // A snapped fullscreen window renders above the top layer, so the bar does not
-            // obscure it.
-            if !self.layout.render_above_top_layer(output) {
-                return true;
-            }
+        // A camera locked onto a fullscreen window hides the top layer, so nothing there obscures
+        // the window.
+        if !self.layout.render_above_top_layer(output)
+            && (layer_popup_under(Layer::Top) || layer_toplevel_under(Layer::Top))
+        {
+            return true;
         }
 
         false
@@ -3634,7 +3634,8 @@ impl Europa {
 
         let is_overview_open = self.layout.is_overview_open();
 
-        // A snapped fullscreen window renders above the top layer, so input reaches it first.
+        // A camera locked onto a fullscreen window hides the top layer: it is not drawn, so it
+        // must not take the pointer either.
         let above_top_layer = self.layout.render_above_top_layer(output);
 
         // Front-to-back, matching the render order: overlay, top layer, the window layer, then
@@ -3659,13 +3660,6 @@ impl Europa {
         }
 
         under = under.or_else(window_under);
-
-        // The top layer sits behind the snapped fullscreen window, so it is hit afterwards.
-        if above_top_layer {
-            under = under
-                .or_else(|| layer_popup_under(Layer::Top))
-                .or_else(|| layer_toplevel_under(Layer::Top));
-        }
 
         if !is_overview_open {
             under = under
@@ -4246,9 +4240,9 @@ impl Europa {
 
         self.layout.refresh(layout_is_active);
 
-        // Keep a snapped camera centered on the window it follows. The camera owns the redraw
+        // Keep every locked camera centered on the window it follows. The camera owns the redraw
         // because the window itself may not have committed anything.
-        if let Some(output) = self.layout.update_follow() {
+        for output in self.layout.update_follow() {
             self.queue_redraw(&output);
         }
     }
@@ -4645,11 +4639,11 @@ impl Europa {
         push_popups_from_layer!(Layer::Overlay);
         push_normal_from_layer!(Layer::Overlay);
 
-        // The top layer normally renders above the window layer, so bars stay visible over windows.
-        // A snapped fullscreen window covers the screen instead: it renders above the top layer,
-        // which is what makes layer-shell bars hide behind it, as niri's fullscreen windows do.
-        let above_top_layer = self.layout.render_above_top_layer(output);
-        if !above_top_layer {
+        // The top layer renders above the window layer, so bars stay visible over windows. A camera
+        // locked onto a fullscreen window drops the top layer from the frame altogether. Drawing
+        // it underneath the window is not enough: the bar would show around the window while it
+        // animates into fullscreen, and wherever the window does not cover this output exactly.
+        if !self.layout.render_above_top_layer(output) {
             push_popups_from_layer!(Layer::Top);
             push_normal_from_layer!(Layer::Top);
         }
@@ -4681,12 +4675,6 @@ impl Europa {
                     SolidColorRenderElement::from_buffer(&buffer, rect.loc, 1., Kind::Unspecified);
                 push(elem.into());
             }
-        }
-
-        // The snapped fullscreen window covers the top layer; everything below it stays below.
-        if above_top_layer {
-            push_popups_from_layer!(Layer::Top);
-            push_normal_from_layer!(Layer::Top);
         }
 
         push_popups_from_layer!(Layer::Bottom);

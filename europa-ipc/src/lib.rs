@@ -372,7 +372,11 @@ pub enum Action {
     PanCameraDown {},
     /// Recenter the camera on the focused island.
     ResetCamera {},
-    /// Snap the camera to the focused window and follow it until the camera is panned.
+    /// Lock the camera under the pointer onto the focused window, or release it when it is locked.
+    ///
+    /// A locked camera stays centered on its window. Each monitor holds its own lock, and only a
+    /// pan, zoom or reset of that monitor's camera (or this action again) releases it. While the
+    /// window is fullscreen, the top layer-shell layer is hidden on that monitor.
     ToggleWindowFollow {},
     /// Move the camera zoom one configured step in.
     ZoomCameraStepIn {},
