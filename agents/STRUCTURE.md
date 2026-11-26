@@ -32,7 +32,7 @@
 ## Ocean (P1-P8 islands; historical)
 - Islands were shared ocean objects (`Island { origin, workspace }`) with per-monitor view
   orders; superseded by the free canvas above.
-- Camera follow: `Layout.follow_target` is one window whose monitor camera is re-centered every
-  refresh (`update_follow`); pan/reset clears it. A followed fullscreen window flips the render,
-  focus and hit-test order so the window layer goes above the top layer
-  (`Layout::render_above_top_layer`).
+- Camera follow (superseded 2026-11-25): the lock is per camera, `Monitor.follow`. `update_follow`
+  re-centers every locked camera each refresh; only a pan/zoom/reset of that monitor or the
+  toggle releases it. A camera locked onto a fullscreen window hides the top layer on its output:
+  not drawn, no pointer input, window layer focused first (`Layout::render_above_top_layer`).

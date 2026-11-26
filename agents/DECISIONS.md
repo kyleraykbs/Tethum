@@ -832,3 +832,33 @@
   must not latch a window into taking every bind. The option docs already promised this reset;
   the code now matches. Rule=true windows keep the same reset through `rule_inhibit_disabled`.
 - Reversible: yes (drop the early return in `is_inhibiting_shortcuts`)
+
+## [2026-11-25] The Mod+D lock is per camera, and a locked fullscreen window hides the top layer
+- Decision: the follow lock lives on the monitor (`Monitor.follow`), replacing the single
+  `Layout.follow_target` / `follow_output` pair. Every monitor can hold a lock, several can
+  follow one window, and a lock is released only by a camera gesture on that monitor (pan, zoom,
+  reset, Mod+middle), by the toggle pressed on that monitor, or by the window closing. Supersedes
+  the single-target parts of the 2026-10-23 and 2026-10-28 entries; zoom stays a lock-breaker.
+- Why: user: the lock "shouldn't ever unlock from it until the user mouses over to that monitor
+  and tries to pan, moving the window on another monitor should still keep the lock on the locked
+  monitors". The one global slot was cleared by any pan, zoom or drag edge-pan on any monitor, and
+  locking a second monitor took the lock from the first. That was also why the bar came back
+  "inconsistently" over a locked fullscreen window.
+- Decision: the toggle on a locked monitor always releases it, whatever has the keyboard focus by
+  then; on an unlocked monitor it locks onto the focused window. Retargeting to the focused
+  window would make the second press depend on focus, which moves while the lock is held.
+- Decision: a drag never releases a lock, and a locked camera follows its window through every
+  drag, including one on its own monitor. There the window stays centered and the ocean slides
+  under it: the pointer's ocean position moves with the camera, so the window is placed from how
+  far the pointer went on screen since it got onto that camera (`FreeWindowDrag.locked_anchor`),
+  not from its ocean position. A camera locked onto some other window does not edge-pan.
+- Why: user: "I always want the monitor to follow the window even if its mid drag". A first cut
+  paused the dragging camera until the drop, to avoid the camera/pointer feedback loop.
+- Decision: a camera locked onto a fullscreen (or windowed-fullscreen) window drops the top layer
+  from its frame and from pointer hit-testing, instead of drawing it under the window layer.
+  Drawn underneath, the bar stayed visible around the window during the fullscreen animation and
+  wherever the window did not cover the output exactly. Maximize-to-edges does not count.
+- Fullscreen/maximize places the window on a camera locked onto it (the active one first),
+  falling back to the active camera; before, it used the one global lock's camera even for
+  unrelated windows.
+- Reversible: yes
