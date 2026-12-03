@@ -940,3 +940,15 @@
   Rejected: rows of solid-color dots, which need hundreds of elements for a long tie.
 - Ties are runtime state only: not saved, not in IPC state.
 - Reversible: yes
+
+## [2026-12-03] Tied windows keep their own `tie-gap`, not the layout `gaps`
+- Decision: new `layout { tie-gap N }` (default 16, `Layout.tie_gap`, also in `settings.nix` and
+  the wiki) is the distance the tie physics keeps between tied windows. Supersedes "`layout.gaps`
+  apart" in the entry above.
+- Why: user, after first asking for ties to "follow the niri padding rules": "instead of that
+  because that should probably stay reserved for affixing windows to the screen? ... we should
+  have another rule for the padding/distance between the windows". `gaps` and `struts` stay what
+  they are: where a window sits on the screen (the locked-window placement).
+- It lives in `layout` next to `gaps` and can be overridden per output like the rest of that
+  section, but ties are ocean-wide and only the global value is used.
+- Reversible: yes
