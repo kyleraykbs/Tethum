@@ -84,6 +84,7 @@ pub mod scrolling;
 pub mod shadow;
 pub mod tab_indicator;
 pub mod tile;
+pub mod ties;
 pub mod workspace;
 
 #[cfg(test)]
@@ -526,6 +527,8 @@ pub struct Layout<W: LayoutElement> {
     free_drag: Option<FreeWindowDrag<W>>,
     /// Snap guides for the ongoing free drag, in ocean coordinates.
     free_snap: Option<FreeSnap>,
+    /// Ties between free windows, and the physics arranging the tied ones.
+    ties: ties::Ties<W::Id>,
     /// Clock for driving animations.
     clock: Clock,
     /// Time that we last updated render elements for.
@@ -977,6 +980,7 @@ impl<W: LayoutElement> Layout<W> {
             interactive_move: None,
             free_drag: None,
             free_snap: None,
+            ties: ties::Ties::default(),
             dnd: None,
             clock,
             update_render_elements_time: Duration::ZERO,
@@ -1235,6 +1239,9 @@ impl<W: LayoutElement> Layout<W> {
                 mon.follow = None;
             }
         }
+
+        // So do its ties.
+        self.ties.remove_window(window);
 
         if let Some(state) = &self.interactive_move {
             match state {
@@ -1645,12 +1652,17 @@ impl<W: LayoutElement> Layout<W> {
     }
 
     /// Edges of every free window, for snapping (excluding the dragged one).
+    ///
+    /// The windows tied to the dragged one are left out too: they come along with it, and
+    /// snapping to something that follows you only holds you back.
     fn snap_edges(&self, exclude_window: Option<&W::Id>) -> (Vec<f64>, Vec<f64>) {
         let mut xs = Vec::new();
         let mut ys = Vec::new();
 
+        let excluded = exclude_window.map(|window| self.ties.group_of(window));
+
         for (tile, other_pos) in self.ocean.free().tiles_with_positions() {
-            if exclude_window == Some(tile.window().id()) {
+            if excluded.as_ref().is_some_and(|ids| ids.contains(tile.window().id())) {
                 continue;
             }
             let other = Rectangle::new(other_pos, tile.tile_size().to_f64());
@@ -1909,6 +1921,70 @@ impl<W: LayoutElement> Layout<W> {
             let win = tile.window();
             win.pending_sizing_mode().is_fullscreen() || win.is_pending_windowed_fullscreen()
         })
+    }
+
+    /// Ties two free windows together, or unties them if they are tied.
+    ///
+    /// Returns whether they are tied now, or `None` if they cannot be: the same window twice, or
+    /// one that is not there.
+    pub fn toggle_tie(&mut self, a: &W::Id, b: &W::Id) -> Option<bool> {
+        let free = self.ocean.free();
+        if a == b || !free.has_window(a) || !free.has_window(b) {
+            return None;
+        }
+        Some(self.ties.toggle(a, b))
+    }
+
+    pub fn are_tied(&self, a: &W::Id, b: &W::Id) -> bool {
+        self.ties.are_tied(a, b)
+    }
+
+    /// Every tie as its two windows and the segment between their centers, in ocean coordinates,
+    /// where the windows are drawn right now.
+    pub fn tie_segments(
+        &self,
+    ) -> impl Iterator<Item = (&W, &W, Point<f64, Logical>, Point<f64, Logical>)> + '_ {
+        let free = self.ocean.free();
+        self.ties.pairs().iter().filter_map(move |(a, b)| {
+            let from = self.window_center_in_ocean(a)?;
+            let to = self.window_center_in_ocean(b)?;
+            Some((free.window(a)?, free.window(b)?, from, to))
+        })
+    }
+
+    /// Center of a free window in ocean coordinates, where it is drawn right now.
+    pub fn window_center_in_ocean(&self, id: &W::Id) -> Option<Point<f64, Logical>> {
+        let rect = self.ocean.free().render_rectangle(id)?;
+        Some(rect.loc + rect.size.to_point().downscale(2.))
+    }
+
+    /// Looks at the tied windows and wakes their physics if something else moved, resized,
+    /// picked up or let go of one. Returns whether the physics has work to do, in which case
+    /// frames should be drawn.
+    pub fn refresh_ties(&mut self) -> bool {
+        let gap = self.options.layout.gaps;
+        let (ocean, drag) = (&self.ocean, &self.free_drag);
+        self.ties
+            .observe(gap, |id| tied_window_state(ocean, drag.as_ref(), id))
+    }
+
+    /// Steps the tie physics up to now and moves the tied windows where it put them.
+    fn advance_ties(&mut self) {
+        if self.ties.is_empty() {
+            return;
+        }
+
+        let now = self.clock.now();
+        let gap = self.options.layout.gaps;
+        let (ocean, drag) = (&self.ocean, &self.free_drag);
+        let moved = self
+            .ties
+            .advance(now, gap, |id| tied_window_state(ocean, drag.as_ref(), id));
+
+        let free = self.ocean.free_mut();
+        for (id, pos) in moved {
+            free.set_position(&id, pos);
+        }
     }
 
     /// Re-centers every locked camera on the window it follows.
@@ -2533,9 +2609,16 @@ impl<W: LayoutElement> Layout<W> {
         }
 
         self.ocean.free_mut().advance_animations();
+
+        self.advance_ties();
     }
 
     pub fn are_animations_ongoing(&self, output: Option<&Output>) -> bool {
+        // Tied windows settling can be on any camera, like any free window.
+        if self.ties.is_settling() {
+            return true;
+        }
+
         // Keep advancing animations if we might need to scroll the view.
         if let Some(dnd) = &self.dnd {
             if output.is_none_or(|output| *output == dnd.output) {
@@ -3775,6 +3858,23 @@ impl<W: LayoutElement> Default for MonitorSet<W> {
     }
 }
 
+
+/// Geometry of a tied window for the tie physics, and whether something holds it in place: a
+/// drag, an interactive resize, or being fullscreen or maximized. `None` if the window is gone.
+fn tied_window_state<W: LayoutElement>(
+    ocean: &Ocean<W>,
+    drag: Option<&FreeWindowDrag<W>>,
+    id: &W::Id,
+) -> Option<(Rectangle<f64, Logical>, bool)> {
+    let free = ocean.free();
+    let rect = free_window_ocean_rect(ocean, id)?;
+
+    let pinned = drag.is_some_and(|drag| drag.window == *id)
+        || free.resizing_window() == Some(id)
+        || !free.tile(id)?.window().pending_sizing_mode().is_normal();
+
+    Some((rect, pinned))
+}
 
 /// Ocean rectangle of a free window at its resting position, ignoring move animations.
 ///

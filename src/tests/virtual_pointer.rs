@@ -212,3 +212,144 @@ fn mod_right_click_resizes_with_a_locked_pointer() {
     let configures = f.client(id).window(&surface).format_recent_configures();
     assert!(configures.contains("size: 500 × 400"), "{configures}");
 }
+
+/// The tie action starts a tether from the window under the pointer; a left click on another
+/// window ties the two, and the same again unties them. Escape and a click on nothing cancel.
+#[test]
+fn tie_action_then_click_ties_and_unties_two_windows() {
+    use crate::input::tie_grab::TieGrab;
+    use europa_config::Action;
+    use smithay::backend::input::{InputEvent, InputTime, KeyState};
+    use smithay::desktop::Window;
+    use smithay::utils::{Logical, Point};
+    use test_input_backend::{TestInputBackend, TestKeyboardKeyEvent};
+
+    let mut f = Fixture::new();
+    f.add_output(1, (1920, 1080));
+    let output = f.europa_output(1);
+    let id = f.add_client();
+
+    let mut windows: Vec<Window> = Vec::new();
+    for _ in 0..2 {
+        let window = f.client(id).create_window();
+        let surface = window.surface.clone();
+        window.commit();
+        f.roundtrip(id);
+        let window = f.client(id).window(&surface);
+        window.attach_new_buffer();
+        window.set_size(400, 300);
+        window.ack_last_and_commit();
+        f.double_roundtrip(id);
+
+        let europa = f.europa();
+        let new = europa
+            .layout
+            .windows()
+            .map(|(_, mapped)| mapped.window.clone())
+            .find(|window| !windows.contains(window))
+            .unwrap();
+        windows.push(new);
+    }
+    let (first, second) = (windows[0].clone(), windows[1].clone());
+
+    // Put them apart on the screen, at known places.
+    {
+        let europa = f.europa();
+        europa.layout.reset_camera(&output);
+        let free = europa.layout.ocean_mut().free_mut();
+        free.set_position(&first, Point::from((100., 200.)));
+        free.set_position(&second, Point::from((1100., 500.)));
+    }
+    let center_of = |f: &mut Fixture, window: &Window| -> Point<f64, Logical> {
+        let europa = f.europa();
+        let center = europa.layout.window_center_in_ocean(window).unwrap();
+        let mon = europa.layout.monitor_for_output(&output).unwrap();
+        mon.ocean_to_output(europa.layout.ocean(), center)
+    };
+    let move_pointer = |f: &mut Fixture, to: Point<f64, Logical>| {
+        let client = f.client(id);
+        let manager = client.state.virtual_pointer_manager.as_ref().unwrap();
+        let pointer = manager.create_virtual_pointer(None, &client.qh, ());
+        pointer.motion_absolute(0, to.x as u32, to.y as u32, 1920, 1080);
+        f.roundtrip(id);
+    };
+    let left_click = |f: &mut Fixture| {
+        let client = f.client(id);
+        let manager = client.state.virtual_pointer_manager.as_ref().unwrap();
+        let pointer = manager.create_virtual_pointer(None, &client.qh, ());
+        pointer.button(0, 0x110, wl_pointer::ButtonState::Pressed);
+        pointer.button(1, 0x110, wl_pointer::ButtonState::Released);
+        f.roundtrip(id);
+    };
+    let is_picking = |f: &mut Fixture| {
+        let state = f.europa_state();
+        let pointer = state.europa.seat.get_pointer().unwrap();
+        let grabbed = pointer
+            .with_grab(|_, grab| grab.as_any().is::<TieGrab>())
+            .unwrap_or(false);
+        assert_eq!(grabbed, state.europa.tie_source.is_some());
+        grabbed
+    };
+
+    let on_first = center_of(&mut f, &first);
+    let on_second = center_of(&mut f, &second);
+
+    // The tether starts from the window under the pointer, whatever has the focus.
+    move_pointer(&mut f, on_first);
+    f.europa_state().do_action(Action::ToggleWindowTie, false);
+    assert!(is_picking(&mut f));
+    assert_eq!(f.europa().tie_source.as_ref(), Some(&first));
+
+    // Clicking the other window ties the two and ends the pick.
+    move_pointer(&mut f, on_second);
+    left_click(&mut f);
+    assert!(!is_picking(&mut f));
+    assert!(f.europa().layout.are_tied(&first, &second));
+
+    // The same again, from the other window, unties them.
+    f.europa_state().do_action(Action::ToggleWindowTie, false);
+    assert_eq!(f.europa().tie_source.as_ref(), Some(&second));
+    move_pointer(&mut f, on_first);
+    left_click(&mut f);
+    assert!(!is_picking(&mut f));
+    assert!(!f.europa().layout.are_tied(&first, &second));
+
+    // The action a second time cancels the pick.
+    f.europa_state().do_action(Action::ToggleWindowTie, false);
+    assert!(is_picking(&mut f));
+    f.europa_state().do_action(Action::ToggleWindowTie, false);
+    assert!(!is_picking(&mut f));
+
+    // So does Escape.
+    f.europa_state().do_action(Action::ToggleWindowTie, false);
+    assert!(is_picking(&mut f));
+    let escape = {
+        let state = f.europa_state();
+        let keyboard = state.europa.seat.get_keyboard().unwrap();
+        keyboard.with_xkb_state(state, |xkb| {
+            let xkb = xkb.xkb().lock().unwrap();
+            let keymap = unsafe { xkb.keymap() };
+            keymap.key_by_name("ESC").unwrap()
+        })
+    };
+    f.europa_state()
+        .process_input_event(InputEvent::<TestInputBackend>::Keyboard {
+            event: TestKeyboardKeyEvent {
+                time: InputTime::from_micros(0),
+                code: escape,
+                state: KeyState::Pressed,
+                count: 1,
+            },
+        });
+    assert!(!is_picking(&mut f));
+
+    // And a click on the window the tether started from, or on nothing: no tie either way.
+    f.europa_state().do_action(Action::ToggleWindowTie, false);
+    left_click(&mut f);
+    assert!(!is_picking(&mut f));
+    move_pointer(&mut f, Point::from((1800., 100.)));
+    f.europa_state().do_action(Action::ToggleWindowTie, false);
+    left_click(&mut f);
+    assert!(!is_picking(&mut f));
+    assert!(!f.europa().layout.are_tied(&first, &second));
+}

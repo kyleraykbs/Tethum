@@ -378,6 +378,11 @@ pub enum Action {
     /// pan, zoom or reset of that monitor's camera (or this action again) releases it. While the
     /// window is fullscreen, the top layer-shell layer is hidden on that monitor.
     ToggleWindowFollow {},
+    /// Start tying the window under the pointer (or the focused one) to another window.
+    ///
+    /// Clicking another window ties the two, or unties them if they are tied already. Tied
+    /// windows arrange themselves next to each other and stay together when one is moved.
+    ToggleWindowTie {},
     /// Move the camera zoom one configured step in.
     ZoomCameraStepIn {},
     /// Move the camera zoom one configured step out.

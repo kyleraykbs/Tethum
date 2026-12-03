@@ -164,8 +164,10 @@ use crate::protocols::screencopy::{Screencopy, ScreencopyBuffer, ScreencopyManag
 use crate::protocols::virtual_pointer::VirtualPointerManagerState;
 use crate::render_helpers::blur::BlurOptions;
 use crate::render_helpers::debug::push_opaque_regions;
+use crate::render_helpers::line::{Line, LineCache};
 use crate::render_helpers::primary_gpu_texture::PrimaryGpuTextureRenderElement;
 use crate::render_helpers::renderer::EuropaRenderer;
+use crate::render_helpers::shader_element::ShaderRenderElement;
 use crate::render_helpers::solid_color::{SolidColorBuffer, SolidColorRenderElement};
 use crate::render_helpers::surface::push_elements_from_surface_tree;
 use crate::render_helpers::texture::{TextureBuffer, TextureRenderElement};
@@ -421,11 +423,17 @@ pub struct Europa {
     pub exit_confirm_dialog: ExitConfirmDialog,
     /// Cached title/resize-glyph textures for the screencast boxes, keyed by (stream id, scale).
     pub cast_text_cache: RefCell<HashMap<(u64, i32), TextureBuffer<GlesTexture>>>,
+    /// Tie lines kept between frames, by output name and the ids of the two tied windows (the
+    /// second is `u64::MAX` for the tether being drawn from a window to the pointer).
+    pub tie_lines: RefCell<LineCache<(String, u64, u64)>>,
 
     pub window_mru_ui: WindowMruUi,
     pub pending_mru_commit: Option<PendingMruCommit>,
 
     pub pick_window: Option<async_channel::Sender<Option<MappedId>>>,
+    /// The window a tie is being drawn from, between the tie action and the click that completes
+    /// it (`TieGrab`).
+    pub tie_source: Option<Window>,
     pub pick_color: Option<async_channel::Sender<Option<europa_ipc::PickedColor>>>,
 
     pub debug_draw_opaque_regions: bool,
@@ -2848,11 +2856,13 @@ impl Europa {
             hotkey_overlay,
             exit_confirm_dialog,
             cast_text_cache: RefCell::new(HashMap::new()),
+            tie_lines: RefCell::new(LineCache::default()),
 
             window_mru_ui,
             pending_mru_commit: None,
 
             pick_window: None,
+            tie_source: None,
             pick_color: None,
 
             debug_draw_opaque_regions: false,
@@ -4242,6 +4252,12 @@ impl Europa {
 
         // Keep every locked camera centered on the window it follows. The camera owns the redraw
         // because the window itself may not have committed anything.
+        // Tied windows are moved by the frame loop. If something else moved or resized one while
+        // their physics was asleep, this is what gets frames going again.
+        if self.layout.refresh_ties() {
+            self.queue_redraw_all();
+        }
+
         for output in self.layout.update_follow() {
             self.queue_redraw(&output);
         }
@@ -4648,6 +4664,14 @@ impl Europa {
             push_normal_from_layer!(Layer::Top);
         }
 
+        // Ties between windows. While a tie is being made they draw over the windows, along with
+        // the tether to the pointer, so it is plain what is tied to what; otherwise they stay
+        // under the windows and show in the gaps between them.
+        let (ties_over, ties_under) = self.tie_line_elements(output, mon);
+        for elem in ties_over {
+            push(elem.into());
+        }
+
         // Screencast boxes: compositor-drawn viewports over the window layer and under the bar.
         //
         // The pointer press path checks the boxes before `window_under_cursor`, so drawing them
@@ -4677,6 +4701,10 @@ impl Europa {
             }
         }
 
+        for elem in ties_under {
+            push(elem.into());
+        }
+
         push_popups_from_layer!(Layer::Bottom);
         push_popups_from_layer!(Layer::Background);
         push_normal_from_layer!(Layer::Bottom);
@@ -4687,6 +4715,82 @@ impl Europa {
         push_normal_from_layer!(Layer::Background, true);
 
         push(backdrop);
+    }
+
+    /// The tie lines this camera sees, as elements to draw over the windows and under them.
+    ///
+    /// A tie is a segment between two window centers on the ocean, so every camera that looks at
+    /// that part of the ocean shows it. The tether of a tie being made ends at the ocean point
+    /// under the pointer.
+    fn tie_line_elements(
+        &self,
+        output: &Output,
+        mon: &Monitor<Mapped>,
+    ) -> (Vec<ShaderRenderElement>, Vec<ShaderRenderElement>) {
+        let mut over = Vec::new();
+        let mut under = Vec::new();
+
+        let name = output.name();
+        let mut cache = self.tie_lines.borrow_mut();
+        cache.begin(|(output, _, _)| *output == name);
+
+        let ocean = self.layout.ocean();
+        let bounds = Rectangle::from_size(mon.view_size());
+        let scale = output.current_scale().fractional_scale();
+
+        let color = {
+            let config = self.config.borrow();
+            let layout = &config.layout;
+            if layout.border.off {
+                layout.focus_ring.active_color
+            } else {
+                layout.border.active_color
+            }
+        };
+
+        // The tether from the window a tie starts at to the pointer.
+        let tether = self.tie_source.as_ref().and_then(|source| {
+            let from = self.layout.window_center_in_ocean(source)?;
+            let pointer = self.seat.get_pointer()?.current_location();
+            let (pointer_output, pos) = self.output_under(pointer)?;
+            let to = self
+                .layout
+                .monitor_for_output(pointer_output)?
+                .output_to_ocean(ocean, pos);
+            let id = self.layout.ocean().free().window(source)?.id().get();
+            Some((id, from, to))
+        });
+        if let Some((id, from, to)) = tether {
+            let line = Line {
+                from: mon.ocean_to_output(ocean, from),
+                to: mon.ocean_to_output(ocean, to),
+                width: TIE_LINE_WIDTH,
+                color: color.to_array_premul(),
+            };
+            over.extend(cache.element((name.clone(), id, u64::MAX), line, bounds, scale));
+        }
+
+        // The ties that exist. Fainter under the windows, where they are only a reminder.
+        let picking = self.tie_source.is_some();
+        let alpha = if picking { 1. } else { TIE_LINE_REST_ALPHA };
+        for (a, b, from, to) in self.layout.tie_segments() {
+            let line = Line {
+                from: mon.ocean_to_output(ocean, from),
+                to: mon.ocean_to_output(ocean, to),
+                width: TIE_LINE_WIDTH,
+                color: (color * alpha).to_array_premul(),
+            };
+            let key = (name.clone(), a.id().get(), b.id().get());
+            let elem = cache.element(key, line, bounds, scale);
+            if picking {
+                over.extend(elem);
+            } else {
+                under.extend(elem);
+            }
+        }
+
+        cache.finish();
+        (over, under)
     }
 
     /// Cached single-line text texture for a cast box.
@@ -7534,6 +7638,11 @@ europa_render_elements! {
     }
 }
 
+/// Width of the lines drawn for ties between windows, in logical pixels.
+const TIE_LINE_WIDTH: f64 = 3.;
+/// Opacity of a tie line while no tie is being made.
+const TIE_LINE_REST_ALPHA: f32 = 0.7;
+
 /// Colour of the free-window snap guides.
 const SNAP_GUIDE_COLOR: [f32; 4] = [0.35, 0.6, 0.9, 0.9];
 
@@ -7558,6 +7667,7 @@ europa_render_elements! {
         Pointer = PointerRenderElements<R>,
         Wayland = WaylandSurfaceRenderElement<R>,
         SolidColor = SolidColorRenderElement,
+        Line = ShaderRenderElement,
         ScreenshotUi = ScreenshotUiRenderElement,
         WindowMruUi = WindowMruUiRenderElement<R>,
         ExitConfirmDialog = ExitConfirmDialogRenderElement,

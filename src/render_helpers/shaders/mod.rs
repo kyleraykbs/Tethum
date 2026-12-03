@@ -13,6 +13,7 @@ use crate::render_helpers::blur::BlurProgram;
 pub struct Shaders {
     pub border: Option<ShaderProgram>,
     pub shadow: Option<ShaderProgram>,
+    pub line: Option<ShaderProgram>,
     pub clipped_surface: Option<GlesTexProgram>,
     pub postprocess_and_clip: Option<GlesTexProgram>,
     pub sharp_bilinear: Option<GlesTexProgram>,
@@ -28,6 +29,7 @@ pub struct Shaders {
 pub enum ProgramType {
     Border,
     Shadow,
+    Line,
     Resize,
     Close,
     Open,
@@ -84,6 +86,22 @@ impl Shaders {
         )
         .map_err(|err| {
             warn!("error compiling shadow shader: {err:?}");
+        })
+        .ok();
+
+        let line = ShaderProgram::compile(
+            renderer,
+            include_str!("line.frag"),
+            &[
+                UniformName::new("line_from", UniformType::_2f),
+                UniformName::new("line_to", UniformType::_2f),
+                UniformName::new("line_width", UniformType::_1f),
+                UniformName::new("line_color", UniformType::_4f),
+            ],
+            &[],
+        )
+        .map_err(|err| {
+            warn!("error compiling line shader: {err:?}");
         })
         .ok();
 
@@ -181,6 +199,7 @@ impl Shaders {
         Self {
             border,
             shadow,
+            line,
             clipped_surface,
             postprocess_and_clip,
             sharp_bilinear,
@@ -231,6 +250,7 @@ impl Shaders {
         match program {
             ProgramType::Border => self.border.clone(),
             ProgramType::Shadow => self.shadow.clone(),
+            ProgramType::Line => self.line.clone(),
             ProgramType::Resize => self
                 .custom_resize
                 .borrow()

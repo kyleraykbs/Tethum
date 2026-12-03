@@ -318,6 +318,20 @@ impl<W: LayoutElement> FreeSpace<W> {
         }
     }
 
+    /// Puts a free window at an ocean position as it is, with no animation and without touching
+    /// one that is running. For moves made frame by frame, like the tie physics.
+    pub fn set_position(&mut self, id: &W::Id, pos: Point<f64, Logical>) {
+        if let Some((_, old_pos)) = self.tiles.iter_mut().find(|(tile, _)| tile.window().id() == id)
+        {
+            *old_pos = pos;
+        }
+    }
+
+    /// The window being interactively resized, if any.
+    pub fn resizing_window(&self) -> Option<&W::Id> {
+        self.interactive_resize.as_ref().map(|resize| &resize.window)
+    }
+
     pub fn move_by(&mut self, id: &W::Id, delta: Point<f64, Logical>, animate: bool) {
         let Some(pos) = self.position(id) else {
             return;

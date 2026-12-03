@@ -43,6 +43,7 @@ use touch_overview_grab::TouchOverviewGrab;
 use self::move_grab::MoveGrab;
 use self::pick_color_grab::PickColorGrab;
 use self::pick_window_grab::PickWindowGrab;
+use self::tie_grab::TieGrab;
 use self::camera_pan_grab::CameraPanGrab;
 use self::cast_box_grab::CastBoxGrab;
 use self::click_grab::ClickGrabHandler;
@@ -88,6 +89,7 @@ pub mod scroll_swipe_gesture;
 pub mod scroll_tracker;
 pub mod spatial_movement_grab;
 pub mod swipe_tracker;
+pub mod tie_grab;
 pub mod touch_overview_grab;
 
 use backend_ext::{EuropaInputBackend as InputBackend, EuropaInputDevice as _};
@@ -783,6 +785,43 @@ impl State {
         }
     }
 
+    /// Starts tying a window, or cancels a tie that was started and not completed.
+    ///
+    /// The tether starts from the window under the pointer, falling back to the focused one.
+    /// `TieGrab` takes it from there: the next click on another window ties or unties the two.
+    fn toggle_window_tie(&mut self) {
+        let pointer = self.europa.seat.get_pointer().unwrap();
+        let serial = SERIAL_COUNTER.next_serial();
+
+        if self.europa.tie_source.is_some() {
+            pointer.unset_grab(self, serial, smithay::backend::input::InputTime::now());
+            return;
+        }
+
+        let location = pointer.current_location();
+        let source = self
+            .europa
+            .window_under(location)
+            .or_else(|| self.europa.layout.focus())
+            .map(|mapped| mapped.window.clone());
+        let Some(source) = source else {
+            return;
+        };
+
+        let start_data = PointerGrabStartData {
+            focus: None,
+            button: 0,
+            location,
+        };
+        // Setting the grab ends whichever one was active, so the source is set after it.
+        pointer.set_grab(self, TieGrab::new(start_data), serial, Focus::Clear);
+        self.europa.tie_source = Some(source);
+        self.europa
+            .cursor_manager
+            .set_cursor_image(CursorImageStatus::Named(CursorIcon::Crosshair));
+        self.europa.queue_redraw_all();
+    }
+
     fn pan_camera(&mut self, dx: f64, dy: f64) {
         let Some((output, _)) = self.camera_action_target() else {
             return;
@@ -1352,6 +1391,7 @@ impl State {
                     }
                 }
             }
+            Action::ToggleWindowTie => self.toggle_window_tie(),
             Action::ZoomCameraStepIn | Action::ZoomCameraStepOut => {
                 if let Some((output, anchor)) = self.camera_action_target() {
                     let direction = if matches!(action, Action::ZoomCameraStepIn) { 1 } else { -1 };
@@ -4785,7 +4825,10 @@ impl State {
     fn grab_can_be_cancelled_with_esc(grab: &(dyn PointerGrab<State> + 'static)) -> bool {
         let grab = grab.as_any();
 
-        grab.is::<PickWindowGrab>() || grab.is::<PickColorGrab>() || Self::is_dnd_grab(grab)
+        grab.is::<PickWindowGrab>()
+            || grab.is::<PickColorGrab>()
+            || grab.is::<TieGrab>()
+            || Self::is_dnd_grab(grab)
     }
 }
 

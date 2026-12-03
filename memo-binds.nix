@@ -36,6 +36,7 @@
   "pan-camera-down"
   "reset-camera"
   "toggle-window-follow"
+  "toggle-window-tie"
   "zoom-camera-step-in"
   "zoom-camera-step-out"
   "zoom-camera"

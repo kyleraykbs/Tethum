@@ -17,6 +17,7 @@ use crate::layout::ocean::CastBox;
 
 mod animations;
 mod fullscreen;
+mod ties;
 
 impl<W: LayoutElement> Default for Layout<W> {
     fn default() -> Self {

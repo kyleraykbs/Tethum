@@ -193,6 +193,13 @@ pub enum Action {
     /// or resetting that monitor's camera, or this action again, releases it. While the window
     /// is fullscreen, the top layer-shell layer (bars) is hidden on that monitor.
     ToggleWindowFollow,
+    /// Start tying the window under the pointer (or the focused one) to another window.
+    ///
+    /// A tether follows the pointer from that window; clicking another window ties the two, or
+    /// unties them if they are tied already. Tied windows arrange themselves next to each other
+    /// and stay together when one is moved. Escape, a click anywhere else, or this action again
+    /// cancels.
+    ToggleWindowTie,
     /// Move the camera zoom one configured fixed step in.
     ZoomCameraStepIn,
     /// Move the camera zoom one configured fixed step out.
@@ -534,6 +541,7 @@ impl From<europa_ipc::Action> for Action {
             europa_ipc::Action::PanCameraDown {} => Self::PanCameraDown,
             europa_ipc::Action::ResetCamera {} => Self::ResetCamera,
             europa_ipc::Action::ToggleWindowFollow {} => Self::ToggleWindowFollow,
+            europa_ipc::Action::ToggleWindowTie {} => Self::ToggleWindowTie,
             europa_ipc::Action::ZoomCameraStepIn {} => Self::ZoomCameraStepIn,
             europa_ipc::Action::ZoomCameraStepOut {} => Self::ZoomCameraStepOut,
             europa_ipc::Action::ZoomCamera { factor } => Self::ZoomCamera(ZoomFactor(factor)),
