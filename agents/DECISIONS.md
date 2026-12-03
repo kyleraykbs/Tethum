@@ -1010,3 +1010,35 @@
   does nothing useful". Taking the overview out of the layout altogether is a larger change
   than the request needs; nothing reaches it by accident now.
 - Reversible: yes
+
+## [2026-12-03] `WindowLayoutsChanged` is sent at most every 50 ms
+- Decision: `ipc_refresh_windows` holds back layout changes while the last
+  `WindowLayoutsChanged` is under `LAYOUTS_EVENT_INTERVAL` old, and a timer sends where the
+  windows ended up. Nothing is applied to the event-stream state while holding back, so the next
+  event carries the whole difference.
+- Why: user: "Every time I resize a window with a tether it says niri: config reloaded". Free
+  windows report their position, so a moving window is an event per frame; with the tie physics
+  moving several, the shell (DMS) fell behind, hit the 64-event buffer and was disconnected as
+  too slow. On reconnecting it gets the initial state, which includes `ConfigLoaded`, and shows
+  that as a toast. Not confirmed from europa's log (its stderr goes to the tty); it follows from
+  the code on both sides.
+- Reversible: yes
+
+## [2026-12-03] Maximize fills the working area; `toggle_maximized` works again
+- Decision: `Layout::toggle_maximized` was an empty stub since the free-canvas cutover; it now
+  toggles like `toggle_fullscreen`. A maximized free window fills the working area of its
+  camera (the view minus exclusive layer zones) instead of the whole view, so it sits under the
+  bar rather than behind it. Fullscreen is still the one that covers the bar.
+- Why: user: "if mod + f is suppose to be maximize it appears to do nothing ... i'd like mod + f
+  to be maximize and mod + shift + f to be fullscreen".
+- Reversible: yes
+
+## [2026-12-03] The pointer's monitor is the active one; hover focus does not raise
+- Decision: crossing onto a monitor makes it the active one whether or not
+  `focus-follows-mouse` is set, and `do_action` makes the pointer's monitor active before every
+  action (covers crossings made during a grab). `activate_window_without_raising` no longer
+  raises: focus-follows-mouse gives focus and leaves the stack alone.
+- Why: user: "focus moves instantly to the window my mouse hovers over. Also ALL events should
+  be tied and done on the monitor the mouse is currently on". Raising on hover would shuffle
+  overlapping windows as the pointer passes.
+- Reversible: yes
