@@ -3352,11 +3352,9 @@ impl Europa {
             return true;
         }
 
-        // If the user didn't explicitly set any corners, we default to top-left.
-        if (hot_corners.top_left
-            || !(hot_corners.top_right || hot_corners.bottom_right || hot_corners.bottom_left))
-            && contains(Point::new(0., 0.))
-        {
+        // Only the corners the config names are hot. With none named there is no hot corner: the
+        // overview they open has little use on the free canvas, so it is opt-in.
+        if hot_corners.top_left && contains(Point::new(0., 0.)) {
             return true;
         }
 

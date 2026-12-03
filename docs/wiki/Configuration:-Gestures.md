@@ -85,8 +85,10 @@ gestures {
 
 <sup>Since: 25.05</sup>
 
-Put your mouse at the very top-left corner of a monitor to toggle the overview.
+Put your mouse at a hot corner of a monitor to toggle the overview.
 Also works during drag-and-dropping something.
+
+On europa no corner is hot unless you name it here: the overview has little use on the free canvas, so it is opt-in (niri makes the top-left corner hot by default).
 
 `off` disables the hot corners.
 

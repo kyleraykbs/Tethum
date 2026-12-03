@@ -2524,9 +2524,11 @@
                       This does not happen when the overview is not open.
                     '';
                   };
-                hot-corners.enable = optional types.bool true // {
+                hot-corners.enable = optional types.bool false // {
                   description = ''
                     Put your mouse at the very top-left corner of a monitor to toggle the overview. Also works during drag-and-dropping something.
+
+                    Off by default: the overview has little use on europa's free canvas.
                   '';
                 };
               };
@@ -3864,7 +3866,7 @@
             (nullable leaf "delay-ms" cfg.gestures.dnd-edge-workspace-switch.delay-ms)
             (nullable leaf "max-speed" cfg.gestures.dnd-edge-workspace-switch.max-speed)
           ])
-          (plain' "hot-corners" (toggle "off" cfg.gestures.hot-corners [ ]))
+          (plain' "hot-corners" (toggle "off" cfg.gestures.hot-corners [ (flag "top-left") ]))
         ])
 
         (plain' "animations" [
