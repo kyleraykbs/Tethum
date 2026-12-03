@@ -906,3 +906,37 @@
   the bar and *then* once it gets bigger then those bounds only tries to take into account the
   bar, then when it gets bigger then that it does the current switchover to center to screen".
 - Reversible: yes
+
+## [2026-12-03] Ties between windows, with physics
+- Decision: new action `toggle-window-tie` (the user binds it to Mod+W). It starts a pick
+  (`TieGrab`, `Europa.tie_source`): a tether is drawn from the window under the pointer (the
+  focused one if there is none) to the pointer, and a left click on another window ties the two,
+  or unties them if they are tied. Escape, any other click, or the action again cancels.
+- Why: user: "create ties between windows by pressing mod + w which will create an updating line
+  tether ... upon clicking another window will tether the two windows together, windows should
+  have physics and try to organize themselves (they should settle rather quickly) relative to
+  their ties. Mod + w again and clicking a window that already is tied should just delete the
+  tie". "From the middle of my mouse" read as the middle of the window under the mouse.
+- Decision (what "organize themselves" means; no spec, my call): a tie is a spring that wants
+  its two windows to be neighbors: beside or above/below each other, whichever they are closer
+  to, `layout.gaps` apart, centers lined up (`ties::rest_offset`). Windows in one tied group
+  never overlap and keep `gaps` between them, so two windows wanting the same spot end up next
+  to each other. Windows outside the group are ignored, as everywhere on the free canvas.
+- Decision: unit masses, damped springs (`STIFFNESS` 250, `DAMPING` 36: about critical), overlap
+  removed by position correction after each step. A dragged, interactively resized, fullscreen
+  or maximized window is pinned: it pushes and pulls and is not moved. Two free windows meet in
+  the middle.
+- Decision: the simulation runs in `Layout::advance_animations` and keeps frames coming through
+  `are_animations_ongoing` only until everything has been still for 0.1 s; then it sleeps.
+  `Layout::refresh_ties` (from `State::refresh`) wakes it when anything else moved or resized a
+  tied window. Rejected: sleeping on low speed alone, which caught windows at the turning point
+  of a swing and left them almost a pixel off.
+- Decision: a dragged or resized window does not snap to the windows it is tied to. They follow
+  it, so snapping to them held the dragged window back.
+- Decision: tie lines are one shader element each (`render_helpers/line.rs`, `line.frag`), kept
+  between frames in `Europa.tie_lines` so a tie that did not move causes no damage. They draw
+  under the windows (visible in the gaps), and over them, with the tether, while a tie is being
+  picked. Color is the border's active color (the focus ring's if the border is off).
+  Rejected: rows of solid-color dots, which need hundreds of elements for a long tie.
+- Ties are runtime state only: not saved, not in IPC state.
+- Reversible: yes

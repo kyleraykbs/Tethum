@@ -38,6 +38,10 @@
   not drawn, no pointer input, window layer focused first (`Layout::render_above_top_layer`).
   The locked window sits centered in the working area minus `gaps` + `struts`, growing into
   that padding, then behind the bar, as it gets bigger (`Monitor::follow_origin`).
+- Ties (`src/layout/ties.rs`, `Layout.ties`): pairs of free windows joined by a spring, arranged
+  by a small physics simulation stepped in `advance_animations`; `toggle-window-tie` picks them
+  through `input/tie_grab.rs`, and `Europa::tie_line_elements` draws them with
+  `render_helpers/line.rs`.
 - Fullscreen and maximized free windows stay that way through a drag; the restore position is
   kept as an offset from the spot they went fullscreen/maximized at
   (`FreeSpace.fullscreen_restore`).
