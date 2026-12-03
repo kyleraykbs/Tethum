@@ -1000,3 +1000,13 @@
 - Why: user: "Put a lil circle at the middle of the window where the tether ends/meets with
   another tether ... so lines dont just end or sharply change direction".
 - Reversible: yes
+
+## [2026-12-03] The overview is opt-in: no hot corner, no default bind
+- Decision: no screen corner is hot unless the config names it (niri makes top-left hot when
+  none is named), `hot-corners.enable` in `settings.nix` defaults to false and renders
+  `top-left` when enabled, and the default config no longer binds Mod+O to `toggle-overview`.
+  The action and the overview code stay: touch and gesture paths still use them.
+- Why: user: "we can remove the mod + o / move mouse to top left corner overview mode since it
+  does nothing useful". Taking the overview out of the layout altogether is a larger change
+  than the request needs; nothing reaches it by accident now.
+- Reversible: yes
