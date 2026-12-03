@@ -150,8 +150,8 @@ use crate::layer::MappedLayer;
 use crate::layout::tile::TileRenderElement;
 use crate::layout::workspace::{Workspace, WorkspaceId};
 use crate::layout::{
-    monitor::Monitor, HitType, Layout, LayoutElement as _, LayoutElementRenderElement,
-    MonitorRenderElement,
+    monitor::{FreeWindowRender, Monitor},
+    HitType, Layout, LayoutElement as _, LayoutElementRenderElement, MonitorRenderElement,
 };
 use smithay::backend::renderer::gles::GlesTexture;
 use crate::europa_render_elements;
@@ -423,9 +423,8 @@ pub struct Europa {
     pub exit_confirm_dialog: ExitConfirmDialog,
     /// Cached title/resize-glyph textures for the screencast boxes, keyed by (stream id, scale).
     pub cast_text_cache: RefCell<HashMap<(u64, i32), TextureBuffer<GlesTexture>>>,
-    /// Tie lines kept between frames, by output name and the ids of the two tied windows (the
-    /// second is `u64::MAX` for the tether being drawn from a window to the pointer).
-    pub tie_lines: RefCell<LineCache<(String, u64, u64)>>,
+    /// Tie lines kept between frames.
+    pub tie_lines: RefCell<LineCache<TieLineKey>>,
 
     pub window_mru_ui: WindowMruUi,
     pub pending_mru_commit: Option<PendingMruCommit>,
@@ -4665,10 +4664,11 @@ impl Europa {
         }
 
         // Ties between windows. While a tie is being made they draw over the windows, along with
-        // the tether to the pointer, so it is plain what is tied to what; otherwise they stay
-        // under the windows and show in the gaps between them.
-        let (ties_over, ties_under) = self.tie_line_elements(output, mon);
-        for elem in ties_over {
+        // the tether to the pointer, so it is plain what is tied to what. Otherwise they lie
+        // behind the windows: in the gaps between them, and through their see-through parts.
+        let ties = self.tie_lines(output, mon);
+        self.tie_lines.borrow_mut().begin(|(name, ..)| *name == ties.output);
+        for elem in ties.over_windows(&mut self.tie_lines.borrow_mut()) {
             push(elem.into());
         }
 
@@ -4688,7 +4688,15 @@ impl Europa {
             self.layout.ocean().free(),
             ctx.r(),
             focus_ring_free,
-            &mut |elem| push(elem.into()),
+            &mut |item| match item {
+                FreeWindowRender::Element(elem) => push(elem.into()),
+                FreeWindowRender::BehindContents { window, geo } => {
+                    let mut cache = self.tie_lines.borrow_mut();
+                    for elem in ties.behind_window(&mut cache, window.id().get(), geo) {
+                        push(elem.into());
+                    }
+                }
+            },
         );
 
         // Snap guides while dragging a free window.
@@ -4701,9 +4709,10 @@ impl Europa {
             }
         }
 
-        for elem in ties_under {
+        for elem in ties.under_windows(&mut self.tie_lines.borrow_mut()) {
             push(elem.into());
         }
+        self.tie_lines.borrow_mut().finish();
 
         push_popups_from_layer!(Layer::Bottom);
         push_popups_from_layer!(Layer::Background);
@@ -4717,26 +4726,13 @@ impl Europa {
         push(backdrop);
     }
 
-    /// The tie lines this camera sees, as elements to draw over the windows and under them.
+    /// The tie lines this camera sees, in its output coordinates.
     ///
     /// A tie is a segment between two window centers on the ocean, so every camera that looks at
-    /// that part of the ocean shows it. The tether of a tie being made ends at the ocean point
-    /// under the pointer.
-    fn tie_line_elements(
-        &self,
-        output: &Output,
-        mon: &Monitor<Mapped>,
-    ) -> (Vec<ShaderRenderElement>, Vec<ShaderRenderElement>) {
-        let mut over = Vec::new();
-        let mut under = Vec::new();
-
-        let name = output.name();
-        let mut cache = self.tie_lines.borrow_mut();
-        cache.begin(|(output, _, _)| *output == name);
-
+    /// that part of the ocean shows it, as thick as the camera's zoom makes it. The tether of a
+    /// tie being made ends at the ocean point under the pointer.
+    fn tie_lines(&self, output: &Output, mon: &Monitor<Mapped>) -> TieLines {
         let ocean = self.layout.ocean();
-        let bounds = Rectangle::from_size(mon.view_size());
-        let scale = output.current_scale().fractional_scale();
 
         let color = {
             let config = self.config.borrow();
@@ -4746,6 +4742,14 @@ impl Europa {
             } else {
                 layout.border.active_color
             }
+        };
+        // Part of the ocean, like the windows: the line zooms with them.
+        let width = TIE_LINE_WIDTH * mon.view_zoom();
+        let line = |from, to, alpha: f32| Line {
+            from: mon.ocean_to_output(ocean, from),
+            to: mon.ocean_to_output(ocean, to),
+            width,
+            color: (color * alpha).to_array_premul(),
         };
 
         // The tether from the window a tie starts at to the pointer.
@@ -4757,40 +4761,27 @@ impl Europa {
                 .layout
                 .monitor_for_output(pointer_output)?
                 .output_to_ocean(ocean, pos);
-            let id = self.layout.ocean().free().window(source)?.id().get();
-            Some((id, from, to))
+            let id = ocean.free().window(source)?.id().get();
+            Some((id, line(from, to, 1.)))
         });
-        if let Some((id, from, to)) = tether {
-            let line = Line {
-                from: mon.ocean_to_output(ocean, from),
-                to: mon.ocean_to_output(ocean, to),
-                width: TIE_LINE_WIDTH,
-                color: color.to_array_premul(),
-            };
-            over.extend(cache.element((name.clone(), id, u64::MAX), line, bounds, scale));
-        }
 
-        // The ties that exist. Fainter under the windows, where they are only a reminder.
+        // The ties that exist. Fainter behind the windows, where they are only a reminder.
         let picking = self.tie_source.is_some();
         let alpha = if picking { 1. } else { TIE_LINE_REST_ALPHA };
-        for (a, b, from, to) in self.layout.tie_segments() {
-            let line = Line {
-                from: mon.ocean_to_output(ocean, from),
-                to: mon.ocean_to_output(ocean, to),
-                width: TIE_LINE_WIDTH,
-                color: (color * alpha).to_array_premul(),
-            };
-            let key = (name.clone(), a.id().get(), b.id().get());
-            let elem = cache.element(key, line, bounds, scale);
-            if picking {
-                over.extend(elem);
-            } else {
-                under.extend(elem);
-            }
-        }
+        let ties = self
+            .layout
+            .tie_segments()
+            .map(|(a, b, from, to)| (a.id().get(), b.id().get(), line(from, to, alpha)))
+            .collect();
 
-        cache.finish();
-        (over, under)
+        TieLines {
+            output: output.name(),
+            bounds: Rectangle::from_size(mon.view_size()),
+            scale: output.current_scale().fractional_scale(),
+            picking,
+            tether,
+            ties,
+        }
     }
 
     /// Cached single-line text texture for a cast box.
@@ -7638,7 +7629,84 @@ europa_render_elements! {
     }
 }
 
-/// Width of the lines drawn for ties between windows, in logical pixels.
+/// Key of a cached tie line: the output's name, the ids of the two tied windows (the second is
+/// `u64::MAX` for the tether to the pointer), and the window the line is clipped to, if any.
+pub type TieLineKey = (String, u64, u64, Option<u64>);
+
+/// The tie lines one camera sees in one frame, ready to be turned into elements.
+struct TieLines {
+    output: String,
+    /// The output, in its own coordinates.
+    bounds: Rectangle<f64, Logical>,
+    scale: f64,
+    /// Whether a tie is being made: everything draws over the windows then.
+    picking: bool,
+    tether: Option<(u64, Line)>,
+    ties: Vec<(u64, u64, Line)>,
+}
+
+impl TieLines {
+    fn elements(
+        &self,
+        cache: &mut LineCache<TieLineKey>,
+        clip: Option<(u64, Rectangle<f64, Logical>)>,
+    ) -> Vec<ShaderRenderElement> {
+        let (window, bounds) = match clip {
+            Some((window, geo)) => match geo.intersection(self.bounds) {
+                Some(bounds) => (Some(window), bounds),
+                None => return Vec::new(),
+            },
+            None => (None, self.bounds),
+        };
+
+        self.ties
+            .iter()
+            .filter_map(|(a, b, line)| {
+                let key = (self.output.clone(), *a, *b, window);
+                cache.element(key, *line, bounds, self.scale)
+            })
+            .collect()
+    }
+
+    /// What draws over the windows: while a tie is being made, the tether and every tie.
+    fn over_windows(&self, cache: &mut LineCache<TieLineKey>) -> Vec<ShaderRenderElement> {
+        if !self.picking {
+            return Vec::new();
+        }
+
+        let mut elements = Vec::new();
+        if let Some((id, line)) = self.tether {
+            let key = (self.output.clone(), id, u64::MAX, None);
+            elements.extend(cache.element(key, line, self.bounds, self.scale));
+        }
+        elements.extend(self.elements(cache, None));
+        elements
+    }
+
+    /// What draws right behind the contents of one window, clipped to it, so that the ties show
+    /// through its transparent parts instead of disappearing behind its blur.
+    fn behind_window(
+        &self,
+        cache: &mut LineCache<TieLineKey>,
+        window: u64,
+        geo: Rectangle<f64, Logical>,
+    ) -> Vec<ShaderRenderElement> {
+        if self.picking {
+            return Vec::new();
+        }
+        self.elements(cache, Some((window, geo)))
+    }
+
+    /// What draws under all the windows: the ties, showing in the gaps between windows.
+    fn under_windows(&self, cache: &mut LineCache<TieLineKey>) -> Vec<ShaderRenderElement> {
+        if self.picking {
+            return Vec::new();
+        }
+        self.elements(cache, None)
+    }
+}
+
+/// Width of the lines drawn for ties between windows, in logical pixels at zoom 1.
 const TIE_LINE_WIDTH: f64 = 3.;
 /// Opacity of a tie line while no tie is being made.
 const TIE_LINE_REST_ALPHA: f32 = 0.7;

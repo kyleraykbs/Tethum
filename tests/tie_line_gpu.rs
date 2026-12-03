@@ -161,3 +161,44 @@ fn an_unchanged_line_is_the_same_element_and_causes_no_damage() {
     cache.finish();
     assert_ne!(first.id(), fresh.id());
 }
+
+#[test]
+fn a_line_clipped_to_a_window_draws_only_inside_it() {
+    let Some(mut renderer) = headless_renderer() else {
+        eprintln!("skipping: no EGL device");
+        return;
+    };
+
+    // The same diagonal, but only the part inside a "window" in the middle of the target.
+    let line = Line {
+        from: Point::from((30., 20.)),
+        to: Point::from((270., 180.)),
+        width: 4.,
+        color: [1., 1., 1., 1.],
+    };
+    let window = Rectangle::new(Point::from((100., 60.)), Size::from((100., 80.)));
+    let mut cache = LineCache::default();
+    let element = cache.element((), line, window, 1.).expect("the line crosses the window");
+
+    let size = Size::<i32, Physical>::from((WIDTH, HEIGHT));
+    let mapping = render_and_download(
+        &mut renderer,
+        size,
+        Scale::from(1.),
+        Transform::Normal,
+        Fourcc::Abgr8888,
+        std::iter::once(element),
+    )
+    .expect("error rendering to texture");
+    let pixels = renderer.map_texture(&mapping).expect("error mapping texture");
+    let alpha: Vec<u8> = pixels.chunks_exact(4).map(|px| px[3]).collect();
+
+    // Inside the window the line is where it would be unclipped: same line, not a new one drawn
+    // between the window's corners.
+    assert_eq!(alpha_at(&alpha, 150, 100), 255);
+    assert_eq!(alpha_at(&alpha, 120, 80), 255);
+    assert_eq!(alpha_at(&alpha, 180, 120), 255);
+    // Outside it, nothing, though the line runs on.
+    assert_eq!(alpha_at(&alpha, 60, 40), 0);
+    assert_eq!(alpha_at(&alpha, 240, 160), 0);
+}

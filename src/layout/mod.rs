@@ -240,19 +240,6 @@ fn axis_gap(a_start: f64, a_len: f64, b_start: f64, b_len: f64) -> f64 {
     (b_start - (a_start + a_len)).max(a_start - (b_start + b_len)).max(0.)
 }
 
-/// How far a view must shift along one axis to bring a span inside it, with a margin.
-fn reveal_shift(start: f64, len: f64, view_start: f64, view_len: f64, margin: f64) -> f64 {
-    let view_end = view_start + view_len;
-
-    if start < view_start + margin {
-        start - (view_start + margin)
-    } else if start + len > view_end - margin {
-        start + len - (view_end - margin)
-    } else {
-        0.
-    }
-}
-
 /// Pointer needs to move this far to pull a window from the layout.
 #[allow(dead_code)] // Free-canvas cutover: island interactive-move is gone.
 const INTERACTIVE_MOVE_START_THRESHOLD: f64 = 256. * 256.;
@@ -2019,7 +2006,7 @@ impl<W: LayoutElement> Layout<W> {
                 let win = tile.window();
                 win.pending_sizing_mode().is_fullscreen() || win.is_pending_windowed_fullscreen()
             });
-            let origin = mon.follow_origin(rect.size, top_layer_hidden);
+            let origin = mon.follow_origin(rect.size.upscale(mon.view_zoom()), top_layer_hidden);
             if mon.put_ocean_point_at(ocean, rect.loc, origin) {
                 moved.push(mon.output.clone());
             }
@@ -2241,7 +2228,7 @@ impl<W: LayoutElement> Layout<W> {
         };
 
         self.activate_window(&target);
-        self.reveal_window(&target);
+        self.center_camera_on_window(&target);
         true
     }
 
@@ -2278,30 +2265,29 @@ impl<W: LayoutElement> Layout<W> {
         };
 
         self.activate_window(&id);
-        self.reveal_window(&id);
+        self.center_camera_on_window(&id);
         true
     }
 
-    /// Pans the active monitor's camera minimally so a window is inside its view.
-    fn reveal_window(&mut self, window: &W::Id) {
-        let Some(rect) = self.ocean.free().render_rectangle(window) else {
+    /// Moves the active monitor's camera so a window sits where a lock would hold it: centered in
+    /// the padded working area, growing into the padding and behind the bar as it gets bigger
+    /// (`Monitor::follow_origin`). The zoom is kept.
+    ///
+    /// This is a one-off camera move, and like any other it releases that camera's lock: the
+    /// lock would pull the camera straight back otherwise.
+    fn center_camera_on_window(&mut self, window: &W::Id) {
+        let Some(rect) = free_window_ocean_rect(&self.ocean, window) else {
             return;
         };
 
+        let ocean = &self.ocean;
         let Some(mon) = self.monitor_set.active_monitor_mut() else {
             return;
         };
 
-        // Keep a margin so the window doesn't land exactly at the edge (constant on screen).
-        let margin = 32. / mon.view_zoom();
-
-        let view = mon.ocean_view_rect(&self.ocean);
-        let shift = Point::from((
-            reveal_shift(rect.loc.x, rect.size.w, view.loc.x, view.size.w, margin),
-            reveal_shift(rect.loc.y, rect.size.h, view.loc.y, view.size.h, margin),
-        ));
-
-        mon.camera.pan_by(shift);
+        mon.follow = None;
+        let origin = mon.follow_origin(rect.size.upscale(mon.view_zoom()), false);
+        mon.put_ocean_point_at(ocean, rect.loc, origin);
     }
 
     /// Free canvas: no columns exist.
@@ -2423,11 +2409,11 @@ impl<W: LayoutElement> Layout<W> {
     /// Free canvas: no columns exist.
     pub fn center_column(&mut self) {}
 
-    /// Free canvas: windows sit where they are; centering is a camera move, handled by reveal.
+    /// Free canvas: windows sit where they are; centering is a camera move.
     pub fn center_window(&mut self, id: Option<&W::Id>) {
         let id = id.cloned().or_else(|| self.focus().map(|win| win.id().clone()));
         if let Some(id) = id {
-            self.reveal_window(&id);
+            self.center_camera_on_window(&id);
         }
     }
 

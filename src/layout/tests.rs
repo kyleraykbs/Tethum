@@ -1304,6 +1304,68 @@ fn locked_camera_centers_its_window_inside_the_layout_padding() {
     layout.verify_invariants();
 }
 
+/// Two windows far apart on one output, the first focused, and the output.
+fn two_windows_far_apart() -> (Layout<TestWindow>, Output) {
+    let mut layout = check_ops([
+        Op::AddOutput(1),
+        Op::AddWindow {
+            params: TestWindowParams::new(1),
+        },
+        Op::AddWindow {
+            params: TestWindowParams::new(2),
+        },
+    ]);
+    let output = layout.outputs().next().cloned().unwrap();
+
+    layout.ocean_mut_free_move_by(&2, Point::from((3000., 200.)));
+    layout.activate_window(&1);
+    (layout, output)
+}
+
+#[test]
+fn keyboard_navigation_centers_the_camera_on_the_new_window() {
+    let (mut layout, output) = two_windows_far_apart();
+    let before = layout.monitor_for_output(&output).unwrap().camera.pan;
+
+    assert!(layout.focus_spatial(Direction::Right));
+    assert_eq!(layout.focus().map(|win| *win.id()), Some(2));
+    assert!(camera_is_centered_on(&layout, &output, 2));
+    assert_ne!(layout.monitor_for_output(&output).unwrap().camera.pan, before);
+
+    // And back.
+    assert!(layout.focus_spatial(Direction::Left));
+    assert!(camera_is_centered_on(&layout, &output, 1));
+    layout.verify_invariants();
+}
+
+#[test]
+fn keyboard_navigation_keeps_the_zoom_and_still_centers() {
+    let (mut layout, output) = two_windows_far_apart();
+    assert!(layout.zoom_camera(&output, 0.5, None));
+
+    assert!(layout.focus_spatial(Direction::Right));
+    assert_eq!(layout.monitor_for_output(&output).unwrap().camera.zoom, 0.5);
+    assert!(camera_is_centered_on(&layout, &output, 2));
+}
+
+#[test]
+fn keyboard_navigation_breaks_the_lock() {
+    let (mut layout, output) = two_windows_far_apart();
+    assert!(layout.toggle_follow_window(&output));
+    assert_eq!(layout.follow_target(&output), Some(&1));
+
+    // Nothing that way: nothing happens, and the lock holds.
+    assert!(!layout.focus_spatial(Direction::Left));
+    assert_eq!(layout.follow_target(&output), Some(&1));
+
+    // Moving on releases it, and the camera goes with the focus instead of being pulled back.
+    assert!(layout.focus_spatial(Direction::Right));
+    assert_eq!(layout.follow_target(&output), None);
+    assert!(layout.update_follow().is_empty());
+    assert!(camera_is_centered_on(&layout, &output, 2));
+    layout.verify_invariants();
+}
+
 #[test]
 fn follow_stays_with_the_camera_it_was_armed_on() {
     let (mut layout, out1, out2) = two_cameras_one_window();

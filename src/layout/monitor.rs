@@ -99,6 +99,23 @@ europa_render_elements! {
 pub type MonitorRenderElement<R> =
     RelocateRenderElement<RescaleRenderElement<MonitorInnerRenderElement<R>>>;
 
+/// What [`Monitor::render_free_windows`] hands out, front to back.
+pub enum FreeWindowRender<'a, W: LayoutElement, R: EuropaRenderer> {
+    /// An element to draw.
+    Element(MonitorRenderElement<R>),
+    /// The place in a window's stack right behind its contents and in front of its background
+    /// effect (the blur behind a see-through window). Whatever is drawn here, inside `geo`,
+    /// shows through the window's transparent parts as if it lay just behind the window.
+    ///
+    /// Handed out once per window that has a background effect. A window without one needs
+    /// nothing special: what is drawn under it already shows through.
+    BehindContents {
+        window: &'a W,
+        /// The window on the output, in output-local coordinates.
+        geo: Rectangle<f64, Logical>,
+    },
+}
+
 impl OverviewProgress {
     pub fn value(&self) -> f64 {
         match self {
@@ -320,6 +337,8 @@ impl<W: LayoutElement> Monitor<W> {
     /// time it is as big as the view it covers the view exactly. Anything bigger is centered in
     /// the view.
     ///
+    /// `size` is the window's size on screen: its own size times the camera zoom.
+    ///
     /// `top_layer_hidden` is for a window that hides the top layer: nothing is reserved then, and
     /// the whole view is the area to center in.
     pub(super) fn follow_origin(
@@ -530,7 +549,7 @@ impl<W: LayoutElement> Monitor<W> {
         free: &FreeSpace<W>,
         mut ctx: RenderCtx<R>,
         focus_ring: bool,
-        push: &mut dyn FnMut(MonitorRenderElement<R>),
+        push: &mut dyn FnMut(FreeWindowRender<'_, W, R>),
     ) {
         let zoom = self.view_zoom();
 
@@ -555,7 +574,7 @@ impl<W: LayoutElement> Monitor<W> {
                 delta.to_physical_precise_round(self.scale.fractional_scale()),
                 Relocate::Relative,
             );
-            push(elem);
+            push(FreeWindowRender::Element(elem));
         }
 
         let _span = tracy_client::span!("Monitor::render_free_windows");
@@ -580,7 +599,18 @@ impl<W: LayoutElement> Monitor<W> {
             // official position so what is drawn is exactly what is clicked.
             let relocate = geo.loc - loc.upscale(zoom);
 
+            let mut behind_contents = false;
             tile.render(ctx.r(), loc, xray_pos, focus_ring, &mut |elem| {
+                // The background effect is the bottom of the window's stack: everything before
+                // it is the window, so this is the spot right behind its contents.
+                if !behind_contents && matches!(elem, TileRenderElement::BackgroundEffect(_)) {
+                    behind_contents = true;
+                    push(FreeWindowRender::BehindContents {
+                        window: tile.window(),
+                        geo,
+                    });
+                }
+
                 // Free windows are culled per window, so crop to unbounded: the view's own
                 // bounds do the clipping.
                 let bounds = Rectangle::new(
@@ -598,7 +628,7 @@ impl<W: LayoutElement> Monitor<W> {
                     relocate.to_physical_precise_round(scale),
                     Relocate::Relative,
                 );
-                push(elem);
+                push(FreeWindowRender::Element(elem));
             });
         }
     }
