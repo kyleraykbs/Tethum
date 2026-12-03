@@ -7744,7 +7744,7 @@ impl TieLines {
 /// Width of the lines drawn for ties between windows, in logical pixels at zoom 1.
 const TIE_LINE_WIDTH: f64 = 3.;
 /// Diameter of the dot in the middle of a tied window, in logical pixels at zoom 1.
-const TIE_DOT_DIAMETER: f64 = 12.;
+const TIE_DOT_DIAMETER: f64 = 18.;
 /// Opacity of a tie line while no tie is being made.
 const TIE_LINE_REST_ALPHA: f32 = 0.7;
 

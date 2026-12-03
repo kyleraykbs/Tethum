@@ -993,7 +993,7 @@
 - Reversible: yes
 
 ## [2026-12-03] A dot in the middle of every tied window
-- Decision: each tied window gets a solid dot (`TIE_DOT_DIAMETER` 12, scaled by zoom) at its
+- Decision: each tied window gets a solid dot (`TIE_DOT_DIAMETER` 18, six line widths, scaled by zoom) at its
   center, drawn over the ends of its tie lines everywhere the lines are drawn, and the window a
   tether starts from gets one while picking. A dot is a line of no length (`line.frag` rounds
   the ends), keyed in the cache with `TIE_DOT_KEY`.
