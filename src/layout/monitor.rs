@@ -360,6 +360,26 @@ impl<W: LayoutElement> Monitor<W> {
         ))
     }
 
+    /// Output-local position that brings a window into view with the least movement.
+    ///
+    /// The same three areas as [`Self::follow_origin`]: the window ends up inside the padded
+    /// working area if it fits there, else inside the working area, else inside the view. A
+    /// window already inside stays where it is; one bigger than the view is kept covering it.
+    ///
+    /// `size` and `current` are the window's size and top-left corner on screen.
+    pub(super) fn reveal_origin(
+        &self,
+        size: Size<f64, Logical>,
+        current: Point<f64, Logical>,
+    ) -> Point<f64, Logical> {
+        let view = Rectangle::from_size(self.view_size);
+        let areas = [self.padded_working_area(), self.working_area, view];
+        Point::from((
+            reveal_in_nested(areas.map(|r| (r.loc.x, r.size.w)), size.w, current.x),
+            reveal_in_nested(areas.map(|r| (r.loc.y, r.size.h)), size.h, current.y),
+        ))
+    }
+
     /// Maps an output-local point to ocean-absolute coordinates.
     pub fn output_to_ocean(&self, ocean: &Ocean<W>, pos: Point<f64, Logical>) -> Point<f64, Logical> {
         // Free canvas: home is the ocean origin, no island centering offset.
@@ -832,4 +852,22 @@ pub(super) fn fit_in_nested<const N: usize>(spans: [(f64, f64); N], len: f64) ->
         };
     }
     pos
+}
+
+/// Where a span of length `len` starting at `pos` has to start to be inside nested spans, given
+/// innermost first as `(start, length)`, moving it as little as possible.
+///
+/// It goes inside the innermost span it fits in. Longer than all of them, it is kept covering
+/// the outermost one.
+pub(super) fn reveal_in_nested<const N: usize>(spans: [(f64, f64); N], len: f64, pos: f64) -> f64 {
+    for (start, span) in spans {
+        if len <= span {
+            return pos.clamp(start, start + span - len);
+        }
+    }
+
+    match spans.last() {
+        Some(&(start, span)) => pos.clamp(start + span - len, start),
+        None => pos,
+    }
 }

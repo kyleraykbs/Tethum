@@ -132,6 +132,16 @@ layout {
 
 ### `center-focused-column`
 
+On europa's free canvas there are no columns: this sets how the camera moves when you change focus with the keyboard.
+
+- `"never"`: the camera moves just far enough to bring the newly focused window into view. This is the default.
+- `"always"`: the newly focused window is centered, the way `toggle-window-follow` centers a window.
+- `"on-overflow"`: a window that is in view already is left where it is; one that is not is centered.
+
+In every case the window ends up inside the `gaps` and `struts` padding and clear of the bar when it fits there, the zoom is kept, and a `toggle-window-follow` lock on that monitor is released.
+
+The text below is how niri describes the setting for its columns.
+
 When to center a column when changing focus.
 This can be set to:
 

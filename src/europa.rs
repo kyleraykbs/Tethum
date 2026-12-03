@@ -4768,11 +4768,36 @@ impl Europa {
         // The ties that exist. Fainter behind the windows, where they are only a reminder.
         let picking = self.tie_source.is_some();
         let alpha = if picking { 1. } else { TIE_LINE_REST_ALPHA };
-        let ties = self
-            .layout
-            .tie_segments()
-            .map(|(a, b, from, to)| (a.id().get(), b.id().get(), line(from, to, alpha)))
-            .collect();
+        let mut ties = Vec::new();
+        // A dot in the middle of every tied window, where its tethers end and meet: lines do not
+        // just stop there, or turn a sharp corner. A line of no length is a dot as wide as the
+        // line is. Dots are solid, so the ends of the lines under them do not show through.
+        let mut dots: Vec<(u64, Line)> = Vec::new();
+        let dot_width = TIE_DOT_DIAMETER * mon.view_zoom();
+        let mut dot = |id: u64, at| {
+            if !dots.iter().any(|(other, _)| *other == id) {
+                let dot = Line {
+                    width: dot_width,
+                    ..line(at, at, 1.)
+                };
+                dots.push((id, dot));
+            }
+        };
+
+        for (a, b, from, to) in self.layout.tie_segments() {
+            let (a, b) = (a.id().get(), b.id().get());
+            ties.push((a, b, line(from, to, alpha)));
+            dot(a, from);
+            dot(b, to);
+        }
+        // The window a tether starts from gets its dot before it has any tie.
+        if let Some(source) = &self.tie_source {
+            let id = ocean.free().window(source).map(|mapped| mapped.id().get());
+            let center = self.layout.window_center_in_ocean(source);
+            if let (Some(id), Some(center)) = (id, center) {
+                dot(id, center);
+            }
+        }
 
         TieLines {
             output: output.name(),
@@ -4781,6 +4806,7 @@ impl Europa {
             picking,
             tether,
             ties,
+            dots,
         }
     }
 
@@ -7629,9 +7655,12 @@ europa_render_elements! {
     }
 }
 
-/// Key of a cached tie line: the output's name, the ids of the two tied windows (the second is
-/// `u64::MAX` for the tether to the pointer), and the window the line is clipped to, if any.
+/// Key of a cached tie line: the output's name, the ids of the two tied windows, and the window
+/// the line is clipped to, if any. In place of the second window, [`TIE_TETHER_KEY`] is the
+/// tether from the first to the pointer and [`TIE_DOT_KEY`] the dot in the middle of the first.
 pub type TieLineKey = (String, u64, u64, Option<u64>);
+const TIE_TETHER_KEY: u64 = u64::MAX;
+const TIE_DOT_KEY: u64 = u64::MAX - 1;
 
 /// The tie lines one camera sees in one frame, ready to be turned into elements.
 struct TieLines {
@@ -7643,6 +7672,8 @@ struct TieLines {
     picking: bool,
     tether: Option<(u64, Line)>,
     ties: Vec<(u64, u64, Line)>,
+    /// The dot in the middle of each tied window, by window id.
+    dots: Vec<(u64, Line)>,
 }
 
 impl TieLines {
@@ -7659,13 +7690,17 @@ impl TieLines {
             None => (None, self.bounds),
         };
 
-        self.ties
-            .iter()
-            .filter_map(|(a, b, line)| {
-                let key = (self.output.clone(), *a, *b, window);
-                cache.element(key, *line, bounds, self.scale)
-            })
-            .collect()
+        // Front to back: the dots sit on the ends of the lines.
+        let mut elements = Vec::new();
+        for (id, dot) in &self.dots {
+            let key = (self.output.clone(), *id, TIE_DOT_KEY, window);
+            elements.extend(cache.element(key, *dot, bounds, self.scale));
+        }
+        for (a, b, line) in &self.ties {
+            let key = (self.output.clone(), *a, *b, window);
+            elements.extend(cache.element(key, *line, bounds, self.scale));
+        }
+        elements
     }
 
     /// What draws over the windows: while a tie is being made, the tether and every tie.
@@ -7674,12 +7709,12 @@ impl TieLines {
             return Vec::new();
         }
 
-        let mut elements = Vec::new();
+        // The dots first, so the tether starts under one like the ties do.
+        let mut elements = self.elements(cache, None);
         if let Some((id, line)) = self.tether {
-            let key = (self.output.clone(), id, u64::MAX, None);
+            let key = (self.output.clone(), id, TIE_TETHER_KEY, None);
             elements.extend(cache.element(key, line, self.bounds, self.scale));
         }
-        elements.extend(self.elements(cache, None));
         elements
     }
 
@@ -7708,6 +7743,8 @@ impl TieLines {
 
 /// Width of the lines drawn for ties between windows, in logical pixels at zoom 1.
 const TIE_LINE_WIDTH: f64 = 3.;
+/// Diameter of the dot in the middle of a tied window, in logical pixels at zoom 1.
+const TIE_DOT_DIAMETER: f64 = 12.;
 /// Opacity of a tie line while no tie is being made.
 const TIE_LINE_REST_ALPHA: f32 = 0.7;
 

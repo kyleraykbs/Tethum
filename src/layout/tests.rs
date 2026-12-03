@@ -1304,17 +1304,30 @@ fn locked_camera_centers_its_window_inside_the_layout_padding() {
     layout.verify_invariants();
 }
 
-/// Two windows far apart on one output, the first focused, and the output.
+/// Two windows far apart on one output, the first focused, and the output. Keyboard focus moves
+/// center the camera (`center-focused-column "always"`).
 fn two_windows_far_apart() -> (Layout<TestWindow>, Output) {
-    let mut layout = check_ops([
-        Op::AddOutput(1),
-        Op::AddWindow {
-            params: TestWindowParams::new(1),
-        },
-        Op::AddWindow {
-            params: TestWindowParams::new(2),
-        },
-    ]);
+    two_windows_far_apart_with(europa_config::CenterFocusedColumn::Always)
+}
+
+fn two_windows_far_apart_with(
+    center: europa_config::CenterFocusedColumn,
+) -> (Layout<TestWindow>, Output) {
+    let mut options = Options::default();
+    options.layout.center_focused_column = center;
+
+    let mut layout = check_ops_with_options(
+        options,
+        [
+            Op::AddOutput(1),
+            Op::AddWindow {
+                params: TestWindowParams::new(1),
+            },
+            Op::AddWindow {
+                params: TestWindowParams::new(2),
+            },
+        ],
+    );
     let output = layout.outputs().next().cloned().unwrap();
 
     layout.ocean_mut_free_move_by(&2, Point::from((3000., 200.)));
@@ -1364,6 +1377,93 @@ fn keyboard_navigation_breaks_the_lock() {
     assert!(layout.update_follow().is_empty());
     assert!(camera_is_centered_on(&layout, &output, 2));
     layout.verify_invariants();
+}
+
+/// Where a window sits on the output: its top-left corner and its size there.
+fn window_on_output(
+    layout: &Layout<TestWindow>,
+    output: &Output,
+    id: usize,
+) -> Rectangle<f64, Logical> {
+    let mon = layout.monitor_for_output(output).unwrap();
+    let free = layout.ocean().free();
+    let pos = free.position(&id).unwrap();
+    let size = free.tile(&id).unwrap().tile_size();
+    mon.free_window_output_geo(layout.ocean(), pos, size)
+}
+
+#[test]
+fn keyboard_navigation_can_just_bring_the_window_into_view() {
+    use europa_config::CenterFocusedColumn;
+
+    let (mut layout, output) = two_windows_far_apart_with(CenterFocusedColumn::Never);
+    let mon = layout.monitor_for_output(&output).unwrap();
+    let padded = mon.padded_working_area();
+    let first = window_on_output(&layout, &output, 1);
+
+    // Off to the right: the camera moves just far enough to have it inside the padding, against
+    // the edge it came in from, and not centered.
+    assert!(layout.focus_spatial(Direction::Right));
+    let second = window_on_output(&layout, &output, 2);
+    assert!((second.loc.x + second.size.w - (padded.loc.x + padded.size.w)).abs() < 0.001);
+    assert!(padded.contains_rect(second));
+    assert!(!camera_is_centered_on(&layout, &output, 2));
+
+    // Going back does the same from the other side.
+    assert!(layout.focus_spatial(Direction::Left));
+    let back = window_on_output(&layout, &output, 1);
+    assert!((back.loc.x - padded.loc.x).abs() < 0.001);
+    assert_ne!(back, first);
+
+    // A window that is in view already does not move the camera at all.
+    let pan = layout.monitor_for_output(&output).unwrap().camera.pan;
+    layout.ocean_mut_free_move_by(&2, Point::from((-2600., 0.)));
+    assert!(layout.focus_spatial(Direction::Right));
+    assert_eq!(layout.focus().map(|win| *win.id()), Some(2));
+    assert_eq!(layout.monitor_for_output(&output).unwrap().camera.pan, pan);
+    layout.verify_invariants();
+}
+
+#[test]
+fn keyboard_navigation_on_overflow_centers_only_what_is_out_of_view() {
+    use europa_config::CenterFocusedColumn;
+
+    let (mut layout, output) = two_windows_far_apart_with(CenterFocusedColumn::OnOverflow);
+
+    // Out of view: centered.
+    assert!(layout.focus_spatial(Direction::Right));
+    assert!(camera_is_centered_on(&layout, &output, 2));
+
+    // In view: left alone.
+    layout.ocean_mut_free_move_by(&1, Point::from((2700., 0.)));
+    let pan = layout.monitor_for_output(&output).unwrap().camera.pan;
+    assert!(layout.focus_spatial(Direction::Left));
+    assert_eq!(layout.focus().map(|win| *win.id()), Some(1));
+    assert_eq!(layout.monitor_for_output(&output).unwrap().camera.pan, pan);
+}
+
+#[test]
+fn bringing_into_view_fits_the_padding_then_the_bar_then_the_screen() {
+    use super::monitor::reveal_in_nested;
+
+    // Down a 1080 screen with a 50 px bar on top, and 8 px of padding under the bar.
+    let spans = [(58., 1022.), (50., 1030.), (0., 1080.)];
+    let down = |len: f64, pos: f64| reveal_in_nested(spans, len, pos);
+
+    // Inside already: stays.
+    assert_eq!(down(300., 400.), 400.);
+    // Above or below: comes just inside the padding.
+    assert_eq!(down(300., -700.), 58.);
+    assert_eq!(down(300., 2000.), 1080. - 300.);
+    // Too tall for the padding: just clear of the bar.
+    assert_eq!(down(1026., -700.), 50.);
+    // Too tall for what the bar leaves: inside the screen, behind the bar.
+    assert_eq!(down(1050., -700.), 0.);
+    assert_eq!(down(1050., 2000.), 30.);
+    // Taller than the screen: it covers the screen, and moves no more than it has to.
+    assert_eq!(down(1300., 500.), 0.);
+    assert_eq!(down(1300., -900.), -220.);
+    assert_eq!(down(1300., -100.), -100.);
 }
 
 #[test]

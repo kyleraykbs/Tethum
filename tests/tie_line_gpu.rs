@@ -202,3 +202,23 @@ fn a_line_clipped_to_a_window_draws_only_inside_it() {
     assert_eq!(alpha_at(&alpha, 60, 40), 0);
     assert_eq!(alpha_at(&alpha, 240, 160), 0);
 }
+
+#[test]
+fn a_line_of_no_length_is_a_round_dot() {
+    let Some(mut renderer) = headless_renderer() else {
+        eprintln!("skipping: no EGL device");
+        return;
+    };
+
+    // The dot in the middle of a tied window: both ends at one point, 12 px wide.
+    let alpha = render(&mut renderer, (150., 100.), (150., 100.), 12.);
+
+    // Solid in the middle and out to its radius, in every direction.
+    for (dx, dy) in [(0, 0), (4, 0), (-4, 0), (0, 4), (0, -4), (3, 3), (-3, -3)] {
+        assert_eq!(alpha_at(&alpha, 150 + dx, 100 + dy), 255, "({dx}, {dy})");
+    }
+    // Nothing past the radius: round, so the corners of its box are empty too.
+    for (dx, dy) in [(9, 0), (-9, 0), (0, 9), (0, -9), (6, 6), (-6, 6)] {
+        assert_eq!(alpha_at(&alpha, 150 + dx, 100 + dy), 0, "({dx}, {dy})");
+    }
+}

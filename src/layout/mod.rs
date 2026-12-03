@@ -36,7 +36,7 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use europa_config::utils::MergeWith as _;
-use europa_config::{Config, CornerRadius, LayoutPart, PresetSize, Workspace as WorkspaceConfig, WorkspaceReference};
+use europa_config::{CenterFocusedColumn, Config, CornerRadius, LayoutPart, PresetSize, Workspace as WorkspaceConfig, WorkspaceReference};
 use europa_ipc::{ColumnDisplay, PositionChange, SizeChange, WindowLayout};
 use scrolling::ColumnWidth;
 use smithay::backend::renderer::element::surface::WaylandSurfaceRenderElement;
@@ -2228,7 +2228,7 @@ impl<W: LayoutElement> Layout<W> {
         };
 
         self.activate_window(&target);
-        self.center_camera_on_window(&target);
+        self.show_focused_window(&target);
         true
     }
 
@@ -2265,17 +2265,41 @@ impl<W: LayoutElement> Layout<W> {
         };
 
         self.activate_window(&id);
-        self.center_camera_on_window(&id);
+        self.show_focused_window(&id);
         true
     }
 
-    /// Moves the active monitor's camera so a window sits where a lock would hold it: centered in
-    /// the padded working area, growing into the padding and behind the bar as it gets bigger
-    /// (`Monitor::follow_origin`). The zoom is kept.
+    /// Moves the active monitor's camera to show a window the keyboard just focused, the way
+    /// `center-focused-column` says:
+    ///
+    /// - `"always"`: where a lock would hold it, centered in the padded working area
+    ///   (`Monitor::follow_origin`);
+    /// - `"never"`: just into view, moving the camera as little as possible
+    ///   (`Monitor::reveal_origin`);
+    /// - `"on-overflow"`: left alone if it is in view already, centered if it is not.
+    ///
+    /// All of them respect the layout padding and the bar, and keep the zoom.
+    fn show_focused_window(&mut self, window: &W::Id) {
+        let center = match self.options.layout.center_focused_column {
+            CenterFocusedColumn::Always => Some(true),
+            CenterFocusedColumn::Never => Some(false),
+            CenterFocusedColumn::OnOverflow => None,
+        };
+        self.move_camera_to_window(window, center);
+    }
+
+    /// Moves the active monitor's camera so a window sits where a lock would hold it. The zoom is
+    /// kept.
+    fn center_camera_on_window(&mut self, window: &W::Id) {
+        self.move_camera_to_window(window, Some(true));
+    }
+
+    /// Moves the active monitor's camera to a window: centered (`Some(true)`), just into view
+    /// (`Some(false)`), or centered only if it is not in view (`None`).
     ///
     /// This is a one-off camera move, and like any other it releases that camera's lock: the
     /// lock would pull the camera straight back otherwise.
-    fn center_camera_on_window(&mut self, window: &W::Id) {
+    fn move_camera_to_window(&mut self, window: &W::Id, center: Option<bool>) {
         let Some(rect) = free_window_ocean_rect(&self.ocean, window) else {
             return;
         };
@@ -2286,7 +2310,19 @@ impl<W: LayoutElement> Layout<W> {
         };
 
         mon.follow = None;
-        let origin = mon.follow_origin(rect.size.upscale(mon.view_zoom()), false);
+
+        let size = rect.size.upscale(mon.view_zoom());
+        let current = mon.ocean_to_output(ocean, rect.loc);
+        let revealed = mon.reveal_origin(size, current);
+        let in_view =
+            (revealed.x - current.x).abs() < 0.001 && (revealed.y - current.y).abs() < 0.001;
+
+        let origin = match center {
+            Some(true) => mon.follow_origin(size, false),
+            Some(false) => revealed,
+            None if in_view => return,
+            None => mon.follow_origin(size, false),
+        };
         mon.put_ocean_point_at(ocean, rect.loc, origin);
     }
 
