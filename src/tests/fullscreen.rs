@@ -210,7 +210,7 @@ fn unfullscreen_before_fullscreen_ack_keeps_free_size() {
 }
 
 #[test]
-fn interactive_move_unfullscreen_to_scrolling_restores_size() {
+fn interactive_move_keeps_fullscreen_and_size_is_restored_after() {
     let (mut f, id, surface) = set_up();
 
     let _ = f.client(id).window(&surface).recent_configures();
@@ -227,7 +227,7 @@ fn interactive_move_unfullscreen_to_scrolling_restores_size() {
         @"size: 1920 × 1080, bounds: 1920 × 1080, states: [Activated, Fullscreen]"
     );
 
-    // Start an interactive move which causes an unfullscreen.
+    // An interactive move carries the window as it is: it stays fullscreen.
     let output = f.europa_output(1);
     let europa = f.europa();
     let mapped = europa.layout.windows().next().unwrap().1;
@@ -242,7 +242,14 @@ fn interactive_move_unfullscreen_to_scrolling_restores_size() {
     );
     f.double_roundtrip(id);
 
-    // Free canvas: the move restores the window's own 100 × 100 free size.
+    assert_eq!(f.client(id).window(&surface).format_recent_configures(), "");
+
+    // Leaving fullscreen afterwards requests the size it had before (100 × 100).
+    let europa = f.europa();
+    europa.layout.interactive_move_end(&window);
+    europa.layout.set_fullscreen(&window, false);
+    f.double_roundtrip(id);
+
     assert_snapshot!(
         f.client(id).window(&surface).format_recent_configures(),
         @"size: 100 × 100, bounds: 1920 × 1080, states: [Activated]"
@@ -250,7 +257,7 @@ fn interactive_move_unfullscreen_to_scrolling_restores_size() {
 }
 
 #[test]
-fn interactive_move_unmaximize_to_scrolling_restores_size() {
+fn interactive_move_keeps_maximized_and_size_is_restored_after() {
     let (mut f, id, surface) = set_up();
 
     let _ = f.client(id).window(&surface).recent_configures();
@@ -267,7 +274,7 @@ fn interactive_move_unmaximize_to_scrolling_restores_size() {
         @"size: 1920 × 1080, bounds: 1920 × 1080, states: [Activated, Maximized]"
     );
 
-    // Start an interactive move which causes an unmaximize.
+    // An interactive move carries the window as it is: it stays maximized.
     let output = f.europa_output(1);
     let europa = f.europa();
     let mapped = europa.layout.windows().next().unwrap().1;
@@ -282,7 +289,14 @@ fn interactive_move_unmaximize_to_scrolling_restores_size() {
     );
     f.double_roundtrip(id);
 
-    // Free canvas: the move restores the window's own 100 × 100 free size.
+    assert_eq!(f.client(id).window(&surface).format_recent_configures(), "");
+
+    // Unmaximizing afterwards requests the size it had before (100 × 100).
+    let europa = f.europa();
+    europa.layout.interactive_move_end(&window);
+    europa.layout.set_maximized(&window, false);
+    f.double_roundtrip(id);
+
     assert_snapshot!(
         f.client(id).window(&surface).format_recent_configures(),
         @"size: 100 × 100, bounds: 1920 × 1080, states: [Activated]"

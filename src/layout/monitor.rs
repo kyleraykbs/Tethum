@@ -267,15 +267,21 @@ impl<W: LayoutElement> Monitor<W> {
     ///
     /// Returns whether the camera moved.
     pub fn center_on_ocean(&mut self, ocean: &Ocean<W>, pos: Point<f64, Logical>) -> bool {
-        // `ocean_to_output` maps through `zoom_about_center`, which is the identity at the view
-        // centre. So the ocean point at the centre solves
-        // `(pos - home - pan) * overview_zoom == view_center`.
-        let center = self
-            .view_size
-            .to_point()
-            .downscale(2.)
-            .downscale(self.overview_zoom());
-        let pan = pos - self.camera_home_ocean(ocean) - center;
+        let center = self.view_size.to_point().downscale(2.);
+        self.put_ocean_point_at(ocean, pos, center)
+    }
+
+    /// Pans the camera so an ocean point lands on an output-local point, keeping the zoom.
+    ///
+    /// Returns whether the camera moved.
+    pub fn put_ocean_point_at(
+        &mut self,
+        ocean: &Ocean<W>,
+        pos: Point<f64, Logical>,
+        anchor: Point<f64, Logical>,
+    ) -> bool {
+        // `output_to_ocean` is `home + pan + output_to_view(anchor)`: solve it for the pan.
+        let pan = pos - self.camera_home_ocean(ocean) - self.output_to_view(anchor);
 
         if (pan.x - self.camera.pan.x).abs() < f64::EPSILON
             && (pan.y - self.camera.pan.y).abs() < f64::EPSILON
@@ -285,6 +291,42 @@ impl<W: LayoutElement> Monitor<W> {
 
         self.camera.pan = pan;
         true
+    }
+
+    /// Output-local position a locked camera keeps the top-left corner of its window at.
+    ///
+    /// The window is centered in the working area: the part of the screen that bars and other
+    /// exclusive layer surfaces leave free. Once it is too big for that, it grows behind them
+    /// rather than off the screen, so by the time it is as big as the view it covers the view
+    /// exactly, and anything bigger is centered in the view.
+    ///
+    /// `top_layer_hidden` is for a window that hides the top layer: nothing is reserved then, and
+    /// the whole view is the area to center in.
+    pub(super) fn follow_origin(
+        &self,
+        size: Size<f64, Logical>,
+        top_layer_hidden: bool,
+    ) -> Point<f64, Logical> {
+        let view = self.view_size;
+        let area = if top_layer_hidden {
+            Rectangle::from_size(view)
+        } else {
+            self.working_area
+        };
+
+        let along = |view: f64, area_start: f64, area_len: f64, len: f64| {
+            if len >= view {
+                return (view - len) / 2.;
+            }
+            // Centered in the area, then pulled back inside the view. That only does something
+            // once the window is bigger than the area.
+            (area_start + (area_len - len) / 2.).clamp(0., view - len)
+        };
+
+        Point::from((
+            along(view.w, area.loc.x, area.size.w, size.w),
+            along(view.h, area.loc.y, area.size.h, size.h),
+        ))
     }
 
     /// Maps an output-local point to ocean-absolute coordinates.

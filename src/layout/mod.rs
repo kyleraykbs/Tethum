@@ -1937,8 +1937,14 @@ impl<W: LayoutElement> Layout<W> {
                 mon.follow = None;
                 continue;
             };
-            let center = rect.loc + rect.size.to_point().downscale(2.);
-            if mon.center_on_ocean(ocean, center) {
+            // A window that hides the top layer has the whole view to itself; any other is
+            // placed in what the bar leaves free.
+            let top_layer_hidden = ocean.free().tile(id).is_some_and(|tile| {
+                let win = tile.window();
+                win.pending_sizing_mode().is_fullscreen() || win.is_pending_windowed_fullscreen()
+            });
+            let origin = mon.follow_origin(rect.size, top_layer_hidden);
+            if mon.put_ocean_point_at(ocean, rect.loc, origin) {
                 moved.push(mon.output.clone());
             }
         }
@@ -3272,17 +3278,8 @@ impl<W: LayoutElement> Layout<W> {
                 return false;
             }
 
-            // Dragging a fullscreen or maximized window takes it out of that state and restores
-            // the size it had before, like niri's floating layer did on the way out.
-            let mode = self
-                .windows()
-                .find(|(_, win)| win.id() == &window_id)
-                .map(|(_, win)| win.pending_sizing_mode());
-            match mode {
-                Some(mode) if mode.is_fullscreen() => self.set_fullscreen(&window_id, false),
-                Some(mode) if mode.is_maximized() => self.set_maximized(&window_id, false),
-                _ => (),
-            }
+            // A fullscreen or maximized window stays that way through a drag: it is a view-sized
+            // window on the ocean, and is carried as it is.
 
             let Some(mon) = self.monitor_for_output(output) else {
                 return false;

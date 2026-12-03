@@ -44,7 +44,9 @@ pub struct FreeSpace<W: LayoutElement> {
     interactive_resize: Option<InteractiveResize<W>>,
     /// Windows playing their close animation, in ocean coordinates.
     closing_windows: Vec<(ClosingWindow, Point<f64, Logical>)>,
-    /// Position and size to restore when a fullscreen/maximized free window comes back.
+    /// Size to restore when a fullscreen/maximized free window comes back, and where it was
+    /// relative to the spot it went fullscreen/maximized at. Relative, so that a fullscreen
+    /// window that was moved since comes back next to where it is now, not where it once was.
     fullscreen_restore: Vec<(W::Id, (Size<i32, Logical>, Point<f64, Logical>))>,
     /// Layout options.
     options: Rc<Options>,
@@ -1073,7 +1075,7 @@ impl<W: LayoutElement> FreeSpace<W> {
 
         if value {
             // Remember the tile's own geometry, not the client's last acked size.
-            let restore = (tile.tile_size().to_i32_round(), *pos);
+            let restore = (tile.tile_size().to_i32_round(), *pos - view_origin);
             self.fullscreen_restore.push((id.clone(), restore));
 
             *pos = view_origin;
@@ -1085,8 +1087,8 @@ impl<W: LayoutElement> FreeSpace<W> {
                 .position(|(id2, _)| id2 == id)
                 .map(|idx| self.fullscreen_restore.remove(idx).1);
 
-            if let Some((size, pos2)) = restore {
-                *pos = pos2;
+            if let Some((size, offset)) = restore {
+                *pos += offset;
                 tile.request_tile_size(size.to_f64(), animate, transaction);
             } else {
                 // No remembered size: the window opened straight into fullscreen and
@@ -1119,7 +1121,7 @@ impl<W: LayoutElement> FreeSpace<W> {
             // Free windows keep their own size, so remember the size the window has now rather
             // than a tile size: the tile size is what the layout would impose, which is not
             // what the window comes back to.
-            let restore = (tile.window().size(), *pos);
+            let restore = (tile.window().size(), *pos - view_origin);
             self.fullscreen_restore.push((id.clone(), restore));
 
             *pos = view_origin;
@@ -1131,8 +1133,8 @@ impl<W: LayoutElement> FreeSpace<W> {
                 .position(|(id2, _)| id2 == id)
                 .map(|idx| self.fullscreen_restore.remove(idx).1);
 
-            if let Some((size, pos2)) = restore {
-                *pos = pos2;
+            if let Some((size, offset)) = restore {
+                *pos += offset;
                 tile.request_tile_size(size.to_f64(), animate, transaction);
             } else {
                 // No remembered size: the window opened straight into maximize and

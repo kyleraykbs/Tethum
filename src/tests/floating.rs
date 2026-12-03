@@ -472,7 +472,7 @@ fn moving_to_floating_doesnt_cancel_resize() {
 }
 
 #[test]
-fn interactive_move_unfullscreen_to_floating_restores_size() {
+fn interactive_move_keeps_fullscreen_and_floating_size_is_restored_after() {
     let (mut f, id, surface) = set_up();
 
     f.europa().layout.toggle_window_floating(None);
@@ -498,7 +498,7 @@ fn interactive_move_unfullscreen_to_floating_restores_size() {
         @"size: 1920 × 1080, bounds: 1920 × 1080, states: [Activated, Fullscreen]"
     );
 
-    // Start an interactive move which causes an unfullscreen into floating.
+    // An interactive move carries the window as it is: it stays fullscreen.
     let output = f.europa_output(1);
     let europa = f.europa();
     let mapped = europa.layout.windows().next().unwrap().1;
@@ -513,7 +513,14 @@ fn interactive_move_unfullscreen_to_floating_restores_size() {
     );
     f.double_roundtrip(id);
 
-    // This should request the stored floating size (200 × 200).
+    assert_eq!(f.client(id).window(&surface).format_recent_configures(), "");
+
+    // Leaving fullscreen afterwards requests the size it had before (200 × 200).
+    let europa = f.europa();
+    europa.layout.interactive_move_end(&window);
+    europa.layout.set_fullscreen(&window, false);
+    f.double_roundtrip(id);
+
     assert_snapshot!(
         f.client(id).window(&surface).format_recent_configures(),
         @"size: 200 × 200, bounds: 1920 × 1080, states: [Activated]"
@@ -521,7 +528,7 @@ fn interactive_move_unfullscreen_to_floating_restores_size() {
 }
 
 #[test]
-fn interactive_move_unmaximize_to_floating_restores_size() {
+fn interactive_move_keeps_maximized_and_floating_size_is_restored_after() {
     let (mut f, id, surface) = set_up();
 
     f.europa().layout.toggle_window_floating(None);
@@ -547,7 +554,7 @@ fn interactive_move_unmaximize_to_floating_restores_size() {
         @"size: 1920 × 1080, bounds: 1920 × 1080, states: [Activated, Maximized]"
     );
 
-    // Start an interactive move which causes an unmaximize into floating.
+    // An interactive move carries the window as it is: it stays maximized.
     let output = f.europa_output(1);
     let europa = f.europa();
     let mapped = europa.layout.windows().next().unwrap().1;
@@ -562,7 +569,14 @@ fn interactive_move_unmaximize_to_floating_restores_size() {
     );
     f.double_roundtrip(id);
 
-    // This should request the stored floating size (200 × 200).
+    assert_eq!(f.client(id).window(&surface).format_recent_configures(), "");
+
+    // Unmaximizing afterwards requests the size it had before (200 × 200).
+    let europa = f.europa();
+    europa.layout.interactive_move_end(&window);
+    europa.layout.set_maximized(&window, false);
+    f.double_roundtrip(id);
+
     assert_snapshot!(
         f.client(id).window(&surface).format_recent_configures(),
         @"size: 200 × 200, bounds: 1920 × 1080, states: [Activated]"
