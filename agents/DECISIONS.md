@@ -952,3 +952,29 @@
 - It lives in `layout` next to `gaps` and can be overridden per output like the rest of that
   section, but ties are ocean-wide and only the global value is used.
 - Reversible: yes
+
+## [2026-12-03] Tie lines show through see-through windows and zoom with the ocean
+- Decision: besides drawing under all windows, each tie line is drawn once more per window that
+  has a background effect, clipped to that window and placed right behind its contents, in
+  front of its blur (`FreeWindowRender::BehindContents` from `Monitor::render_free_windows`,
+  `TieLines::behind_window`). A window without a background effect needs nothing: what is under
+  it already shows through.
+- Why: user: "see the ties in the parts of the transparent window". The blur behind a
+  see-through window is an opaque picture of the wallpaper, so a line under the window was hidden.
+- Decision: line width is `TIE_LINE_WIDTH * view_zoom`: constant on the ocean, like the windows.
+- Why: user: "the ties have a constant size as we zoom in/out". Read as constant relative to the
+  windows; before, the width was constant on screen, so zoomed out the lines looked huge.
+- Reversible: yes
+
+## [2026-12-03] Keyboard focus navigation centers the camera and breaks the lock
+- Decision: spatial focus moves (`focus_spatial`, `focus_extreme`) and `center_window` put the
+  newly focused window where a lock would hold it (`Monitor::follow_origin`: padded working
+  area, then the bar, then the view), on the active monitor's camera, keeping its zoom. They
+  release that camera's lock. Replaces `reveal_window`, which only panned enough to bring the
+  window into view. A move that finds no window does nothing and keeps the lock.
+- Why: user: "when navigating with mod + arrow keys when we switch windows it centers our screen
+  on the window using the same centering rules as ctrl+d uses", "it should break a ctrl+d lock",
+  "mod+arrow keys shouldn't reset zoom tho".
+- `follow_origin` now takes the window's on-screen size (size times zoom) so the same rule holds
+  at any zoom; a locked camera is always at zoom 1.
+- Reversible: yes
