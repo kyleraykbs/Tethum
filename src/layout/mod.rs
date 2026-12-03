@@ -1962,7 +1962,7 @@ impl<W: LayoutElement> Layout<W> {
     /// picked up or let go of one. Returns whether the physics has work to do, in which case
     /// frames should be drawn.
     pub fn refresh_ties(&mut self) -> bool {
-        let gap = self.options.layout.gaps;
+        let gap = self.options.layout.tie_gap;
         let (ocean, drag) = (&self.ocean, &self.free_drag);
         self.ties
             .observe(gap, |id| tied_window_state(ocean, drag.as_ref(), id))
@@ -1975,7 +1975,7 @@ impl<W: LayoutElement> Layout<W> {
         }
 
         let now = self.clock.now();
-        let gap = self.options.layout.gaps;
+        let gap = self.options.layout.tie_gap;
         let (ocean, drag) = (&self.ocean, &self.free_drag);
         let moved = self
             .ties

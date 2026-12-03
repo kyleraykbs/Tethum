@@ -1556,6 +1556,7 @@ mod tests {
                         0.0,
                     ),
                 },
+                tie_gap: 16.0,
                 background_color: Color {
                     r: 0.25,
                     g: 0.25,

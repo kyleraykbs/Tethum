@@ -23,6 +23,10 @@ pub struct Layout {
     pub default_column_display: ColumnDisplay,
     pub gaps: f64,
     pub struts: Struts,
+    /// Distance kept between windows that are tied together, in logical pixels.
+    ///
+    /// Its own setting: `gaps` and `struts` are about where windows sit on the screen.
+    pub tie_gap: f64,
     pub background_color: Color,
 }
 
@@ -46,6 +50,7 @@ impl Default for Layout {
             default_column_display: ColumnDisplay::Normal,
             gaps: 16.,
             struts: Struts::default(),
+            tie_gap: 16.,
             preset_window_heights: vec![
                 PresetSize::Proportion(1. / 3.),
                 PresetSize::Proportion(0.5),
@@ -68,6 +73,7 @@ impl MergeWith<LayoutPart> for Layout {
             always_center_single_column,
             empty_workspace_above_first,
             gaps,
+            tie_gap,
         );
 
         merge_clone!(
@@ -124,6 +130,8 @@ pub struct LayoutPart {
     pub gaps: Option<FloatOrInt<0, 65535>>,
     #[knuffel(child)]
     pub struts: Option<Struts>,
+    #[knuffel(child, unwrap(argument))]
+    pub tie_gap: Option<FloatOrInt<0, 65535>>,
     #[knuffel(child)]
     pub background_color: Option<Color>,
 }

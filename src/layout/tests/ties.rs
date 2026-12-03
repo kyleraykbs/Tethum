@@ -46,7 +46,7 @@ fn settle(layout: &mut Layout<TestWindow>) -> usize {
 
 /// Whether two windows sit next to each other, a gap apart, with their centers lined up.
 fn are_neighbors(layout: &Layout<TestWindow>, a: usize, b: usize) -> bool {
-    let gap = layout.options.layout.gaps;
+    let gap = layout.options.layout.tie_gap;
     let (ra, rb) = (rect(layout, a), rect(layout, b));
     let offset = center(layout, b) - center(layout, a);
 
@@ -203,4 +203,33 @@ fn a_locked_camera_follows_its_window_as_the_tie_pulls_it() {
     }
     assert!(are_neighbors(&layout, 1, 2));
     assert_eq!(layout.follow_target(&output), Some(&followed));
+}
+
+#[test]
+fn tied_windows_keep_the_tie_gap_not_the_layout_gaps() {
+    let mut options = Options::default();
+    options.layout.gaps = 8.;
+    options.layout.tie_gap = 40.;
+
+    let mut layout = check_ops_with_options(
+        options,
+        [
+            Op::AddOutput(1),
+            Op::AddWindow {
+                params: TestWindowParams::new(1),
+            },
+            Op::AddWindow {
+                params: TestWindowParams::new(2),
+            },
+        ],
+    );
+    layout.ocean_mut_free_move_by(&2, Point::from((1500., 0.)));
+    settle(&mut layout);
+
+    layout.toggle_tie(&1, &2);
+    settle(&mut layout);
+
+    let (left, right) = (rect(&layout, 1), rect(&layout, 2));
+    let between = right.loc.x - (left.loc.x + left.size.w);
+    assert!((between - 40.).abs() < 1., "{between} px between the tied windows");
 }

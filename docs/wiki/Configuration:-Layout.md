@@ -115,6 +115,21 @@ layout {
 }
 ```
 
+### `tie-gap`
+
+Set the distance kept between windows that are tied together, in logical pixels.
+
+Windows are tied with the `toggle-window-tie` action: it draws a tether from the window under the pointer, and a click on another window ties the two (or unties them).
+Tied windows arrange themselves next to each other, this far apart, and stay together when one is moved.
+
+This is separate from `gaps` and `struts`, which are about where windows sit on the screen.
+
+```kdl
+layout {
+    tie-gap 16
+}
+```
+
 ### `center-focused-column`
 
 When to center a column when changing focus.

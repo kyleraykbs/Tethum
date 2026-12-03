@@ -2285,6 +2285,13 @@
                     The gap between windows in the layout, measured in logical pixels.
                   '';
                 };
+                tie-gap = optional float-or-int 16 // {
+                  description = ''
+                    The distance kept between windows that are tied together (see the `toggle-window-tie` action), measured in logical pixels.
+
+                    This is its own setting: `gaps` and `struts` are about where windows sit on the screen.
+                  '';
+                };
                 struts =
                   section {
                     left = optional float-or-int 0;
@@ -3725,6 +3732,7 @@
 
         (plain "layout" [
           (leaf "gaps" cfg.layout.gaps)
+          (leaf "tie-gap" cfg.layout.tie-gap)
           (plain "struts" [
             (leaf "left" cfg.layout.struts.left)
             (leaf "right" cfg.layout.struts.right)
