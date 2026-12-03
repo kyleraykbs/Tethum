@@ -7318,10 +7318,6 @@ impl Europa {
     }
 
     pub fn handle_focus_follows_mouse(&mut self, new_focus: &PointContents) {
-        let Some(ffm) = self.config.borrow().input.focus_follows_mouse else {
-            return;
-        };
-
         let pointer = &self.seat.get_pointer().unwrap();
         if pointer.is_grabbed() {
             return;
@@ -7334,11 +7330,18 @@ impl Europa {
         // Recompute the current pointer focus because we don't update it during animations.
         let current_focus = self.contents_under(pointer.current_location());
 
+        // The monitor the pointer is on is the active one, whether or not focus follows the
+        // mouse: every monitor is a camera on the same ocean, and the pointer is what says which
+        // camera the user is working with.
         if let Some(output) = &new_focus.output {
             if current_focus.output.as_ref() != Some(output) {
                 self.layout.focus_output(output);
             }
         }
+
+        let Some(ffm) = self.config.borrow().input.focus_follows_mouse else {
+            return;
+        };
 
         if let Some(window) = &new_focus.window {
             if !self.layout.is_overview_open() && current_focus.window.as_ref() != Some(window) {

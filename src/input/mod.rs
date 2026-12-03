@@ -854,6 +854,13 @@ impl State {
             touch.cancel(self);
         }
 
+        // Whatever a bind does, it does on the monitor the pointer is on. Crossing onto a monitor
+        // already makes it the active one; this catches the cases that does not, such as a
+        // crossing made while a window was being dragged.
+        if let Some(output) = self.europa.output_under_cursor() {
+            self.europa.layout.focus_output(&output);
+        }
+
         match action {
             Action::Quit(skip_confirmation) => {
                 if !skip_confirmation && self.europa.exit_confirm_dialog.show() {

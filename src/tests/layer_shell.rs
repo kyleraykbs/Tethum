@@ -439,3 +439,65 @@ fn locked_camera_centers_its_window_below_the_bar() {
     assert_eq!(loc, smithay::utils::Point::from((0., 0.)));
     assert_eq!(size, smithay::utils::Size::from((1920., 1080.)));
 }
+
+/// Maximize fills what the bar leaves free: the window starts right under the bar instead of
+/// behind it. Fullscreen is the one that covers the bar.
+#[test]
+fn maximized_window_fills_the_area_below_the_bar() {
+    let mut f = Fixture::new();
+    f.add_output(1, (1920, 1080));
+    let id = f.add_client();
+
+    let layer = f.client(id).create_layer(None, Layer::Top, "bar");
+    let bar = layer.surface.clone();
+    layer.set_configure_props(LayerConfigureProps {
+        anchor: Some(Anchor::Left | Anchor::Right | Anchor::Top),
+        size: Some((0, 50)),
+        exclusive_zone: Some(50),
+        ..Default::default()
+    });
+    layer.commit();
+    f.roundtrip(id);
+
+    let layer = f.client(id).layer(&bar);
+    layer.attach_new_buffer();
+    layer.set_size(1920, 50);
+    layer.ack_last_and_commit();
+    f.double_roundtrip(id);
+
+    let window = f.client(id).create_window();
+    let surface = window.surface.clone();
+    window.commit();
+    f.roundtrip(id);
+
+    let window = f.client(id).window(&surface);
+    window.attach_new_buffer();
+    window.set_size(400, 300);
+    window.ack_last_and_commit();
+    f.double_roundtrip(id);
+    let _ = f.client(id).window(&surface).recent_configures();
+
+    let output = f.europa_output(1);
+    let europa = f.europa();
+    let window_id = europa.layout.windows().next().unwrap().1.window.clone();
+    europa.layout.toggle_maximized(&window_id);
+    f.double_roundtrip(id);
+
+    // Asked to be as big as the screen minus the bar.
+    let configures = f.client(id).window(&surface).format_recent_configures();
+    assert!(configures.contains("size: 1920 × 1030"), "{configures}");
+    assert!(configures.contains("Maximized"), "{configures}");
+
+    // And placed right under the bar.
+    let europa = f.europa();
+    let mon = europa.layout.monitor_for_output(&output).unwrap();
+    let pos = europa.layout.ocean().free().position(&window_id).unwrap();
+    let on_output = mon.ocean_to_output(europa.layout.ocean(), pos);
+    assert_eq!(on_output, smithay::utils::Point::from((0., 50.)));
+
+    // The same action again puts it back.
+    f.europa().layout.toggle_maximized(&window_id);
+    f.double_roundtrip(id);
+    let configures = f.client(id).window(&surface).format_recent_configures();
+    assert!(!configures.contains("Maximized"), "{configures}");
+}

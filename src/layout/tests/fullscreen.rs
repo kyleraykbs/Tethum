@@ -139,3 +139,59 @@ fn locked_fullscreen_window_drags_on_its_own_monitor() {
     assert_eq!(layout.follow_target(&output), Some(&1));
     layout.verify_invariants();
 }
+
+#[test]
+fn toggle_maximized_maximizes_and_restores() {
+    let ops = [
+        Op::AddOutput(1),
+        Op::AddWindow {
+            params: TestWindowParams::new(1),
+        },
+    ];
+    let mut layout = check_ops(ops);
+    let is_maximized = |layout: &Layout<TestWindow>| {
+        let tile = layout.ocean().free().tile(&1).unwrap();
+        tile.window().pending_sizing_mode().is_maximized()
+    };
+    let before = layout.ocean().free().position(&1).unwrap();
+
+    layout.toggle_maximized(&1);
+    assert!(is_maximized(&layout));
+
+    layout.toggle_maximized(&1);
+    assert!(!is_maximized(&layout));
+    assert_eq!(layout.ocean().free().position(&1).unwrap(), before);
+    layout.verify_invariants();
+}
+
+#[test]
+fn hover_focus_does_not_raise_the_window() {
+    let ops = [
+        Op::AddOutput(1),
+        Op::AddWindow {
+            params: TestWindowParams::new(1),
+        },
+        Op::AddWindow {
+            params: TestWindowParams::new(2),
+        },
+    ];
+    let mut layout = check_ops(ops);
+    let stack = |layout: &Layout<TestWindow>| -> Vec<usize> {
+        let free = layout.ocean().free();
+        free.tiles_with_positions().map(|(tile, _)| *tile.window().id()).collect()
+    };
+
+    // The newest window is on top and focused.
+    let before = stack(&layout);
+    assert_eq!(before[0], 2);
+
+    // Focus-follows-mouse onto the one underneath: focused, and still underneath.
+    layout.activate_window_without_raising(&1);
+    assert_eq!(layout.focus().map(|win| *win.id()), Some(1));
+    assert_eq!(stack(&layout), before);
+
+    // A click is what raises.
+    layout.activate_window(&1);
+    assert_eq!(stack(&layout)[0], 1);
+    layout.verify_invariants();
+}

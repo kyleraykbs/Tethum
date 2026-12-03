@@ -1112,16 +1112,16 @@ impl<W: LayoutElement> FreeSpace<W> {
         }
     }
 
-    /// Maximizes or unmaximizes a free window: it fills the view, and returns where it was.
+    /// Maximizes or unmaximizes a free window: it fills `area` (in ocean coordinates), and
+    /// returns where it was.
     pub fn set_window_maximized(
         &mut self,
         id: &W::Id,
         value: bool,
-        view_origin: Point<f64, Logical>,
+        area: Rectangle<f64, Logical>,
         animate: bool,
         transaction: Option<crate::utils::transaction::Transaction>,
     ) {
-        let view_size = self.view_size;
         let Some((tile, pos)) = self.tiles.iter_mut().find(|(tile, _)| tile.window().id() == id)
         else {
             return;
@@ -1135,11 +1135,11 @@ impl<W: LayoutElement> FreeSpace<W> {
             // Free windows keep their own size, so remember the size the window has now rather
             // than a tile size: the tile size is what the layout would impose, which is not
             // what the window comes back to.
-            let restore = (tile.window().size(), *pos - view_origin);
+            let restore = (tile.window().size(), *pos - area.loc);
             self.fullscreen_restore.push((id.clone(), restore));
 
-            *pos = view_origin;
-            tile.request_maximized(view_size, animate, transaction);
+            *pos = area.loc;
+            tile.request_maximized(area.size, animate, transaction);
         } else {
             let restore = self
                 .fullscreen_restore

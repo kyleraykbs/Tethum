@@ -1,10 +1,11 @@
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::HashSet;
 use std::ffi::OsStr;
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 use std::{env, io, process};
 
 use anyhow::Context;
@@ -25,6 +26,7 @@ use smithay::input::pointer::{
     CursorIcon, CursorImageStatus, Focus, GrabStartData as PointerGrabStartData,
 };
 use smithay::reexports::calloop::generic::Generic;
+use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
 use smithay::reexports::calloop::{Interest, LoopHandle, Mode, PostAction};
 use smithay::reexports::rustix::fs::unlink;
 use smithay::utils::SERIAL_COUNTER;
@@ -35,12 +37,20 @@ use crate::handlers::image_copy_capture;
 use crate::input::pick_window_grab::PickWindowGrab;
 use crate::layout::workspace::WorkspaceId;
 use crate::europa::State;
-use crate::utils::{version, with_toplevel_role};
+use crate::utils::{get_monotonic_time, version, with_toplevel_role};
 use crate::window::Mapped;
 
 // If an event stream client fails to read events fast enough that we accumulate more than this
 // number in our buffer, we drop that event stream client.
 const EVENT_STREAM_BUFFER_SIZE: usize = 64;
+
+/// Shortest time between two `WindowLayoutsChanged` events.
+///
+/// Free windows report their position, and a window that is dragged, or moved by the tie physics,
+/// has a new one every frame. Sent as they come, that is hundreds of events a second: more than
+/// a shell reads, so its buffer fills and it is disconnected as too slow. The changes are not
+/// lost by waiting: each event carries where the windows are by then.
+const LAYOUTS_EVENT_INTERVAL: Duration = Duration::from_millis(50);
 
 pub struct IpcServer {
     /// Path to the IPC socket.
@@ -49,6 +59,10 @@ pub struct IpcServer {
     pub socket_path: Option<PathBuf>,
     event_streams: Rc<RefCell<Vec<EventStreamSender>>>,
     event_stream_state: Rc<RefCell<EventStreamState>>,
+    /// When the last `WindowLayoutsChanged` event was sent.
+    layouts_sent_at: Cell<Option<Duration>>,
+    /// Whether a timer is set to send the layout changes that were held back.
+    layouts_flush_scheduled: Cell<bool>,
 }
 
 struct ClientCtx {
@@ -110,6 +124,8 @@ impl IpcServer {
             socket_path,
             event_streams: Rc::new(RefCell::new(Vec::new())),
             event_stream_state: Rc::new(RefCell::new(EventStreamState::default())),
+            layouts_sent_at: Cell::new(None),
+            layouts_flush_scheduled: Cell::new(false),
         })
     }
 
@@ -759,10 +775,30 @@ impl State {
         // vacated space), but also we are already pushing some layout changes in
         // WindowOpenedOrChanged above, meaning that the receiving end has to handle this case
         // anyway.
+        // Held back while the last one is too recent. Nothing is applied to `state` then, so
+        // the next refresh finds the same changes again, grown by whatever moved meanwhile.
+        let mut flush_in = None;
         if !batch_change_layouts.is_empty() {
-            events.push(Event::WindowLayoutsChanged {
-                changes: batch_change_layouts,
-            });
+            let now = get_monotonic_time();
+            let wait = server
+                .layouts_sent_at
+                .get()
+                .map(|sent| (sent + LAYOUTS_EVENT_INTERVAL).saturating_sub(now))
+                .filter(|wait| !wait.is_zero());
+
+            match wait {
+                None => {
+                    server.layouts_sent_at.set(Some(now));
+                    events.push(Event::WindowLayoutsChanged {
+                        changes: batch_change_layouts,
+                    });
+                }
+                Some(wait) => {
+                    if !server.layouts_flush_scheduled.replace(true) {
+                        flush_in = Some(wait);
+                    }
+                }
+            }
         }
 
         // Check for closed windows.
@@ -786,6 +822,24 @@ impl State {
         for event in events {
             state.apply(event.clone());
             server.send_event(event);
+        }
+
+        // The windows may stop moving before the interval is over, and nothing would refresh
+        // again: a timer sends where they ended up.
+        if let Some(wait) = flush_in {
+            let timer = Timer::from_duration(wait);
+            let inserted = self.europa.event_loop.insert_source(timer, |_, _, state| {
+                if let Some(server) = &state.europa.ipc_server {
+                    server.layouts_flush_scheduled.set(false);
+                }
+                state.ipc_refresh_layout();
+                TimeoutAction::Drop
+            });
+            if inserted.is_err() {
+                if let Some(server) = &self.europa.ipc_server {
+                    server.layouts_flush_scheduled.set(false);
+                }
+            }
         }
     }
 

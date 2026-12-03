@@ -1472,8 +1472,9 @@ impl<W: LayoutElement> Layout<W> {
             }
         }
 
-        // Free canvas: no raising order beyond the free stack; same as activate.
-        self.ocean.free_mut().activate_window(window);
+        // Focus only: the window keeps its place in the stack. Hovering over a window that is
+        // partly under another must not pull it on top.
+        self.ocean.free_mut().activate_window_without_raising(window);
     }
 
     pub fn active_output(&self) -> Option<&Output> {
@@ -3166,18 +3167,24 @@ impl<W: LayoutElement> Layout<W> {
 
     }
 
-    /// Ocean position of a camera's view top-left, for placing a fullscreen or maximized free
-    /// window. A camera locked onto the window is the one it should cover (the active camera
-    /// first, if several are); otherwise it is the active camera.
-    fn free_view_origin(&self, id: &W::Id) -> Option<Point<f64, Logical>> {
+    /// The camera a free window goes fullscreen or maximized on. A camera locked onto the window
+    /// is the one it should cover (the active camera first, if several are); otherwise it is the
+    /// active camera.
+    fn free_view_monitor(&self, id: &W::Id) -> Option<&Monitor<W>> {
         let active = self.active_monitor_ref()?;
-        let mon = if active.follow.as_ref() == Some(id) {
-            active
-        } else {
+        if active.follow.as_ref() == Some(id) {
+            return Some(active);
+        }
+        Some(
             self.monitors()
                 .find(|mon| mon.follow.as_ref() == Some(id))
-                .unwrap_or(active)
-        };
+                .unwrap_or(active),
+        )
+    }
+
+    /// Ocean position of that camera's view top-left, for placing a fullscreen free window.
+    fn free_view_origin(&self, id: &W::Id) -> Option<Point<f64, Logical>> {
+        let mon = self.free_view_monitor(id)?;
         Some(mon.camera_home_ocean(&self.ocean) + mon.camera.pan)
     }
 
@@ -3232,12 +3239,17 @@ impl<W: LayoutElement> Layout<W> {
             }
         }
 
-        // Free windows maximize by filling the view, remembering where they were.
+        // Free windows maximize by filling what the bar leaves of the view, remembering where
+        // they were. Fullscreen is the one that covers the bar.
         if self.ocean.free().has_window(id) {
-            if let Some(origin) = self.free_view_origin(id) {
+            let area = self.free_view_monitor(id).map(|mon| {
+                let area = mon.working_area();
+                Rectangle::new(mon.output_to_ocean(&self.ocean, area.loc), area.size)
+            });
+            if let Some(area) = area {
                 self.ocean
                     .free_mut()
-                    .set_window_maximized(id, maximize, origin, true, None);
+                    .set_window_maximized(id, maximize, area, true, None);
             }
             return;
         }
@@ -3251,6 +3263,14 @@ impl<W: LayoutElement> Layout<W> {
             }
         }
 
+        if self.ocean.free().has_window(id) {
+            let is_maximized = self
+                .ocean
+                .free()
+                .tile(id)
+                .is_some_and(|tile| tile.window().pending_sizing_mode().is_maximized());
+            self.set_maximized(id, !is_maximized);
+        }
     }
 
     /// Free canvas: no workspaces exist to switch between.
