@@ -293,12 +293,32 @@ impl<W: LayoutElement> Monitor<W> {
         true
     }
 
+    /// The working area minus the layout's padding: `gaps` plus `struts` on each side, the room a
+    /// window is kept from the screen edges and the bar. Never bigger than the working area.
+    pub fn padded_working_area(&self) -> Rectangle<f64, Logical> {
+        let layout = &self.options.layout;
+        let pad = |strut: f64| (strut + layout.gaps).max(0.);
+        let (left, right) = (pad(layout.struts.left.0), pad(layout.struts.right.0));
+        let (top, bottom) = (pad(layout.struts.top.0), pad(layout.struts.bottom.0));
+
+        let area = self.working_area;
+        Rectangle::new(
+            area.loc + Point::from((left, top)),
+            Size::from((
+                (area.size.w - left - right).max(0.),
+                (area.size.h - top - bottom).max(0.),
+            )),
+        )
+    }
+
     /// Output-local position a locked camera keeps the top-left corner of its window at.
     ///
-    /// The window is centered in the working area: the part of the screen that bars and other
-    /// exclusive layer surfaces leave free. Once it is too big for that, it grows behind them
-    /// rather than off the screen, so by the time it is as big as the view it covers the view
-    /// exactly, and anything bigger is centered in the view.
+    /// Three areas, each inside the next: the padded working area, the working area (the part of
+    /// the screen that bars and other exclusive layer surfaces leave free), and the view. The
+    /// window is centered in the padded one. Too big for that, it grows into the padding; too
+    /// big for the working area, it grows behind the bar rather than off the screen, so by the
+    /// time it is as big as the view it covers the view exactly. Anything bigger is centered in
+    /// the view.
     ///
     /// `top_layer_hidden` is for a window that hides the top layer: nothing is reserved then, and
     /// the whole view is the area to center in.
@@ -307,25 +327,17 @@ impl<W: LayoutElement> Monitor<W> {
         size: Size<f64, Logical>,
         top_layer_hidden: bool,
     ) -> Point<f64, Logical> {
-        let view = self.view_size;
-        let area = if top_layer_hidden {
-            Rectangle::from_size(view)
+        let view = Rectangle::from_size(self.view_size);
+        let (padded, area) = if top_layer_hidden {
+            (view, view)
         } else {
-            self.working_area
+            (self.padded_working_area(), self.working_area)
         };
 
-        let along = |view: f64, area_start: f64, area_len: f64, len: f64| {
-            if len >= view {
-                return (view - len) / 2.;
-            }
-            // Centered in the area, then pulled back inside the view. That only does something
-            // once the window is bigger than the area.
-            (area_start + (area_len - len) / 2.).clamp(0., view - len)
-        };
-
+        let areas = [padded, area, view];
         Point::from((
-            along(view.w, area.loc.x, area.size.w, size.w),
-            along(view.h, area.loc.y, area.size.h, size.h),
+            fit_in_nested(areas.map(|r| (r.loc.x, r.size.w)), size.w),
+            fit_in_nested(areas.map(|r| (r.loc.y, r.size.h)), size.h),
         ))
     }
 
@@ -770,4 +782,24 @@ impl<W: LayoutElement> Monitor<W> {
             self.options.clone(),
         )
     }
+}
+
+/// Where a span of length `len` starts when fitted into nested spans, given innermost first as
+/// `(start, length)`.
+///
+/// It is centered in the innermost span. Too long for a span, it is centered in that one and
+/// kept inside the next one out, so it grows over the margin between them before leaving the
+/// outer span. The result is continuous in `len`: nothing jumps as a window grows or shrinks.
+pub(super) fn fit_in_nested<const N: usize>(spans: [(f64, f64); N], len: f64) -> f64 {
+    let center = |(start, span): (f64, f64)| start + (span - len) / 2.;
+
+    let mut pos = spans.first().copied().map_or(0., center);
+    for span in spans {
+        pos = if len <= span.1 {
+            pos.clamp(span.0, span.0 + span.1 - len)
+        } else {
+            center(span)
+        };
+    }
+    pos
 }

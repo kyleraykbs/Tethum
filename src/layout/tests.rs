@@ -1251,6 +1251,59 @@ fn camera_is_centered_on(layout: &Layout<TestWindow>, output: &Output, id: usize
 }
 
 #[test]
+fn locked_window_fits_the_padding_then_the_bar_then_the_screen() {
+    use super::monitor::fit_in_nested;
+
+    // Down a 1080 screen with a 50 px bar on top, and 8 px of padding under the bar.
+    let down = |len: f64| fit_in_nested([(58., 1022.), (50., 1030.), (0., 1080.)], len);
+
+    // Fits the padded area: centered in it.
+    assert_eq!(down(300.), 58. + (1022. - 300.) / 2.);
+    assert_eq!(down(1022.), 58.);
+    // Too tall for the padding: it eats into the padding, and stays clear of the bar.
+    assert_eq!(down(1026.), 54.);
+    assert_eq!(down(1030.), 50.);
+    // Too tall for what the bar leaves: it grows behind the bar, not off the bottom.
+    assert_eq!(down(1050.), 30.);
+    assert_eq!(down(1080.), 0.);
+    // Taller than the screen: centered on the screen.
+    assert_eq!(down(1300.), -110.);
+
+    // Across a 1920 screen with 32 px of padding on both sides: centered all the way.
+    let across = |len: f64| fit_in_nested([(32., 1856.), (0., 1920.), (0., 1920.)], len);
+    for len in [400., 1856., 1900., 1920., 2200.] {
+        assert_eq!(across(len), (1920. - len) / 2.);
+    }
+}
+
+#[test]
+fn locked_camera_centers_its_window_inside_the_layout_padding() {
+    // 100 px of strut on top of the default gaps: the padded area sits lower than the view.
+    let mut options = Options::default();
+    options.layout.struts.top = europa_config::FloatOrInt(100.);
+    let gaps = options.layout.gaps;
+
+    let mut layout = check_ops_with_options(
+        options,
+        [
+            Op::AddOutput(1),
+            Op::AddWindow {
+                params: TestWindowParams::new(1),
+            },
+        ],
+    );
+    let output = layout.outputs().next().cloned().unwrap();
+    assert!(layout.toggle_follow_window(&output));
+
+    let mon = layout.monitor_for_output(&output).unwrap();
+    let view = mon.view_size();
+    let center = mon.ocean_to_output(layout.ocean(), free_window_center(&layout, 1));
+    assert_eq!(center.x, view.w / 2.);
+    assert_eq!(center.y, (100. + gaps + view.h - gaps) / 2.);
+    layout.verify_invariants();
+}
+
+#[test]
 fn follow_stays_with_the_camera_it_was_armed_on() {
     let (mut layout, out1, out2) = two_cameras_one_window();
 
