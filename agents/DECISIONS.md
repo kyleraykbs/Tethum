@@ -978,3 +978,25 @@
 - `follow_origin` now takes the window's on-screen size (size times zoom) so the same rule holds
   at any zoom; a locked camera is always at zoom 1.
 - Reversible: yes
+
+## [2026-12-03] `center-focused-column` picks how keyboard focus moves the camera
+- Decision: the niri setting, unused on the free canvas until now, selects the camera move
+  after a keyboard focus change (`Layout::show_focused_window`): `"always"` centers (the lock's
+  rule), `"never"` (the default) only brings the window into view with the least movement
+  (`Monitor::reveal_origin`), `"on-overflow"` centers only a window that is not in view. All use
+  the same three nested areas (padding, bar, view), keep the zoom and release the lock.
+  `center-window` always centers.
+- Why: user, after focus moves were made to always center: "Do also keep an option to just bring
+  the window into view BUT also make it so it takes into account the padding AND the bar".
+  Reusing the existing setting rather than adding one: its meaning is the same, and gaps/struts
+  were reused the same way. The user's config sets `"always"`.
+- Reversible: yes
+
+## [2026-12-03] A dot in the middle of every tied window
+- Decision: each tied window gets a solid dot (`TIE_DOT_DIAMETER` 12, scaled by zoom) at its
+  center, drawn over the ends of its tie lines everywhere the lines are drawn, and the window a
+  tether starts from gets one while picking. A dot is a line of no length (`line.frag` rounds
+  the ends), keyed in the cache with `TIE_DOT_KEY`.
+- Why: user: "Put a lil circle at the middle of the window where the tether ends/meets with
+  another tether ... so lines dont just end or sharply change direction".
+- Reversible: yes
