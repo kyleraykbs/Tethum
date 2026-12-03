@@ -893,3 +893,16 @@
 - Rejected: also snapping a dragged fullscreen window to the cameras' view rectangles. Built
   first, then dropped on that feedback: the lock is what puts the window on a monitor.
 - Reversible: yes
+
+## [2026-12-03] A locked window is fitted inside the layout padding first
+- Decision: `Monitor::follow_origin` fits the locked window into three nested areas instead of
+  two: the padded working area (`Monitor::padded_working_area`), the working area, the view.
+  Padding per side is niri's: `layout.gaps` plus that side's `layout.struts`, floored at 0. The
+  window is centered in the padded area, grows into the padding once too big for it, then
+  behind the bar, then is centered in the view (`fit_in_nested`, continuous in the size).
+- This is the only use of `gaps`/`struts` on the free canvas: nothing else places or sizes a
+  window by them, and maximize still fills the view.
+- Why: user: "first tries to fit the window inside the padding rules, ofc taking into account
+  the bar and *then* once it gets bigger then those bounds only tries to take into account the
+  bar, then when it gets bigger then that it does the current switchover to center to screen".
+- Reversible: yes

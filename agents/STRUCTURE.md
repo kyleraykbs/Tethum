@@ -36,8 +36,8 @@
   re-centers every locked camera each refresh; only a pan/zoom/reset of that monitor or the
   toggle releases it. A camera locked onto a fullscreen window hides the top layer on its output:
   not drawn, no pointer input, window layer focused first (`Layout::render_above_top_layer`).
-  The locked window sits centered in the working area, growing behind the bar once it is bigger
-  than that (`Monitor::follow_origin`).
+  The locked window sits centered in the working area minus `gaps` + `struts`, growing into
+  that padding, then behind the bar, as it gets bigger (`Monitor::follow_origin`).
 - Fullscreen and maximized free windows stay that way through a drag; the restore position is
   kept as an offset from the spot they went fullscreen/maximized at
   (`FreeSpace.fullscreen_restore`).
