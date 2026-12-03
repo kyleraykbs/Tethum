@@ -862,3 +862,34 @@
   falling back to the active camera; before, it used the one global lock's camera even for
   unrelated windows.
 - Reversible: yes
+
+## [2026-12-03] A locked camera centers its window in the working area
+- Decision: `update_follow` places the locked window through `Monitor::follow_origin` instead of
+  centering it in the view. Per axis: centered in the working area (the view minus exclusive
+  layer zones) while it fits there; once bigger, it is pulled back inside the view, so it grows
+  behind the bar rather than off the screen; at the view's size it covers the view exactly, and
+  anything bigger is centered in the view. A window that hides the top layer (fullscreen,
+  windowed-fullscreen) is centered in the whole view.
+- Why: user: with the DMS bar, a locked window resized "from the middle of my screen instead of
+  the middle of my screen realestate"; and "if the window becomes too big to display it should
+  *then* start taking up space behind the bar instead of continueing to resize off the screen
+  thus shifting the center back to the center of the screen at big sizes".
+- The rule is continuous in the window's size, so a resize never makes the camera jump, and a
+  maximized (view-sized) window needs no special case.
+- Reversible: yes
+
+## [2026-12-03] Dragging a fullscreen or maximized window keeps it that way
+- Decision: `interactive_move_begin` no longer unfullscreens or unmaximizes a free window. Such a
+  window is a view-sized window on the ocean and is carried as it is, with the same
+  snap-to-other-windows as any drag and nothing more.
+- `FreeSpace.fullscreen_restore` now remembers the position as an offset from where the window
+  went fullscreen/maximized, so leaving that state after a move puts the window next to where it
+  is, not back where it was before.
+- Why: user asked to "move fullscreened windows around with them dropping out of fullscreen
+  mode" (read as "without": dropping out on drag was the existing behavior), then "you can do
+  the same for maximized windows". The intended flow: "place it where you want on the desktop
+  have it use the normal snap to other windows functionality and then ctrl+d on whatever
+  monitors you want".
+- Rejected: also snapping a dragged fullscreen window to the cameras' view rectangles. Built
+  first, then dropped on that feedback: the lock is what puts the window on a monitor.
+- Reversible: yes
