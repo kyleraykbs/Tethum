@@ -837,7 +837,7 @@ impl XdgActivationHandler for State {
                         self.tethum.queue_redraw_all();
                     }
                     Some(tethum_config::OnXdgActivate::Focus) => {
-                        self.tethum.layout.activate_and_show_window(&window);
+                        self.tethum.layout.activate_window(&window);
                         self.tethum.layer_shell_on_demand_focus = None;
                         self.tethum.queue_redraw_all();
                     }
@@ -846,7 +846,7 @@ impl XdgActivationHandler for State {
                             mapped.set_urgent(true);
                             self.tethum.queue_redraw_all();
                         } else {
-                            self.tethum.layout.activate_and_show_window(&window);
+                            self.tethum.layout.activate_window(&window);
                             self.tethum.layer_shell_on_demand_focus = None;
                             self.tethum.queue_redraw_all();
                         }

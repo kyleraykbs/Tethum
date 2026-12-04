@@ -1073,3 +1073,12 @@
   entries were swept too, so they read "tethum" for what was then europa.
 - Why: user: "feel free to rename it to tethum too (including the folders)", "Capital T".
 - Reversible: yes (git revert)
+
+## [2026-12-03] An app activating itself does not move the camera
+- Decision: xdg-activation requests go back to plain `activate_window`; only IPC `focus-window`
+  (and `focus-window-previous`, the MRU switcher) and foreign-toplevel `activate` move the camera.
+  Amends "Focus asked for from outside moves the camera like keyboard focus".
+- Why: user: "When opening an app it shouldn't jump/center the view to it". A launched app
+  activates its new window with the launcher's token; that went through xdg-activation and
+  recentered the camera on every launch. Launchers jump to running windows over IPC instead.
+- Reversible: yes
