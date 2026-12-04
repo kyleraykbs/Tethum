@@ -25,7 +25,7 @@ To spawn templates when tethum starts, use [`tether-at-startup`](./Configuration
 tether-at-startup "work/dev"
 ```
 
-Hexum, the launcher, lists the templates on its Templates page (Enter spawns one) and saves the focused window's tether with Ctrl+S.
+Hexum, the launcher, lists the templates on its Templates page as a folder tree (Enter spawns one; a search opens the folders down to its matches), saves the focused window's tether with Ctrl+S or the Tether page's Save button, and renames, moves, edits the commands of, or deletes a template from its ⚙ and 🗑 buttons.
 
 ### The file
 
@@ -51,4 +51,8 @@ Saving writes each window's `title` too, only as a note to the reader.
 
 Each app is spawned with `TETHUM_TETHER=<load>:<slot>` in its environment, so a window opened by that process (or a child of it) claims its own slot. Apps that hand the launch to an instance already running, and X11 apps (whose windows come from xwayland-satellite), are recognized by their app id instead, as long as their slot is waiting: up to 60 seconds after loading.
 
-When saving, a window spawned from a template keeps its template command. For any other window, the command is the process's command line; a program in the Nix store is saved by its bare name (`.firefox-wrapped` becomes `firefox`) so the template survives updates. Edit the file if the guess is wrong, such as for a terminal server.
+When saving, a window spawned from a template keeps its template command. For any other window, the command is the process's command line; a program in the Nix store is saved by its bare name (`.firefox-wrapped` becomes `firefox`) so the template survives updates. When the process cannot tell (an X11 app, whose window comes from xwayland-satellite), the command comes from the desktop entry for the window's app id (`Exec=filmcraft %F` gives `["filmcraft"]`).
+
+When loading, a command whose program cannot be found is looked up as an app id among the desktop entries, so a template that saved an app id where the command belongs still starts the app.
+
+Edit the commands if a guess is wrong, such as for a terminal server: in the file, or in Hexum (⚙ on a template).

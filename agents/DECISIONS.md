@@ -1120,3 +1120,14 @@
 - Why: the environment survives forks and `sh -c`, which pids and activation tokens do not
   reliably; app_id covers the rest. Index ties keep the file small and order-independent.
 - Reversible: yes
+
+## [2026-12-04] Tether commands fall back to desktop entries
+- Decision: export takes a window's command from its desktop entry (`<app_id>.desktop`, else
+  `StartupWMClass == app_id`, `Exec` with field codes dropped) when the process gives none; load
+  resolves a program missing from `$PATH` the same way (`src/tethers/desktop.rs`).
+- Why: an X11 app's client is xwayland-satellite, so FilmCraft was saved as its app id
+  (`ai.storyteller.filmcraft`), which is not a program: the template spawned nothing for it.
+  Resolving on load repairs templates saved before the fix.
+- Hexum edits template files itself (rename/move, commands, delete) as JSON values, keeping
+  fields it does not know; Tethum only lists, loads and exports.
+- Reversible: yes

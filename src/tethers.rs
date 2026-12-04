@@ -23,6 +23,8 @@ use smithay::utils::{Logical, Point, Rectangle, Size};
 use tethum_ipc::{TetherTemplate, TetherTemplateInfo, TetherWindow};
 
 use crate::tethum::Tethum;
+
+mod desktop;
 use crate::utils::spawning::spawn_with_env;
 use crate::utils::with_toplevel_role;
 
@@ -207,7 +209,7 @@ impl Tethum {
         for (idx, window) in template.windows.iter().enumerate() {
             let (token, _) = self.activation_state.create_external_token(None);
             let env = vec![(String::from(ENV_VAR), format!("{id}:{idx}"))];
-            spawn_with_env(window.command.clone(), Some(token.clone()), env);
+            spawn_with_env(runnable_command(window), Some(token.clone()), env);
         }
 
         let spawned = template.windows.len();
@@ -327,6 +329,7 @@ impl Tethum {
                 .tether_command()
                 .map(<[String]>::to_vec)
                 .or_else(|| mapped.credentials().and_then(|c| process_command(c.pid)))
+                .or_else(|| app_id.as_deref().and_then(desktop::command_for_app_id))
                 .or_else(|| app_id.clone().map(|app_id| vec![app_id]))
                 .ok_or_else(|| {
                     format!(
@@ -395,6 +398,32 @@ fn find_slot(loads: &[Load], tag: Option<&str>, app_id: Option<&str>) -> Option<
             })
             .map(|slot| (load_idx, slot))
     })
+}
+
+/// The command to spawn for a template window. A program that cannot be found is looked up as
+/// an app id among the desktop entries (the program itself, then the window's app id): older
+/// templates saved an X11 app's app id where its command belonged.
+fn runnable_command(window: &TetherWindow) -> Vec<String> {
+    let program = &window.command[0];
+    if desktop::is_runnable(program) {
+        return window.command.clone();
+    }
+    let from_entry = desktop::command_for_app_id(program).or_else(|| {
+        window
+            .app_id
+            .as_deref()
+            .and_then(desktop::command_for_app_id)
+    });
+    match from_entry {
+        Some(command) => {
+            debug!("tether: {program:?} is not a program; using its desktop entry: {command:?}");
+            command
+        }
+        None => {
+            warn!("tether: {program:?} is not a program, and no desktop entry names it");
+            window.command.clone()
+        }
+    }
 }
 
 /// Value of an environment variable of a process, if it can be read.
