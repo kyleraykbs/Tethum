@@ -116,6 +116,8 @@ pub enum Msg {
     OverviewState,
     /// List screencasts.
     Casts,
+    /// List the ties between windows, as pairs of window ids.
+    Ties,
     /// Send a raw JSON request to the compositor, reading from stdin.
     RawRequest,
 }

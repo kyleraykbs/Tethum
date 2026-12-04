@@ -49,6 +49,7 @@ pub fn handle_msg(mut msg: Msg, json: bool, print_request: bool) -> anyhow::Resu
         Msg::RequestError => Request::ReturnError,
         Msg::OverviewState => Request::OverviewState,
         Msg::Casts => Request::Casts,
+        Msg::Ties => Request::Ties,
         Msg::RawRequest => {
             let mut buf = Vec::new();
             let mut stdin = std::io::stdin().lock();
@@ -523,6 +524,24 @@ pub fn handle_msg(mut msg: Msg, json: bool, print_request: bool) -> anyhow::Resu
                         println!("Cast stopped: stream id {stream_id}");
                     }
                 }
+            }
+        }
+        Msg::Ties => {
+            let Response::Ties(ties) = response else {
+                bail!("unexpected response: expected Ties, got {response:?}");
+            };
+
+            if json {
+                let ties = serde_json::to_string(&ties).context("error formatting response")?;
+                println!("{ties}");
+                return Ok(());
+            }
+
+            if ties.is_empty() {
+                println!("No windows are tied.");
+            }
+            for [a, b] in ties {
+                println!("{a} <-> {b}");
             }
         }
         Msg::OverviewState => {

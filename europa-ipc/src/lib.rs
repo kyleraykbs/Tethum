@@ -119,6 +119,11 @@ pub enum Request {
     OverviewState,
     /// Request information about screencasts.
     Casts,
+    /// Request the ties between windows.
+    ///
+    /// Each tie is the ids of the two windows it joins. Windows tied together, directly or
+    /// through other windows, form a chain.
+    Ties,
 }
 
 /// Reply from europa to client.
@@ -165,6 +170,8 @@ pub enum Response {
     OverviewState(Overview),
     /// Information about screencasts.
     Casts(Vec<Cast>),
+    /// The ties between windows, as pairs of window ids.
+    Ties(Vec<[u64; 2]>),
 }
 
 /// Overview information.

@@ -472,6 +472,21 @@ async fn process(ctx: &ClientCtx, request: Request) -> Reply {
             let casts = state.casts.casts.values().cloned().collect();
             Response::Casts(casts)
         }
+        Request::Ties => {
+            let (tx, rx) = async_channel::bounded(1);
+            ctx.event_loop.insert_idle(move |state| {
+                let ties: Vec<[u64; 2]> = state
+                    .europa
+                    .layout
+                    .tie_segments()
+                    .map(|(a, b, _, _)| [a.id().get(), b.id().get()])
+                    .collect();
+                let _ = tx.send_blocking(ties);
+            });
+            let result = rx.recv().await;
+            let ties = result.map_err(|_| String::from("error getting ties"))?;
+            Response::Ties(ties)
+        }
     };
 
     Ok(response)

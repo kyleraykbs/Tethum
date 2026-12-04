@@ -554,7 +554,7 @@ impl ForeignToplevelHandler for State {
     fn activate(&mut self, wl_surface: WlSurface) {
         if let Some((mapped, _)) = self.europa.layout.find_window_and_output(&wl_surface) {
             let window = mapped.window.clone();
-            self.europa.layout.activate_window(&window);
+            self.europa.layout.activate_and_show_window(&window);
             self.europa.layer_shell_on_demand_focus = None;
             self.europa.queue_redraw_all();
         }
@@ -837,7 +837,7 @@ impl XdgActivationHandler for State {
                         self.europa.queue_redraw_all();
                     }
                     Some(europa_config::OnXdgActivate::Focus) => {
-                        self.europa.layout.activate_window(&window);
+                        self.europa.layout.activate_and_show_window(&window);
                         self.europa.layer_shell_on_demand_focus = None;
                         self.europa.queue_redraw_all();
                     }
@@ -846,7 +846,7 @@ impl XdgActivationHandler for State {
                             mapped.set_urgent(true);
                             self.europa.queue_redraw_all();
                         } else {
-                            self.europa.layout.activate_window(&window);
+                            self.europa.layout.activate_and_show_window(&window);
                             self.europa.layer_shell_on_demand_focus = None;
                             self.europa.queue_redraw_all();
                         }

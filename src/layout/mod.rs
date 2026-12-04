@@ -2289,6 +2289,14 @@ impl<W: LayoutElement> Layout<W> {
         self.move_camera_to_window(window, center);
     }
 
+    /// Focuses a window that was asked for from outside the keyboard's spatial moves (IPC
+    /// `focus-window`, a launcher, a taskbar, an activation request) and moves the camera to it
+    /// the way keyboard focus does (`show_focused_window`).
+    pub fn activate_and_show_window(&mut self, window: &W::Id) {
+        self.activate_window(window);
+        self.show_focused_window(window);
+    }
+
     /// Moves the active monitor's camera so a window sits where a lock would hold it. The zoom is
     /// kept.
     fn center_camera_on_window(&mut self, window: &W::Id) {

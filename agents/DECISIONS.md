@@ -1042,3 +1042,24 @@
   be tied and done on the monitor the mouse is currently on". Raising on hover would shuffle
   overlapping windows as the pointer passes.
 - Reversible: yes
+
+## [2026-12-03] Focus asked for from outside moves the camera like keyboard focus
+- Decision: `Layout::activate_and_show_window` (activate + `show_focused_window`) is used by
+  `State::focus_window` (IPC `focus-window`, `focus-window-previous`, the MRU switcher), the
+  foreign-toplevel `activate` request (taskbars, launchers) and xdg-activation focus. The camera
+  goes to the window by the `center-focused-column` rule, as Mod+arrows do, keeping the zoom and
+  releasing the lock.
+- Why: user: clicking an already open app in vicinae "focuses the window but it doesn't jump the
+  monitors view to it, it should applying the same centering rules as when moving with mod +
+  arrow keys". Clicks and focus-follows-mouse still use plain `activate_window`: the pointer is
+  on the window already.
+- Reversible: yes
+
+## [2026-12-03] Ties are in IPC: `Request::Ties`
+- Decision: `Request::Ties` → `Response::Ties(Vec<[u64; 2]>)`, each tie as its two window ids;
+  `europa msg ties` prints them. Read on the event loop (`insert_idle` + async `recv`, the
+  `Layers` pattern, not the `recv_blocking` that deadlocked P10). Not in the event stream.
+  Supersedes "not in IPC state" in the ties entry.
+- Why: Hexum (the launcher, ../Hexum) lists the windows chained to the focused one. Pairs, not
+  groups, so a client can walk the chain itself and see its shape.
+- Reversible: yes

@@ -1136,7 +1136,9 @@ impl State {
     pub fn focus_window(&mut self, window: &Window) {
         let active_output = self.europa.layout.active_output().cloned();
 
-        self.europa.layout.activate_window(window);
+        // Bring the camera to it like keyboard focus moves do: whoever asked (IPC, a launcher,
+        // the MRU switcher) wants to see the window, not just give it focus off-screen.
+        self.europa.layout.activate_and_show_window(window);
 
         let new_active = self.europa.layout.active_output().cloned();
         if new_active != active_output {
