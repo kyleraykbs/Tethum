@@ -36,7 +36,7 @@ const REST_TIME: f64 = 0.1;
 pub struct Body {
     pub rect: Rectangle<f64, Logical>,
     pub velocity: Point<f64, Logical>,
-    /// Held in place by something else: a drag, a resize, fullscreen. It pushes and pulls the
+    /// Held in place by something else: a drag, a resize, maximize. It pushes and pulls the
     /// others and is not moved itself.
     pub pinned: bool,
 }

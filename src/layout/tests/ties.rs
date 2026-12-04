@@ -173,15 +173,18 @@ fn closing_a_window_drops_its_ties() {
 }
 
 #[test]
-fn a_fullscreen_window_holds_still_and_its_tied_window_comes_to_it() {
+fn a_fullscreen_window_is_moved_by_the_physics() {
     let (mut layout, _output) = two_windows();
     layout.set_fullscreen(&1, true);
-    let held = layout.ocean().free().position(&1).unwrap();
+    settle(&mut layout);
+    let (before_1, before_2) = (rect(&layout, 1), rect(&layout, 2));
 
     layout.toggle_tie(&1, &2);
     settle(&mut layout);
 
-    assert_eq!(layout.ocean().free().position(&1).unwrap(), held);
+    // Both windows meet: the fullscreen one is pulled too, not held in place.
+    assert_ne!(rect(&layout, 1).loc, before_1.loc);
+    assert_ne!(rect(&layout, 2).loc, before_2.loc);
     assert!(are_neighbors(&layout, 1, 2));
     layout.verify_invariants();
 }

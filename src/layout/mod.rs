@@ -3250,9 +3250,14 @@ impl<W: LayoutElement> Layout<W> {
         // Free windows maximize by filling what the bar leaves of the view, remembering where
         // they were. Fullscreen is the one that covers the bar.
         if self.ocean.free().has_window(id) {
+            // The window keeps the working area's size and is centered on the ocean point at the
+            // working area's center: when the camera is zoomed out, the area's corner maps
+            // to a point far up and left, so placing by the corner would throw the window there.
             let area = self.free_view_monitor(id).map(|mon| {
                 let area = mon.working_area();
-                Rectangle::new(mon.output_to_ocean(&self.ocean, area.loc), area.size)
+                let center = area.loc + area.size.to_point().downscale(2.);
+                let center = mon.output_to_ocean(&self.ocean, center);
+                Rectangle::new(center - area.size.to_point().downscale(2.), area.size)
             });
             if let Some(area) = area {
                 self.ocean
@@ -3910,7 +3915,9 @@ impl<W: LayoutElement> Default for MonitorSet<W> {
 
 
 /// Geometry of a tied window for the tie physics, and whether something holds it in place: a
-/// drag, an interactive resize, or being fullscreen or maximized. `None` if the window is gone.
+/// drag, an interactive resize, or being maximized. `None` if the window is gone.
+///
+/// A fullscreen window is not held: the physics moves it like any other tied window.
 fn tied_window_state<W: LayoutElement>(
     ocean: &Ocean<W>,
     drag: Option<&FreeWindowDrag<W>>,
@@ -3921,7 +3928,7 @@ fn tied_window_state<W: LayoutElement>(
 
     let pinned = drag.is_some_and(|drag| drag.window == *id)
         || free.resizing_window() == Some(id)
-        || !free.tile(id)?.window().pending_sizing_mode().is_normal();
+        || free.tile(id)?.window().pending_sizing_mode().is_maximized();
 
     Some((rect, pinned))
 }
