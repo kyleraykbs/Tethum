@@ -15,7 +15,7 @@ use smithay::utils::{IsAlive, Logical, Point, SERIAL_COUNTER};
 
 use crate::input::AnyStartData;
 use crate::layout::workspace::{Workspace, WorkspaceId};
-use crate::europa::State;
+use crate::tethum::State;
 use crate::window::Mapped;
 
 // When the touch is stationary for this much time, it becomes an interactive move.
@@ -77,7 +77,7 @@ impl TouchOverviewGrab {
             return true;
         };
 
-        let layout = &mut data.europa.layout;
+        let layout = &mut data.tethum.layout;
 
         // Check if we should become interactive move.
         if matches!(self.gesture, GestureState::Recognizing) {
@@ -93,7 +93,7 @@ impl TouchOverviewGrab {
                     self.gesture = GestureState::InteractiveMove;
 
                     if !self.start_data.is_touch() {
-                        data.europa
+                        data.tethum
                             .cursor_manager
                             .set_cursor_image(CursorImageStatus::Named(CursorIcon::Grabbing));
                     }
@@ -114,7 +114,7 @@ impl TouchOverviewGrab {
                             self.gesture = GestureState::ViewOffset;
 
                             if !self.start_data.is_touch() {
-                                data.europa.cursor_manager.set_cursor_image(
+                                data.tethum.cursor_manager.set_cursor_image(
                                     CursorImageStatus::Named(CursorIcon::AllScroll),
                                 );
                             }
@@ -127,7 +127,7 @@ impl TouchOverviewGrab {
                     self.gesture = GestureState::WorkspaceSwitch;
 
                     if !self.start_data.is_touch() {
-                        data.europa
+                        data.tethum
                             .cursor_manager
                             .set_cursor_image(CursorImageStatus::Named(CursorIcon::AllScroll));
                     }
@@ -153,10 +153,10 @@ impl TouchOverviewGrab {
                 .is_some(),
             GestureState::InteractiveMove => {
                 let window = self.window.as_ref().unwrap();
-                if let Some((output, pos_within_output)) = data.europa.output_under(self.new_location)
+                if let Some((output, pos_within_output)) = data.tethum.output_under(self.new_location)
                 {
                     let output = output.clone();
-                    data.europa.layout.interactive_move_update(
+                    data.tethum.layout.interactive_move_update(
                         window,
                         delta,
                         output,
@@ -169,14 +169,14 @@ impl TouchOverviewGrab {
         };
 
         if ongoing {
-            data.europa.queue_redraw_all();
+            data.tethum.queue_redraw_all();
         }
 
         ongoing
     }
 
     fn on_ungrab(&mut self, state: &mut State) {
-        let layout = &mut state.europa.layout;
+        let layout = &mut state.tethum.layout;
         match self.gesture {
             GestureState::Recognizing => {
                 // Tap to activate.
@@ -227,12 +227,12 @@ impl TouchOverviewGrab {
 
         if !self.start_data.is_touch() {
             state
-                .europa
+                .tethum
                 .cursor_manager
                 .set_cursor_image(CursorImageStatus::default_named());
         }
 
-        state.europa.queue_redraw_all();
+        state.tethum.queue_redraw_all();
     }
 }
 
@@ -252,8 +252,8 @@ impl TouchGrab<State> for TouchOverviewGrab {
 
         if matches!(self.gesture, GestureState::InteractiveMove) {
             if let Some(window) = &self.window.as_ref() {
-                data.europa.layout.toggle_window_floating(Some(window));
-                data.europa.queue_redraw_all();
+                data.tethum.layout.toggle_window_floating(Some(window));
+                data.tethum.queue_redraw_all();
             }
         }
     }

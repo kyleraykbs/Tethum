@@ -3,7 +3,7 @@
 <sup>Since: 25.02</sup>
 
 The `gestures` config section contains gesture settings.
-For an overview of all europa gestures, see the [Gestures](./Gestures.md) wiki page.
+For an overview of all tethum gestures, see the [Gestures](./Gestures.md) wiki page.
 
 Here's a quick glance at the available settings along with their default values.
 
@@ -88,7 +88,7 @@ gestures {
 Put your mouse at a hot corner of a monitor to toggle the overview.
 Also works during drag-and-dropping something.
 
-On europa no corner is hot unless you name it here: the overview has little use on the free canvas, so it is opt-in (niri makes the top-left corner hot by default).
+On tethum no corner is hot unless you name it here: the overview has little use on the free canvas, so it is opt-in (niri makes the top-left corner hot by default).
 
 `off` disables the hot corners.
 

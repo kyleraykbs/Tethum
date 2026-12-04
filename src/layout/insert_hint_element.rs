@@ -1,8 +1,8 @@
-use europa_config::CornerRadius;
+use tethum_config::CornerRadius;
 use smithay::utils::{Logical, Point, Rectangle, Size};
 
 use super::focus_ring::{FocusRing, FocusRingRenderElement};
-use crate::render_helpers::renderer::EuropaRenderer;
+use crate::render_helpers::renderer::TethumRenderer;
 
 #[derive(Debug)]
 pub struct InsertHintElement {
@@ -12,9 +12,9 @@ pub struct InsertHintElement {
 pub type InsertHintRenderElement = FocusRingRenderElement;
 
 impl InsertHintElement {
-    pub fn new(config: europa_config::InsertHint) -> Self {
+    pub fn new(config: tethum_config::InsertHint) -> Self {
         Self {
-            inner: FocusRing::new(europa_config::FocusRing {
+            inner: FocusRing::new(tethum_config::FocusRing {
                 off: config.off,
                 width: 0.,
                 active_color: config.color,
@@ -27,8 +27,8 @@ impl InsertHintElement {
         }
     }
 
-    pub fn update_config(&mut self, config: europa_config::InsertHint) {
-        self.inner.update_config(europa_config::FocusRing {
+    pub fn update_config(&mut self, config: tethum_config::InsertHint) {
+        self.inner.update_config(tethum_config::FocusRing {
             off: config.off,
             width: 0.,
             active_color: config.color,
@@ -57,7 +57,7 @@ impl InsertHintElement {
 
     pub fn render(
         &self,
-        renderer: &mut impl EuropaRenderer,
+        renderer: &mut impl TethumRenderer,
         location: Point<f64, Logical>,
         push: &mut dyn FnMut(FocusRingRenderElement),
     ) {

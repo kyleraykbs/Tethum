@@ -15,7 +15,7 @@ use smithay::input::{tablet, SeatHandler};
 use smithay::utils::{IsAlive, Logical, Point, SERIAL_COUNTER};
 
 use crate::input::AnyStartData;
-use crate::europa::State;
+use crate::tethum::State;
 
 pub struct ResizeGrab {
     start_data: AnyStartData<State>,
@@ -37,11 +37,11 @@ impl ResizeGrab {
     }
 
     fn on_ungrab(&mut self, state: &mut State) {
-        state.europa.layout.interactive_resize_end(&self.window);
+        state.tethum.layout.interactive_resize_end(&self.window);
 
         if !self.start_data.is_touch() {
             state
-                .europa
+                .tethum
                 .cursor_manager
                 .set_cursor_image(CursorImageStatus::default_named());
         }
@@ -57,14 +57,14 @@ impl ResizeGrab {
         // Sizes are in view units, so the pointer delta must drop the camera zoom: otherwise the
         // window outruns the cursor when zoomed out and lags behind when zoomed in.
         let zoom = data
-            .europa
+            .tethum
             .output_under(self.new_location)
-            .and_then(|(output, _)| data.europa.layout.monitor_for_output(output))
+            .and_then(|(output, _)| data.tethum.layout.monitor_for_output(output))
             .map(|mon| mon.view_zoom())
             .unwrap_or(1.);
         let delta = Point::from((delta.x / zoom, delta.y / zoom));
 
-        data.europa
+        data.tethum
             .layout
             .interactive_resize_update(&self.window, delta)
     }

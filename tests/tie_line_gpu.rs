@@ -6,9 +6,9 @@
 //!
 //! Requires a GL context; skips when one cannot be created.
 
-use europa::render_helpers::line::{Line, LineCache};
-use europa::render_helpers::shaders::Shaders;
-use europa::render_helpers::{render_and_download, resources, shaders};
+use tethum::render_helpers::line::{Line, LineCache};
+use tethum::render_helpers::shaders::Shaders;
+use tethum::render_helpers::{render_and_download, resources, shaders};
 use smithay::backend::allocator::Fourcc;
 use smithay::backend::egl::native::EGLSurfacelessDisplay;
 use smithay::backend::egl::{EGLContext, EGLDisplay};

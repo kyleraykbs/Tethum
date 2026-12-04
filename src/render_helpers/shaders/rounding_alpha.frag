@@ -7,11 +7,11 @@
 // zoomed in. The screen-space derivatives of the interpolated coordinates know the real density.
 //
 // Must be called from uniform control flow: derivatives inside a divergent branch are undefined.
-float europa_one_pixel(vec2 coords) {
+float tethum_one_pixel(vec2 coords) {
     return max(length(vec2(dFdx(coords.x), dFdy(coords.y))), 1e-6);
 }
 
-float europa_rounding_alpha(vec2 coords, vec2 size, vec4 corner_radius, float one_pixel) {
+float tethum_rounding_alpha(vec2 coords, vec2 size, vec4 corner_radius, float one_pixel) {
     vec2 center;
     float radius;
 

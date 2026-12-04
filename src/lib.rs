@@ -15,7 +15,7 @@ pub mod input;
 pub mod ipc;
 pub mod layer;
 pub mod layout;
-pub mod europa;
+pub mod tethum;
 pub mod protocols;
 pub mod render_helpers;
 pub mod rubber_band;

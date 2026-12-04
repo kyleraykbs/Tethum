@@ -1,6 +1,6 @@
-# Contributing to europa
+# Contributing to tethum
 
-Thanks for your interest in europa!
+Thanks for your interest in tethum!
 The project has grown quite a bit, and we could use all help that we can.
 
 Make sure to join our Matrix chat if you have any questions or want to discuss anything: https://matrix.to/#/#niri:matrix.org
@@ -17,7 +17,7 @@ This policy is motivated by several observations:
 - LLM writing is always long and excessive, and wastes time of the reader.
 - LLM issue analysis is not only overly long and excessive, but also frequently wrong.
 - LLM-assisted PRs are usually a bigger chore to review, and the developer frequently struggles to adequately address comments.
-- For code contributions, our goal is to grow contributors with understanding of the europa codebase.
+- For code contributions, our goal is to grow contributors with understanding of the tethum codebase.
     Using LLMs to write code sidesteps this learning process.
 - LLMs remove an important *effort barrier* for writing code, even if the result reads fine.
     The code ends up overly complex to solve non-existing or impractical problems.
@@ -31,7 +31,7 @@ This is a good way to help many new and existing users without programming knowl
 
 - Answer and help people in GitHub issues and discussions.
 - Check and point out duplicate issues.
-- Check for issues that are likely application bugs (and not europa bugs).
+- Check for issues that are likely application bugs (and not tethum bugs).
     - Ask or try to reproduce on another non-Smithay-based compositor (sway, KDE/KWin, GNOME/Mutter). If the issue reproduces, it's likely an application bug.
     - Ask or try to reproduce on another *Smithay-based* compositor ([cosmic-comp], [anvil]). If the issue reproduces only on Smithay compositors, it may be a Smithay bug.
     - Make sure you're testing the Wayland version of the app on all compositors. Apps may silently use X11 when an X11 `$DISPLAY` is available.
@@ -41,7 +41,7 @@ This is a good way to help many new and existing users without programming knowl
 - Upvote issues with a thumbs up reaction as you like.
 - Ideas and feature requests from new users should go to Discussions.
 
-If your issue is a duplicate, or not a europa issue (application bug, hardware problem, configuration problem), then please close it.
+If your issue is a duplicate, or not a tethum issue (application bug, hardware problem, configuration problem), then please close it.
 
 ## Reviewing and testing pull requests
 
@@ -51,10 +51,10 @@ I would really appreciate help with testing and reviewing them.
 ### Testing
 
 Pick a pull request you like, then build it and give it a go.
-The [Developing europa wiki page](https://niri-wm.github.io/niri/Development:-Developing-niri) has guidance on running europa test builds.
+The [Developing tethum wiki page](https://niri-wm.github.io/niri/Development:-Developing-niri) has guidance on running tethum test builds.
 
 Be really thorough with your testing.
-We're striving for polished features in europa, so point out any issues and bugs, even small ones like animation jank.
+We're striving for polished features in tethum, so point out any issues and bugs, even small ones like animation jank.
 
 - Think of weird edge cases or unexpected interactions and try them to see that they work reasonably.
 - Try to break the feature and check that it behaves well.
@@ -72,13 +72,13 @@ Don't hesitate to test even if someone else already did; very frequently differe
 ### Reviewing
 
 Reviewing pull requests is something I need the most help with since there are a lot of them, and it's quite time-consuming.
-Anyone with code accepted into europa is welcome, but this is not a requirement; even if you aren't familiar with Rust you may find some logic problems.
+Anyone with code accepted into tethum is welcome, but this is not a requirement; even if you aren't familiar with Rust you may find some logic problems.
 
 Pick a pull request, then review its code.
 
 - Check that everything looks good, check various conditions for edge cases.
 - See if there are any scenarios the author forgot to handle.
-- Check that the code fits well into the rest of europa, follows its design and code style.
+- Check that the code fits well into the rest of tethum, follows its design and code style.
     - I understand this is vague. The idea is: look at the surrounding code and at similar modules (e.g. when implementing a new protocol, check other protocol implementations), and try to follow the style and structure.
 - Check for unrelated changes that may be better split into their own pull request.
 - Check that the wiki had been updated if necessary (for example, new config options were documented with examples, and have a correct Since annotation).
@@ -95,7 +95,7 @@ Extra pairs of eyes catch more problems.
 
 When creating pull requests, please keep the following in mind.
 
-- Make sure new features align with europa's design directions. Ideally, there should be an existing issue or discussion where we settled on that solution.
+- Make sure new features align with tethum's design directions. Ideally, there should be an existing issue or discussion where we settled on that solution.
 - Keep pull requests focused on a single feature or bug fix with no unrelated changes.
 - Document unobvious design and architecture decisions. Why you chose one way over the other, which alternatives you tried. This helps to evaluate the code.
 - Try to split your changes into small, self-contained commits. Every commit should build and pass tests. This makes it much easier to review your PR, and bisect for regressions in the future.

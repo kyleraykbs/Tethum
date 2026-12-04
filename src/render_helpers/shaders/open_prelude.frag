@@ -1,22 +1,22 @@
 precision highp float;
 
 #if defined(DEBUG_FLAGS)
-uniform float europa_tint;
+uniform float tethum_tint;
 #endif
 
-varying vec2 europa_v_coords;
-uniform vec2 europa_size;
+varying vec2 tethum_v_coords;
+uniform vec2 tethum_size;
 
-uniform mat3 europa_input_to_geo;
-uniform vec2 europa_geo_size;
+uniform mat3 tethum_input_to_geo;
+uniform vec2 tethum_geo_size;
 
-uniform sampler2D europa_tex;
-uniform mat3 europa_geo_to_tex;
+uniform sampler2D tethum_tex;
+uniform mat3 tethum_geo_to_tex;
 
-uniform float europa_progress;
-uniform float europa_clamped_progress;
-uniform float europa_random_seed;
+uniform float tethum_progress;
+uniform float tethum_clamped_progress;
+uniform float tethum_random_seed;
 
-uniform float europa_alpha;
-uniform float europa_scale;
+uniform float tethum_alpha;
+uniform float tethum_scale;
 

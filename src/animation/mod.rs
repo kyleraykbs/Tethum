@@ -55,7 +55,7 @@ impl Animation {
         from: f64,
         to: f64,
         initial_velocity: f64,
-        config: europa_config::Animation,
+        config: tethum_config::Animation,
     ) -> Self {
         // Scale the velocity by rate to keep the touchpad gestures feeling right.
         let initial_velocity = initial_velocity / clock.rate().max(0.001);
@@ -70,7 +70,7 @@ impl Animation {
         rv
     }
 
-    pub fn replace_config(&mut self, config: europa_config::Animation) {
+    pub fn replace_config(&mut self, config: tethum_config::Animation) {
         self.is_off = config.off;
         if config.off {
             self.duration = Duration::ZERO;
@@ -81,7 +81,7 @@ impl Animation {
         let start_time = self.start_time;
 
         match config.kind {
-            europa_config::animations::Kind::Spring(p) => {
+            tethum_config::animations::Kind::Spring(p) => {
                 let params = SpringParams::new(p.damping_ratio, f64::from(p.stiffness), p.epsilon);
 
                 let spring = Spring {
@@ -92,7 +92,7 @@ impl Animation {
                 };
                 *self = Self::spring(self.clock.clone(), spring);
             }
-            europa_config::animations::Kind::Easing(p) => {
+            tethum_config::animations::Kind::Easing(p) => {
                 *self = Self::ease(
                     self.clock.clone(),
                     self.from,
@@ -351,14 +351,14 @@ impl Curve {
     }
 }
 
-impl From<europa_config::animations::Curve> for Curve {
-    fn from(value: europa_config::animations::Curve) -> Self {
+impl From<tethum_config::animations::Curve> for Curve {
+    fn from(value: tethum_config::animations::Curve) -> Self {
         match value {
-            europa_config::animations::Curve::Linear => Curve::Linear,
-            europa_config::animations::Curve::EaseOutQuad => Curve::EaseOutQuad,
-            europa_config::animations::Curve::EaseOutCubic => Curve::EaseOutCubic,
-            europa_config::animations::Curve::EaseOutExpo => Curve::EaseOutExpo,
-            europa_config::animations::Curve::CubicBezier(x1, y1, x2, y2) => {
+            tethum_config::animations::Curve::Linear => Curve::Linear,
+            tethum_config::animations::Curve::EaseOutQuad => Curve::EaseOutQuad,
+            tethum_config::animations::Curve::EaseOutCubic => Curve::EaseOutCubic,
+            tethum_config::animations::Curve::EaseOutExpo => Curve::EaseOutExpo,
+            tethum_config::animations::Curve::CubicBezier(x1, y1, x2, y2) => {
                 Curve::CubicBezier(CubicBezier::new(x1, y1, x2, y2))
             }
         }

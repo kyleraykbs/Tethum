@@ -1,12 +1,12 @@
 use std::sync::{Arc, Mutex};
 
-use europa_config::CornerRadius;
+use tethum_config::CornerRadius;
 use smithay::backend::renderer::gles::GlesRenderer;
 use smithay::utils::{Logical, Point, Rectangle, Scale};
 use smithay::wayland::compositor::{with_states, SurfaceData};
 use wayland_server::protocol::wl_surface::WlSurface;
 
-use crate::europa_render_elements;
+use crate::tethum_render_elements;
 use crate::handlers::background_effect::get_cached_blur_region;
 use crate::render_helpers::blur::BlurOptions;
 use crate::render_helpers::damage::ExtraDamage;
@@ -26,7 +26,7 @@ pub struct BackgroundEffect {
     /// Stored here in addition to `RenderParams` to damage when it changes.
     // FIXME: would be good to remove this duplication of radius.
     corner_radius: CornerRadius,
-    blur_config: europa_config::Blur,
+    blur_config: tethum_config::Blur,
     options: Options,
 }
 
@@ -73,7 +73,7 @@ impl RenderParams {
     }
 }
 
-europa_render_elements! {
+tethum_render_elements! {
     BackgroundEffectElement => {
         FramebufferEffect = FramebufferEffectElement,
         Xray = XrayElement,
@@ -87,7 +87,7 @@ impl BackgroundEffect {
             nonxray: FramebufferEffect::new(),
             damage: ExtraDamage::new(),
             corner_radius: CornerRadius::default(),
-            blur_config: europa_config::Blur::default(),
+            blur_config: tethum_config::Blur::default(),
             options: Options::default(),
         }
     }
@@ -98,7 +98,7 @@ impl BackgroundEffect {
         self.nonxray.damage();
     }
 
-    pub fn update_config(&mut self, config: europa_config::Blur) {
+    pub fn update_config(&mut self, config: tethum_config::Blur) {
         if self.blur_config == config {
             return;
         }
@@ -111,7 +111,7 @@ impl BackgroundEffect {
     pub fn update_render_elements(
         &mut self,
         corner_radius: CornerRadius,
-        effect: europa_config::BackgroundEffect,
+        effect: tethum_config::BackgroundEffect,
         has_blur_region: bool,
     ) {
         // If the surface explicitly requests a blur region, default blur to true.
@@ -301,9 +301,9 @@ pub fn render_for_tile(
     surface: &WlSurface,
     surface_off: Point<f64, Logical>,
     surface_anim_scale: Scale<f64>,
-    blur_config: europa_config::Blur,
+    blur_config: tethum_config::Blur,
     radius: CornerRadius,
-    effect: europa_config::BackgroundEffect,
+    effect: tethum_config::BackgroundEffect,
     should_block_out: bool,
     xray_pos: XrayPos,
     push: &mut dyn FnMut(BackgroundEffectElement),

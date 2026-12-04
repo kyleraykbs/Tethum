@@ -12,7 +12,7 @@ use smithay::input::pointer::{
 use smithay::output::Output;
 use smithay::utils::{Logical, Point, Rectangle, SERIAL_COUNTER};
 
-use crate::europa::State;
+use crate::tethum::State;
 use crate::input::AnyStartData;
 use crate::layout::monitor::CastBoxHit;
 use crate::layout::ocean::CastBox;
@@ -55,19 +55,19 @@ impl CastBoxGrab {
     fn on_ungrab(&mut self, state: &mut State) {
         if !self.start_data.is_touch() {
             state
-                .europa
+                .tethum
                 .cursor_manager
                 .set_cursor_image(CursorImageStatus::default_named());
         }
     }
 
     fn on_frame(&mut self, data: &mut State) -> bool {
-        let Some(output_geo) = data.europa.global_space.output_geometry(&self.output) else {
+        let Some(output_geo) = data.tethum.global_space.output_geometry(&self.output) else {
             return false;
         };
 
         let Some(zoom) = data
-            .europa
+            .tethum
             .layout
             .monitor_for_output(&self.output)
             .map(|mon| mon.view_zoom())
@@ -85,11 +85,11 @@ impl CastBoxGrab {
             CastBox::moved_rect(self.original, delta)
         };
 
-        data.europa
+        data.tethum
             .layout
             .ocean_mut()
             .set_cast_rect(self.stream_id, rect);
-        data.europa.queue_redraw_all();
+        data.tethum.queue_redraw_all();
 
         true
     }

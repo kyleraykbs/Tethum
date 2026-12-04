@@ -2,7 +2,7 @@ use std::array;
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use europa_config::CornerRadius;
+use tethum_config::CornerRadius;
 use glam::{Mat3, Vec2};
 use smithay::backend::renderer::element::{Element, Id, RenderElement};
 use smithay::backend::renderer::gles::{
@@ -143,7 +143,7 @@ impl Xray {
                 // covered.
                 //
                 // FIXME: also implement some way to check if the background elements are fully
-                // covered in opaque regions, and not just the europa background color is opaque
+                // covered in opaque regions, and not just the tethum background color is opaque
                 let crop = if bg_color.is_opaque() && ws_geo.contains_rect(geo_in_backdrop) {
                     skip_backdrop = true;
                     // No need to intersect, we know it's fully covered.
@@ -266,7 +266,7 @@ impl Xray {
 impl XrayElement {
     fn compute_uniforms(&self, texture_size: Vec2, grain_offset: Vec2) -> [Uniform<'static>; 11] {
         [
-            Uniform::new("europa_scale", self.scale),
+            Uniform::new("tethum_scale", self.scale),
             Uniform::new("geo_size", <[f32; 2]>::from(self.clip_geo_size)),
             Uniform::new("corner_radius", <[f32; 4]>::from(self.corner_radius)),
             mat3_uniform("input_to_geo", self.input_to_clip_geo),

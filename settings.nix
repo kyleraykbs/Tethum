@@ -27,8 +27,8 @@
         enum
         ;
 
-      binds-stable = binds "${inputs.self}/europa-config/src/binds.rs";
-      binds-unstable = binds "${inputs.self}/europa-config/src/binds.rs";
+      binds-stable = binds "${inputs.self}/tethum-config/src/binds.rs";
+      binds-unstable = binds "${inputs.self}/tethum-config/src/binds.rs";
 
       record = record' null;
 
@@ -54,7 +54,7 @@
           visible = false;
           readOnly = true;
           apply = _: null;
-          europa-flake-document-internal = true;
+          tethum-flake-document-internal = true;
         };
 
       attrs = type: optional (attrsOf type) { };
@@ -110,7 +110,7 @@
           content = header;
         };
 
-      link-europa-release =
+      link-tethum-release =
         version:
         fmt.masked-link {
           href = "https://github.com/YaLTeR/niri/releases/tag/${version}";
@@ -121,7 +121,7 @@
         loc:
         fmt.masked-link {
           href = fmt.link-to-setting loc;
-          content = fmt.code (lib.removePrefix "programs.europa.settings." (lib.showOption loc));
+          content = fmt.code (lib.removePrefix "programs.tethum.settings." (lib.showOption loc));
         };
 
       subopts =
@@ -134,9 +134,9 @@
         link' opt.loc;
 
       unstable-note = fmt.admonition.important ''
-        This option is not yet available in stable europa.
+        This option is not yet available in stable tethum.
 
-        If you wish to modify this option, you should make sure you're using the latest unstable europa.
+        If you wish to modify this option, you should make sure you're using the latest unstable tethum.
 
         Otherwise, your system might fail to build.
       '';
@@ -315,7 +315,7 @@
           nestedTypes = { inherit real; };
         };
 
-      # europa seems to have deprecated this way of defining colors; so we won't support it
+      # tethum seems to have deprecated this way of defining colors; so we won't support it
       # color-array = mkOptionType {
       #   name = "color";
       #   description = "[red green blue alpha]";
@@ -355,14 +355,14 @@
 
               This is a CSS ${css-color} value, like ${fmt.code ''"rgb(255 0 0)"''}, ${fmt.code ''"#C0FFEE"''}, or ${fmt.code ''"sandybrown"''}.
 
-              The specific crate that europa uses to parse this also supports some nonstandard color functions, like ${fmt.code "hwba()"}, ${fmt.code "hsv()"}, ${fmt.code "hsva()"}. See ${csscolorparser-crate} for details.
+              The specific crate that tethum uses to parse this also supports some nonstandard color functions, like ${fmt.code "hwba()"}, ${fmt.code "hsv()"}, ${fmt.code "hsva()"}. See ${csscolorparser-crate} for details.
             '';
           };
           gradient = lib.mkOption {
             description = ''
               A linear gradient to use for the decoration.
 
-              This is meant to approximate the CSS ${css-linear-gradient} function, but europa does not fully support all the same parameters. Only an angle in degrees is supported.
+              This is meant to approximate the CSS ${css-linear-gradient} function, but tethum does not fully support all the same parameters. Only an angle in degrees is supported.
             '';
             type = record' "gradient" {
               from = required types.str // {
@@ -440,7 +440,7 @@
                       title = ''behaviour of relative-to="workspace-view"'';
                     }}
 
-                    these beautiful images are sourced from the release notes for ${link-europa-release "v0.1.3"}
+                    these beautiful images are sourced from the release notes for ${link-tethum-release "v0.1.3"}
                   '';
                 };
             };
@@ -640,7 +640,7 @@
             ${fmt.list (
               example-fields
               ++ [
-                "The ${fmt.code "at-startup"} field, when non-null, will match a ${surface} based on whether it was opened within the first 60 seconds of europa starting up."
+                "The ${fmt.code "at-startup"} field, when non-null, will match a ${surface} based on whether it was opened within the first 60 seconds of tethum starting up."
                 "If a field is null, it will always match."
               ]
             )}
@@ -700,13 +700,13 @@
           '';
 
           match-at-startup = ''
-            When true, this rule will match ${surfaces} opened within the first 60 seconds of europa starting up. When false, this rule will match ${surfaces} opened ${fmt.em "more than"} 60 seconds after europa started up. This is useful for applying different rules to ${surfaces} opened from ${link-opt spawn-at-startup} versus those opened later.
+            When true, this rule will match ${surfaces} opened within the first 60 seconds of tethum starting up. When false, this rule will match ${surfaces} opened ${fmt.em "more than"} 60 seconds after tethum started up. This is useful for applying different rules to ${surfaces} opened from ${link-opt spawn-at-startup} versus those opened later.
           '';
 
           opacity = ''
             The opacity of the ${surface}, ranging from 0 to 1.
 
-            If the final value of this field is null, europa will fall back to a value of 1.
+            If the final value of this field is null, tethum will fall back to a value of 1.
 
             Note that this is applied in addition to the opacity set by the client. Setting this to a semitransparent value on a ${surface} that is already semitransparent will make it even more transparent.
           '';
@@ -729,7 +729,7 @@
               ''
             ]}
 
-            There are three methods of screencapture in europa:
+            There are three methods of screencapture in tethum:
 
             ${fmt.ordered-list [
               ''
@@ -739,7 +739,7 @@
                 The ${fmt.code "wlr-screencopy"} protocol, which is used by tools like ${fmt.code "grim"} primarily to capture screenshots. When ${fmt.code ''block-out-from = "screencast";''}, this protocol is not affected and tools like ${fmt.code "grim"} can still capture the ${surface} just fine. This is because you may still want to take a screenshot of such ${surfaces}. However, some screenshot tools display a fullscreen overlay with a frozen image of the screen, and then capture that. This overlay is ${fmt.em "not"} blocked out in the same way, and may leak the ${surface} contents to an active screencast. When ${fmt.code ''block-out-from = "screen-capture";''}, this ${surface} is blocked out from ${fmt.code "wlr-screencopy"} and thus will never leak in such a case, but of course it will always be blocked out from screenshots and (sometimes) the physical screen.
               ''
               ''
-                The built in ${fmt.code "screenshot"} action, implemented in europa itself. This tool works similarly to those based on ${fmt.code "wlr-screencopy"}, but being a part of the compositor gets superpowers regarding secrecy of ${surface} contents. Its frozen overlay will never leak ${surface} contents to an active screencast, because information of blocked ${surfaces} and can be distinguished for the physical output and screencasts. ${fmt.code "block-out-from"} does not affect the built in screenshot tool at all, and you can always take a screenshot of any ${surface}.
+                The built in ${fmt.code "screenshot"} action, implemented in tethum itself. This tool works similarly to those based on ${fmt.code "wlr-screencopy"}, but being a part of the compositor gets superpowers regarding secrecy of ${surface} contents. Its frozen overlay will never leak ${surface} contents to an active screencast, because information of blocked ${surfaces} and can be distinguished for the physical output and screencasts. ${fmt.code "block-out-from"} does not affect the built in screenshot tool at all, and you can always take a screenshot of any ${surface}.
               ''
             ]}
 
@@ -834,9 +834,9 @@
 
           flat-options = lib.mergeAttrsList options';
 
-          real-options = lib.filterAttrs (_: opt: !(opt ? europa-flake-document-internal)) flat-options;
+          real-options = lib.filterAttrs (_: opt: !(opt ? tethum-flake-document-internal)) flat-options;
 
-          extra-docs-options = lib.filterAttrs (_: opt: opt ? europa-flake-document-internal) flat-options;
+          extra-docs-options = lib.filterAttrs (_: opt: opt ? tethum-flake-document-internal) flat-options;
         in
         module'
         ++ [
@@ -844,7 +844,7 @@
             options = real-options;
           }
           {
-            options._module.europa-flake-ordered-record = {
+            options._module.tethum-flake-ordered-record = {
               ordering = lib.mkOption {
                 internal = true;
                 # readOnly = true;
@@ -881,7 +881,7 @@
     submodule (
       { options, ... }:
       {
-        # config._module.europa-flake-ordered-record.ordering = lib.mkForce [
+        # config._module.tethum-flake-ordered-record.ordering = lib.mkForce [
         #   "input"
         #   "outputs"
         #   "binds"
@@ -911,8 +911,8 @@
           {
             switch-events =
               let
-                switch-bind = record' "europa switch bind" {
-                  action = required (rename "europa switch action" kdl.types.kdl-leaf) // {
+                switch-bind = record' "tethum switch bind" {
+                  action = required (rename "tethum switch action" kdl.types.kdl-leaf) // {
                     description = ''
                       A switch action is represented as an attrset with a single key, being the name, and a value that is a list of its arguments.
 
@@ -952,7 +952,7 @@
                   };
                 }
               ];
-            binds = attrs-record' "europa keybind" {
+            binds = attrs-record' "tethum keybind" {
               allow-when-locked = optional types.bool false // {
                 description = ''
                   Whether this keybind should be allowed when the screen is locked.
@@ -1024,7 +1024,7 @@
                     ]}
                   '';
                 };
-              action = required (rename "europa action" kdl.types.kdl-leaf) // {
+              action = required (rename "tethum action" kdl.types.kdl-leaf) // {
                 description = ''
                   An action is represented as an attrset with a single key, being the name, and a value that is a list of its arguments. For example, to represent a spawn action, you could do this:
 
@@ -1071,13 +1071,13 @@
                 ''
 
                 #   + ''
-                #   There is also a set of functions available under ${fmt.code "config.lib.europa.actions"}.
+                #   There is also a set of functions available under ${fmt.code "config.lib.tethum.actions"}.
 
                 #   Usage is like so:
 
                 #   ${fmt.nix-code-block ''
                 #     {
-                #       ${options.binds} = with config.lib.europa.actions; {
+                #       ${options.binds} = with config.lib.tethum.actions; {
                 #         "XF86AudioRaiseVolume".action = spawn "wpctl" "set-volume" "@DEFAULT_AUDIO_SINK@" "0.1+";
                 #         "XF86AudioLowerVolume".action = spawn "wpctl" "set-volume" "@DEFAULT_AUDIO_SINK@" "0.1-";
 
@@ -1092,13 +1092,13 @@
                 #     }
                 #   ''}
 
-                #   Keep in mind that each one of these attributes (i.e. the nix bindings) are actually identical functions with different node names, and they can take arbitrarily many arguments. The documentation here is based on the ${fmt.em "real"} acceptable arguments for these actions, but the nix bindings do not enforce this. If you pass the wrong arguments, europa will reject the config file, but evaluation will proceed without problems.
+                #   Keep in mind that each one of these attributes (i.e. the nix bindings) are actually identical functions with different node names, and they can take arbitrarily many arguments. The documentation here is based on the ${fmt.em "real"} acceptable arguments for these actions, but the nix bindings do not enforce this. If you pass the wrong arguments, tethum will reject the config file, but evaluation will proceed without problems.
 
-                #   For actions that don't take any arguments, just use the corresponding attribute from ${fmt.code "config.lib.europa.actions"}. They are listed as ${fmt.code "action-name"}. For actions that ${fmt.em "do"} take arguments, they are notated like so: ${fmt.code "λ action-name :: <args>"}, to clarify that they "should" be used as functions. Hopefully, ${fmt.code "<args>"} will be clear enough in most cases, but it's worth noting some nontrivial kinds of arguments:
+                #   For actions that don't take any arguments, just use the corresponding attribute from ${fmt.code "config.lib.tethum.actions"}. They are listed as ${fmt.code "action-name"}. For actions that ${fmt.em "do"} take arguments, they are notated like so: ${fmt.code "λ action-name :: <args>"}, to clarify that they "should" be used as functions. Hopefully, ${fmt.code "<args>"} will be clear enough in most cases, but it's worth noting some nontrivial kinds of arguments:
 
                 #   ${fmt.list [
                 #     ''
-                #       ${fmt.code "size-change"}: This is a special argument type used for some actions by europa. It's a string. \
+                #       ${fmt.code "size-change"}: This is a special argument type used for some actions by tethum. It's a string. \
                 #       It can take either a fixed size as an integer number of logical pixels (${fmt.code ''"480"''}, ${fmt.code ''"1200"''}) or a proportion of your screen as a percentage (${fmt.code ''"30%"''}, ${fmt.code ''"70%"''}) \
                 #       Additionally, it can either be an absolute change (setting the new size of the window), or a relative change (adding or subtracting from its size). \
                 #       Relative size changes are written with a ${fmt.code "+"}/${fmt.code "-"} prefix, and absolute size changes have no prefix.
@@ -1119,7 +1119,7 @@
                 #     You can use partial application to create a spawn command with full support for shell syntax:
                 #     ${fmt.nix-code-block ''
                 #       {
-                #         ${options.binds} = with config.lib.europa.actions; let
+                #         ${options.binds} = with config.lib.tethum.actions; let
                 #           sh = spawn "sh" "-c";
                 #         in {
                 #           "Print".action = sh '''grim -g "$(slurp)" - | wl-copy''';
@@ -1143,9 +1143,9 @@
                 #             if is-stable && is-unstable then
                 #               ""
                 #             else if is-stable then
-                #               " (only on europa-stable)"
+                #               " (only on tethum-stable)"
                 #             else
-                #               " (only on europa-unstable)";
+                #               " (only on tethum-unstable)";
                 #           type-names = {
                 #             LayoutSwitchTarget = ''"next" | "prev"'';
                 #             WorkspaceReference = "u8 | string";
@@ -1233,16 +1233,16 @@
             hotkey-overlay = {
               skip-at-startup = optional types.bool false // {
                 description = ''
-                  Whether to skip the hotkey overlay shown when europa starts.
+                  Whether to skip the hotkey overlay shown when tethum starts.
                 '';
               };
 
               hide-not-bound = optional types.bool false // {
                 description = ''
-                  By default, europa has a set of important keybinds that are always shown in the hotkey overlay, even if they are not bound to any key.
+                  By default, tethum has a set of important keybinds that are always shown in the hotkey overlay, even if they are not bound to any key.
                   In particular, this helps new users discover important keybinds, especially if their config has no keybinds at all.
 
-                  You can disable this behaviour by setting this option to ${fmt.code "true"}. Then, europa will only show keybinds that are actually bound to a key.
+                  You can disable this behaviour by setting this option to ${fmt.code "true"}. Then, tethum will only show keybinds that are actually bound to a key.
                 '';
               };
             };
@@ -1271,7 +1271,7 @@
 
                 This functionality was inherited from X11, is not necessarily intuitive to many users; especially those coming from other operating systems that do not have this feature (such as Windows, where the middle mouse button is used for scrolling).
 
-                If you don't want to have a primary selection, you can disable it with this option. Doing so will prevent europa from adveritising support for the primary selection protocol.
+                If you don't want to have a primary selection, you can disable it with this option. Doing so will prevent tethum from adveritising support for the primary selection protocol.
 
                 Note that this option has nothing to do with the "clipboard" that is commonly invoked with ${fmt.kbd "Ctrl+C"} and ${fmt.kbd "Ctrl+V"}.
               '';
@@ -1351,7 +1351,7 @@
                           ${options.spawn-at-startup} = [
                             { argv = ["waybar"]; }
                             { argv = ["swaybg" "--image" "/path/to/wallpaper.jpg"]; }
-                            { argv = ["~/.config/europa/scripts/startup.sh"]; }
+                            { argv = ["~/.config/tethum/scripts/startup.sh"]; }
                           ];
                         }
                       ''}
@@ -1365,7 +1365,7 @@
                       ${fmt.nix-code-block ''
                         {
                           ${options.spawn-at-startup} = [
-                            { sh = "echo $EUROPA_SOCKET > ~/.europa-socket"; }
+                            { sh = "echo $TETHUM_SOCKET > ~/.tethum-socket"; }
                           ];
                         }
                       ''}
@@ -1383,11 +1383,11 @@
               )
               // {
                 description = ''
-                  A list of commands to run when europa starts.
+                  A list of commands to run when tethum starts.
 
                   Each command can be represented as its raw arguments, or as a shell invocation.
 
-                  When europa is built with the ${fmt.code "systemd"} feature (on by default), commands spawned this way (or with the ${fmt.code "spawn"} and ${fmt.code "spawn-sh"} actions) will be put in a transient systemd unit, which separates the process from europa and prevents e.g. OOM situations from killing the entire session.
+                  When tethum is built with the ${fmt.code "systemd"} feature (on by default), commands spawned this way (or with the ${fmt.code "spawn"} and ${fmt.code "spawn-sh"} actions) will be put in a transient systemd unit, which separates the process from tethum and prevents e.g. OOM situations from killing the entire session.
                 '';
               };
           }
@@ -1573,7 +1573,7 @@
                   ]
                   // {
                     description = ''
-                      Parameters passed to libxkbcommon, which handles the keyboard in europa.
+                      Parameters passed to libxkbcommon, which handles the keyboard in tethum.
 
                       Further reading:
                       ${fmt.list [
@@ -1740,7 +1740,7 @@
                       description = ''
                         For all scroll events triggered by a finger source, the scroll distance is multiplied by this factor.
 
-                        This is not a libinput property, but rather a europa-specific one.
+                        This is not a libinput property, but rather a tethum-specific one.
                       '';
                     };
                 };
@@ -1759,7 +1759,7 @@
                       description = ''
                         For all scroll events triggered by a wheel source, the scroll distance is multiplied by this factor.
 
-                        This is not a libinput property, but rather a europa-specific one.
+                        This is not a libinput property, but rather a tethum-specific one.
                       '';
                     };
                 };
@@ -1872,7 +1872,7 @@
 
               power-key-handling.enable = optional types.bool true // {
                 description = ''
-                  By default, europa will take over the power button to make it sleep instead of power off.
+                  By default, tethum will take over the power button to make it sleep instead of power off.
 
                   You can disable this behaviour if you prefer to configure the power button elsewhere.
                 '';
@@ -1894,7 +1894,7 @@
               enable = optional types.bool true;
               backdrop-color = nullable types.str // {
                 description = ''
-                  The backdrop color that europa draws for this output. This is visible between workspaces or in the overview.
+                  The backdrop color that tethum draws for this output. This is visible between workspaces or in the overview.
                 '';
               };
               background-color = nullable types.str // {
@@ -1906,7 +1906,7 @@
                 description = ''
                   The scale of this output, which represents how many physical pixels fit in one logical pixel.
 
-                  If this is null, europa will automatically pick a scale for you.
+                  If this is null, tethum will automatically pick a scale for you.
                 '';
               };
               transform = {
@@ -1945,7 +1945,7 @@
 
                     For example, a 3840x2160 output with scale 2.0 will have a logical size of 1920x1080, so to put another output directly adjacent to it on the right, set its x to 1920.
 
-                    If the position is unset or multiple outputs overlap, europa will instead place the output automatically.
+                    If the position is unset or multiple outputs overlap, tethum will instead place the output automatically.
                   '';
                 };
               mode =
@@ -1954,7 +1954,7 @@
                   height = required types.int;
                   refresh = nullable types.float // {
                     description = ''
-                      The refresh rate of this output. When this is null, but the resolution is set, europa will automatically pick the highest available refresh rate.
+                      The refresh rate of this output. When this is null, but the resolution is set, tethum will automatically pick the highest available refresh rate.
                     '';
                   };
                 })
@@ -1962,9 +1962,9 @@
                   description = ''
                     The resolution and refresh rate of this display.
 
-                    By default, when this is null, europa will automatically pick a mode for you.
+                    By default, when this is null, tethum will automatically pick a mode for you.
 
-                    If this is set to an invalid mode (i.e unsupported by this output), europa will act as if it is unset and pick one for you.
+                    If this is set to an invalid mode (i.e unsupported by this output), tethum will act as if it is unset and pick one for you.
                   '';
                 };
 
@@ -1986,11 +1986,11 @@
 
               focus-at-startup = optional types.bool false // {
                 description = ''
-                  Focus this output by default when europa starts.
+                  Focus this output by default when tethum starts.
 
                   If multiple outputs with ${fmt.code "focus-at-startup"} are connected, then the one with the key that sorts first will be focused. You can change the key to affect the sorting order, and set ${link-opt (subopts options.outputs).name} to be the actual name of the output.
 
-                  When none of the connected outputs are explicitly focus-at-startup, europa will focus the first one sorted by name (same output sorting as used elsewhere in europa).
+                  When none of the connected outputs are explicitly focus-at-startup, tethum will focus the first one sorted by name (same output sorting as used elsewhere in tethum).
                 '';
               };
             });
@@ -2122,7 +2122,7 @@
                       description = ''
                         A decoration is drawn around a surface, adding additional elements that are not necessarily part of an application, but are part of what we think of as a "window".
 
-                        This type specifically represents decorations drawn by europa: that is, ${link-opt (subopts options.layout).focus-ring} and/or ${link-opt (subopts options.layout).border}.
+                        This type specifically represents decorations drawn by tethum: that is, ${link-opt (subopts options.layout).focus-ring} and/or ${link-opt (subopts options.layout).border}.
                       '';
                     };
                   in
@@ -2131,7 +2131,7 @@
               {
                 background-color = nullable types.str // {
                   description = ''
-                    The default background color that europa draws for workspaces. This is visible when you're not using any background tools like swaybg.
+                    The default background color that tethum draws for workspaces. This is visible when you're not using any background tools like swaybg.
                   '';
                 };
               }
@@ -2199,7 +2199,7 @@
                   ]) "never"
                   // {
                     description = ''
-                      When changing focus, europa can automatically center the focused column.
+                      When changing focus, tethum can automatically center the focused column.
 
                       ${fmt.list [
                         "${fmt.code ''"never"''}: If the focused column doesn't fit, it will be aligned to the edges of the screen."
@@ -2275,7 +2275,7 @@
               {
                 empty-workspace-above-first = optional types.bool false // {
                   description = ''
-                    Normally, europa has a dynamic amount of workspaces, with one empty workspace at the end. The first workspace really is the first workspace, and you cannot go past it, but going past the last workspace puts you on the empty workspace.
+                    Normally, tethum has a dynamic amount of workspaces, with one empty workspace at the end. The first workspace really is the first workspace, and you cannot go past it, but going past the last workspace puts you on the empty workspace.
 
                     When this is enabled, there will be an empty workspace above the first workspace, and you can go past the first workspace to get to an empty workspace, just as in the other direction. This makes workspace navigation symmetric in all ways except indexing.
                   '';
@@ -2528,7 +2528,7 @@
                   description = ''
                     Put your mouse at the very top-left corner of a monitor to toggle the overview. Also works during drag-and-dropping something.
 
-                    Off by default: the overview has little use on europa's free canvas.
+                    Off by default: the overview has little use on tethum's free canvas.
                   '';
                 };
               };
@@ -2537,7 +2537,7 @@
           {
             environment = attrs (nullOr types.str) // {
               description = ''
-                Environment variables to set for processes spawned by europa.
+                Environment variables to set for processes spawned by tethum.
 
                 If an environment variable is already set in the environment, then it will be overridden by the value set here.
 
@@ -2759,7 +2759,7 @@
 
                         If the final value of this field is false, then this window is never allowed to open as floating.
 
-                        If the final value of this field is null, then europa will decide whether to open the window as floating or as tiled.
+                        If the final value of this field is null, then tethum will decide whether to open the window as floating or as tiled.
                       '';
                     };
 
@@ -2866,15 +2866,15 @@
                       description = ''
                         Whether to draw the focus ring and border with a background.
 
-                        Normally, for windows with server-side decorations, europa will draw an actual border around them, because it knows they will be rectangular.
+                        Normally, for windows with server-side decorations, tethum will draw an actual border around them, because it knows they will be rectangular.
 
-                        Because client-side decorations can take on arbitrary shapes, most notably including rounded corners, europa cannot really know the "correct" place to put a border, so for such windows it will draw a solid rectangle behind them instead.
+                        Because client-side decorations can take on arbitrary shapes, most notably including rounded corners, tethum cannot really know the "correct" place to put a border, so for such windows it will draw a solid rectangle behind them instead.
 
                         For most windows, this looks okay. At worst, you have some uneven/jagged borders, instead of a gaping hole in the region outside of the corner radius of the window but inside its bounds.
 
                         If you wish to make windows sucha s your terminal transparent, and they use CSD, this is very undesirable. Instead of showing your wallpaper, you'll get a solid rectangle.
 
-                        You can set this option per window to override europa's default behaviour, and instruct it to omit the border background for CSD windows. You can also explicitly enable it for SSD windows.
+                        You can set this option per window to override tethum's default behaviour, and instruct it to omit the border background for CSD windows. You can also explicitly enable it for SSD windows.
                       '';
                     };
                     opacity = nullable types.float // {
@@ -2884,7 +2884,7 @@
                   (
                     let
                       sizing-info = bound: ''
-                        Sets the ${bound} (in logical pixels) that europa will ever ask this window for.
+                        Sets the ${bound} (in logical pixels) that tethum will ever ask this window for.
 
                         Keep in mind that the window itself always has a final say in its size, and may not respect the ${bound} set by this option.
                       '';
@@ -3080,7 +3080,7 @@
               }
               // {
                 description = ''
-                  Xwayland-satellite integration. Requires unstable europa and unstable xwayland-satellite.
+                  Xwayland-satellite integration. Requires unstable tethum and unstable xwayland-satellite.
                 '';
               };
           }
@@ -3088,9 +3088,9 @@
           {
             debug = attrs kdl.types.kdl-args // {
               description = ''
-                Debug options for europa.
+                Debug options for tethum.
 
-                ${fmt.code "kdl arguments"} in the type refers to a list of arguments passed to a node under the ${fmt.code "debug"} section. This is a way to pass arbitrary KDL-valid data to europa. See ${link-opt (subopts options.binds).action} for more information on all the ways you can use this.
+                ${fmt.code "kdl arguments"} in the type refers to a list of arguments passed to a node under the ${fmt.code "debug"} section. This is a way to pass arbitrary KDL-valid data to tethum. See ${link-opt (subopts options.binds).action} for more information on all the ways you can use this.
 
                 Note that for no-argument nodes, there is no special way to define them here. You can't pass them as just a "string" because that makes no sense here. You must pass it an empty array of arguments.
 
@@ -3105,9 +3105,9 @@
                   }
                 ''}
 
-                This option is, just like ${link-opt (subopts options.binds).action}, not verified by the nix module. But, it will be validated by europa before committing the config.
+                This option is, just like ${link-opt (subopts options.binds).action}, not verified by the nix module. But, it will be validated by tethum before committing the config.
 
-                Additionally, i don't guarantee stability of the debug options. They may change at any time without prior notice, either because of europa changing the available options, or because of me changing this to a more reasonable schema.
+                Additionally, i don't guarantee stability of the debug options. They may change at any time without prior notice, either because of tethum changing the available options, or because of me changing this to a more reasonable schema.
               '';
             };
           }
@@ -3118,22 +3118,22 @@
   module =
     { config, ... }:
     let
-      cfg = config.programs.europa;
+      cfg = config.programs.tethum;
 
       inherit (lib) mkOption types;
       inherit (docs.lib) link';
     in
     {
-      options.programs.europa = {
+      options.programs.tethum = {
         settings = mkOption {
           type = types.nullOr (settings.type-with docs.settings-fmt);
           default = null;
           description = ''
-            Nix-native settings for europa.
+            Nix-native settings for tethum.
 
             By default, when this is null, no config file is generated.
 
-            Beware that setting ${link' "programs.europa.config"} completely overrides everything under this option.
+            Beware that setting ${link' "programs.tethum.config"} completely overrides everything under this option.
           '';
         };
 
@@ -3142,13 +3142,13 @@
           default = settings.render cfg.settings;
           defaultText = null;
           description = ''
-            The europa config file.
+            The tethum config file.
 
             - When this is null, no config file is generated.
             - When this is a string, it is assumed to be the config file contents.
             - When this is kdl document, it is serialized to a string before being used as the config file contents.
 
-            By default, this is a KDL document that reflects the settings in ${link' "programs.europa.settings"}.
+            By default, this is a KDL document that reflects the settings in ${link' "programs.tethum.settings"}.
           '';
         };
 
@@ -3164,9 +3164,9 @@
           readOnly = true;
           defaultText = null;
           description = ''
-            The final europa config file contents.
+            The final tethum config file contents.
 
-            This is a string that reflects the document stored in ${link' "programs.europa.config"}.
+            This is a string that reflects the document stored in ${link' "programs.tethum.config"}.
 
             It is exposed mainly for debugging purposes, such as when you need to inspect how a certain option affects the resulting config file.
           '';
@@ -3191,8 +3191,8 @@
             fake-option
             pkg-link
             nixpkgs-link
-            link-europa-release
-            link-europa-commit
+            link-tethum-release
+            link-tethum-commit
             link-stylix-opt
             link'
             ;
@@ -3202,25 +3202,25 @@
             fake-option (pkg-header name) ''
               ${desc}
 
-              To access this package under `pkgs.${name}`, you should use ${link' "overlays.europa"}.
+              To access this package under `pkgs.${name}`, you should use ${link' "overlays.tethum"}.
             '';
 
-          enable-option = fake-option "programs.europa.enable" ''
+          enable-option = fake-option "programs.tethum.enable" ''
             - type: `boolean`
             - default: `false`
 
-            Whether to install and enable europa.
+            Whether to install and enable tethum.
 
-            This also enables the necessary system components for europa to function properly, such as desktop portals and polkit.
+            This also enables the necessary system components for tethum to function properly, such as desktop portals and polkit.
           '';
 
-          package-option = fake-option "programs.europa.package" ''
+          package-option = fake-option "programs.tethum.package" ''
             - type: `package`
-            - default: ${pkg-link "europa"}
+            - default: ${pkg-link "tethum"}
 
-            The package that europa will use.
+            The package that tethum will use.
 
-            The default is ${pkg-link "europa"}, which is built from the source of this flake.
+            The default is ${pkg-link "tethum"}, which is built from the source of this flake.
           '';
 
         in
@@ -3235,20 +3235,20 @@
                 > [!important]
                 > Packages for `aarch64-linux` are untested. They might work, but i can't guarantee it.
 
-                You should preferably not be using these outputs directly. Instead, you should use ${link' "overlays.europa"}.
+                You should preferably not be using these outputs directly. Instead, you should use ${link' "overlays.tethum"}.
               '';
-              europa = pkg-output "europa" ''
-                The latest development version of europa, built from the source of this flake.
+              tethum = pkg-output "tethum" ''
+                The latest development version of tethum, built from the source of this flake.
 
                 Currently, this is commit `${inputs.self.shortRev or inputs.self.dirtyShortRev or "unknown"}`.
 
                 > [!warning]
-                > `europa` is pre-release software. There are no stability guarantees, and it may break your workflow from time to time.
+                > `tethum` is pre-release software. There are no stability guarantees, and it may break your workflow from time to time.
               '';
               xwayland-satellite-stable = pkg-output "xwayland-satellite-stable" ''
                 The latest stable tagged version of xwayland-satellite, for Xwayland support.
 
-                Pair it with europa by adding it to your system packages.
+                Pair it with tethum by adding it to your system packages.
               '';
               xwayland-satellite-unstable = pkg-output "xwayland-satellite-unstable" ''
                 The latest commit to the development branch of xwayland-satellite.
@@ -3258,55 +3258,55 @@
               '';
             };
 
-            b.overlay = fake-option "overlays.europa" ''
-              A nixpkgs overlay that provides `europa`, `xwayland-satellite-stable` and `xwayland-satellite-unstable`.
+            b.overlay = fake-option "overlays.tethum" ''
+              A nixpkgs overlay that provides `tethum`, `xwayland-satellite-stable` and `xwayland-satellite-unstable`.
 
-              It is recommended to use this overlay over directly accessing the outputs. This is because the overlay ensures that the dependencies match your system's nixpkgs version, which is most important for `mesa`. If `mesa` doesn't match, europa will be unable to run in a TTY.
+              It is recommended to use this overlay over directly accessing the outputs. This is because the overlay ensures that the dependencies match your system's nixpkgs version, which is most important for `mesa`. If `mesa` doesn't match, tethum will be unable to run in a TTY.
 
               You can enable this overlay by adding this line to your configuration:
 
               ```nix
               {
-                nixpkgs.overlays = [ europa.overlays.europa ];
+                nixpkgs.overlays = [ tethum.overlays.tethum ];
               }
               ```
 
-              You can then access the packages via `pkgs.europa` as if they were part of nixpkgs.
+              You can then access the packages via `pkgs.tethum` as if they were part of nixpkgs.
             '';
           };
           b.modules = {
             a.nixos =
-              module-doc "nixosModules.europa"
+              module-doc "nixosModules.tethum"
                 ''
-                  The full NixOS module for europa.
+                  The full NixOS module for tethum.
 
                   By default, this module does the following:
 
-                  - It will enable a binary cache managed by me, sodiboo. This helps you avoid building europa from source, which can take a long time in release mode.
+                  - It will enable a binary cache managed by me, sodiboo. This helps you avoid building tethum from source, which can take a long time in release mode.
                   - If you have home-manager installed in your NixOS configuration (rather than as a standalone program), this module will automatically import ${link' "homeModules.config"} for all users and give it the correct package to use for validation.
                   - If you have home-manager and stylix installed in your NixOS configuration, this module will also automatically import ${link' "homeModules.stylix"} for all users.
                 ''
                 {
                   enable = enable-option;
                   package = package-option;
-                  z.cache = fake-option "europa-flake.cache.enable" ''
+                  z.cache = fake-option "tethum-flake.cache.enable" ''
                     - type: `boolean`
                     - default: `true`
 
                     Whether or not to enable the binary cache [`niri.cachix.org`](https://niri.cachix.org/) in your nix configuration.
 
-                    Using a binary cache can save you time, by avoiding redundant rebuilds. Note that this cache only helps with `xwayland-satellite`; europa itself always builds from the source of this flake.
+                    Using a binary cache can save you time, by avoiding redundant rebuilds. Note that this cache only helps with `xwayland-satellite`; tethum itself always builds from the source of this flake.
 
                     This cache is managed by sodiboo (the upstream niri-flake), which uses GitHub Actions to upload builds of the `xwayland-satellite` packages. By using it, you are trusting them to not upload malicious builds, and as such you may disable it.
                   '';
                 };
 
             b.home =
-              module-doc "homeModules.europa"
+              module-doc "homeModules.tethum"
                 ''
-                  The full home-manager module for europa.
+                  The full home-manager module for tethum.
 
-                  By default, this module does nothing. It will import ${link' "homeModules.config"}, which provides many configuration options, and it also provides some options to install europa.
+                  By default, this module does nothing. It will import ${link' "homeModules.config"}, which provides many configuration options, and it also provides some options to install tethum.
                 ''
                 {
                   enable = enable-option;
@@ -3316,20 +3316,20 @@
             c.stylix =
               module-doc "homeModules.stylix"
                 ''
-                  Stylix integration. It provides a target to enable europa.
+                  Stylix integration. It provides a target to enable tethum.
 
                   This module is automatically imported if you have home-manager and stylix installed in your NixOS configuration.
 
-                  If you use standalone home-manager, you must import it manually if you wish to use stylix with europa. (since it can't be automatically imported in that case)
+                  If you use standalone home-manager, you must import it manually if you wish to use stylix with tethum. (since it can't be automatically imported in that case)
                 ''
                 {
-                  target = fake-option "stylix.targets.europa.enable" ''
+                  target = fake-option "stylix.targets.tethum.enable" ''
                     - type: `boolean`
                     - default: ${link-stylix-opt "stylix.autoEnable"}
 
-                    Whether to style europa according to your stylix config.
+                    Whether to style tethum according to your stylix config.
 
-                    Note that enabling this stylix target will cause a config file to be generated, even if you don't set ${link' "programs.europa.config"}.
+                    Note that enabling this stylix target will cause a config file to be generated, even if you don't set ${link' "programs.tethum.config"}.
 
                     This also means that, with stylix installed, having everything set to default *does* generate an actual config file.
                   '';
@@ -3339,13 +3339,13 @@
           z.pre-config =
             module-doc "homeModules.config"
               ''
-                Configuration options for europa. This module is automatically imported by ${link' "nixosModules.europa"} and ${link' "homeModules.europa"}.
+                Configuration options for tethum. This module is automatically imported by ${link' "nixosModules.tethum"} and ${link' "homeModules.tethum"}.
 
-                By default, this module does nothing. It provides many configuration options for europa, such as keybindings, animations, and window rules.
+                By default, this module does nothing. It provides many configuration options for tethum, such as keybindings, animations, and window rules.
 
-                When its options are set, it generates `$XDG_CONFIG_HOME/europa/config.kdl` for the user. This is the default path for europa's config file.
+                When its options are set, it generates `$XDG_CONFIG_HOME/tethum/config.kdl` for the user. This is the default path for tethum's config file.
 
-                It will also validate the config file with the `europa validate` command before committing that config. This ensures that the config file is always valid, else your system will fail to build. When using ${link' "programs.europa.settings"} to configure europa, that's not necessary, because it will always generate a valid config file. But, if you set ${link' "programs.europa.config"} directly, then this is very useful.
+                It will also validate the config file with the `tethum validate` command before committing that config. This ensures that the config file is always valid, else your system will fail to build. When using ${link' "programs.tethum.settings"} to configure tethum, that's not necessary, because it will always generate a valid config file. But, if you set ${link' "programs.tethum.config"} directly, then this is very useful.
               ''
               {
                 a.variant = section ''
@@ -3355,15 +3355,15 @@
 
                   This is a type that behaves similarly to a submodule, except you can only set *one* of its suboptions.
 
-                  An example of this usage is in ${link' "programs.europa.settings.animations.<name>"}, where each event can have either an easing animation or a spring animation. \
+                  An example of this usage is in ${link' "programs.tethum.settings.animations.<name>"}, where each event can have either an easing animation or a spring animation. \
                   You cannot set parameters for both, so `variant` is used here.
                 '';
 
-                b.package = fake-option "programs.europa.package" ''
+                b.package = fake-option "programs.tethum.package" ''
                   - type: `package`
-                  - default: ${pkg-link "europa"}
+                  - default: ${pkg-link "tethum"}
 
-                  The `europa` package that the config is validated against. This cannot be modified if you set the identically-named option in ${link' "nixosModules.europa"} or ${link' "homeModules.europa"}.
+                  The `tethum` package that the config is validated against. This cannot be modified if you set the identically-named option in ${link' "nixosModules.tethum"} or ${link' "homeModules.tethum"}.
                 '';
               };
         };

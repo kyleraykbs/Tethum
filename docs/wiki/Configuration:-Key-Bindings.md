@@ -27,8 +27,8 @@ Valid modifiers are:
 - `ISO_Level5_Shift`: can be used with an xkb lv5 option like `lv5:caps_switch`;
 - `Mod`.
 
-`Mod` is a special modifier that is equal to `Super` when running europa on a TTY, and to `Alt` when running europa as a nested winit window.
-This way, you can test europa in a window without causing too many conflicts with the host compositor's key bindings.
+`Mod` is a special modifier that is equal to `Super` when running tethum on a TTY, and to `Alt` when running tethum as a nested winit window.
+This way, you can test tethum in a window without causing too many conflicts with the host compositor's key bindings.
 For this reason, most of the default keys use the `Mod` modifier.
 
 <sup>Since: 25.05</sup> You can customize the `Mod` key [in the `input` section of the config](./Configuration:-Input.md#mod-key-mod-key-nested).
@@ -59,7 +59,7 @@ For this reason, most of the default keys use the `Mod` modifier.
 > As another example, if you've configured the French [BÉPO](https://en.wikipedia.org/wiki/B%C3%89PO) XKB layout, your <kbd>&lt;</kbd> is on <kbd>AltGr</kbd> + <kbd>«</kbd>.
 > <kbd>AltGr</kbd> is `ISO_Level3_Shift`, or equivalently `Mod5`, so to bind it, you spell out something like `Mod+Mod5+guillemotleft`.
 >
-> When resolving latin keys, europa will search for the *first* configured XKB layout that has the latin key.
+> When resolving latin keys, tethum will search for the *first* configured XKB layout that has the latin key.
 > So for example with US QWERTY and RU layouts configured, US QWERTY will be used for latin binds.
 
 <sup>Since: 0.1.8</sup> Binds will repeat by default (i.e. holding down a bind will make it trigger repeatedly).
@@ -101,7 +101,7 @@ binds {
 Similarly, you can bind touchpad scroll "ticks".
 Touchpad scrolling is continuous, so for these binds it is split into discrete intervals based on distance travelled.
 
-These binds are also affected by touchpad's `natural-scroll`, so these example binds are "inverted", since europa has `natural-scroll` enabled for touchpads by default.
+These binds are also affected by touchpad's `natural-scroll`, so these example binds are "inverted", since tethum has `natural-scroll` enabled for touchpads by default.
 
 ```kdl
 binds {
@@ -111,7 +111,7 @@ binds {
 ```
 
 Both mouse wheel and touchpad scroll binds will prevent applications from receiving any scroll events when their modifiers are held down.
-For example, if you have a `Mod+WheelScrollDown` bind, then while holding `Mod`, all mouse wheel scrolling will be consumed by europa.
+For example, if you have a `Mod+WheelScrollDown` bind, then while holding `Mod`, all mouse wheel scrolling will be consumed by tethum.
 
 ### Mouse Click Bindings
 
@@ -172,9 +172,9 @@ binds {
 
 > [!TIP]
 > When multiple key combinations are bound to the same action:
-> - If any of the binds has a custom hotkey overlay title, europa will show that bind.
-> - Otherwise, if any of the binds has a null title, europa will hide the bind.
-> - Otherwise, europa will show the first key combination.
+> - If any of the binds has a custom hotkey overlay title, tethum will show that bind.
+> - Otherwise, if any of the binds has a null title, tethum will hide the bind.
+> - Otherwise, tethum will show the first key combination.
 
 Custom titles support [Pango markup](https://docs.gtk.org/Pango/pango_markup.html):
 
@@ -188,8 +188,8 @@ binds {
 
 ### Actions
 
-Every action that you can bind is also available for programmatic invocation via `europa msg action`.
-Run `europa msg action` to get a full list of actions along with their short descriptions.
+Every action that you can bind is also available for programmatic invocation via `tethum msg action`.
+Run `tethum msg action` to get a full list of actions along with their short descriptions.
 
 Here are a few actions that benefit from more explanation.
 
@@ -223,7 +223,7 @@ binds {
 > }
 > ```
 
-For `spawn`, europa *does not* use a shell to run commands, which means that you need to manually separate arguments.
+For `spawn`, tethum *does not* use a shell to run commands, which means that you need to manually separate arguments.
 See [`spawn-sh`](#spawn-sh) below for an action that uses a shell.
 
 ```kdl
@@ -258,7 +258,7 @@ binds {
 }
 ```
 
-As a special case, europa will expand `~` to the home directory *only* at the beginning of the program name.
+As a special case, tethum will expand `~` to the home directory *only* at the beginning of the program name.
 
 ```kdl
 binds {
@@ -300,7 +300,7 @@ If you want a different shell, write it out using `spawn`, e.g. `spawn "fish" "-
 
 #### `quit`
 
-Exit europa after showing a confirmation dialog to avoid accidentally triggering it.
+Exit tethum after showing a confirmation dialog to avoid accidentally triggering it.
 
 ```kdl
 binds {
@@ -334,7 +334,7 @@ It makes transitions like this, where windows change their style one by one, loo
 For example, using the GNOME color scheme setting:
 
 ```shell
-europa msg action do-screen-transition
+tethum msg action do-screen-transition
 dconf write /org/gnome/desktop/interface/color-scheme "\"prefer-dark\""
 ```
 
@@ -350,7 +350,7 @@ binds {
 Or, in scripts:
 
 ```shell
-europa msg action do-screen-transition --delay-ms 100
+tethum msg action do-screen-transition --delay-ms 100
 ```
 
 #### `toggle-window-rule-opacity`
@@ -414,7 +414,7 @@ binds {
 
 <sup>Since: 25.02</sup>
 
-Applications such as remote-desktop clients and software KVM switches may request that europa stops processing its keyboard shortcuts so that they may, for example, forward the key presses as-is to a remote machine.
+Applications such as remote-desktop clients and software KVM switches may request that tethum stops processing its keyboard shortcuts so that they may, for example, forward the key presses as-is to a remote machine.
 `toggle-keyboard-shortcuts-inhibit` is an escape hatch that toggles the inhibitor.
 It's a good idea to bind it, so a buggy application can't hold your session hostage.
 
@@ -428,7 +428,7 @@ binds {
 When the focused window has the `inhibit-shortcuts` rule, the action toggles that rule's inhibition off and on; it resets to inhibited when the window regains focus.
 
 You can also make certain binds ignore inhibiting with the `allow-inhibiting=false` property.
-They will always be handled by europa and never passed to the window.
+They will always be handled by tethum and never passed to the window.
 
 ```kdl
 binds {

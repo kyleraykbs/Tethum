@@ -1,17 +1,17 @@
 use std::fmt::Write as _;
 
 use insta::assert_snapshot;
-use europa_ipc::SizeChange;
+use tethum_ipc::SizeChange;
 use wayland_client::protocol::wl_surface::WlSurface;
 
 use super::client::ClientId;
 use super::*;
 use crate::layout::LayoutElement;
-use crate::europa::Europa;
+use crate::tethum::Tethum;
 
-fn format_window_sizes(europa: &Europa) -> String {
+fn format_window_sizes(tethum: &Tethum) -> String {
     let mut buf = String::new();
-    for (_out, mapped) in europa.layout.windows() {
+    for (_out, mapped) in tethum.layout.windows() {
         let size = mapped.size();
         writeln!(&mut buf, "{} × {}", size.w, size.h).unwrap();
     }
@@ -47,7 +47,7 @@ fn free_windows_resize_independently() {
     let _ = f.client(id).window(&surface2).recent_configures();
 
     // Free canvas: no columns exist, so consume is a no-op and sizes stay put.
-    f.europa().layout.consume_or_expel_window_left(None);
+    f.tethum().layout.consume_or_expel_window_left(None);
     f.double_roundtrip(id);
 
     assert_snapshot!(
@@ -60,13 +60,13 @@ fn free_windows_resize_independently() {
     );
 
     // Newest window draws first.
-    assert_snapshot!(format_window_sizes(f.europa()), @r"
+    assert_snapshot!(format_window_sizes(f.tethum()), @r"
     200 × 200
     100 × 100
     ");
 
     // Issue a resize of the focused window.
-    f.europa()
+    f.tethum()
         .layout
         .set_window_width(None, SizeChange::SetFixed(300));
     f.double_roundtrip(id);
@@ -78,7 +78,7 @@ fn free_windows_resize_independently() {
     f.double_roundtrip(id);
 
     // Window 1 is untouched; window 2 took its size.
-    assert_snapshot!(format_window_sizes(f.europa()), @r"
+    assert_snapshot!(format_window_sizes(f.tethum()), @r"
     300 × 200
     100 × 100
     ");

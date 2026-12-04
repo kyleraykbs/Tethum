@@ -1,4 +1,4 @@
-site_name: europa
+site_name: tethum
 docs_dir: wiki
 site_url: https://niri-wm.github.io/niri
 repo_url: https://github.com/niri-wm/niri
@@ -51,7 +51,7 @@ hooks:
   - hooks/shortcodes.py
   - hooks/remove-must-fail.py
 extra_css:
-  - _assets/stylesheets/europa.css
+  - _assets/stylesheets/tethum.css
 strict: true
 validation:
   nav:
@@ -79,15 +79,15 @@ nav:
     - Overview: Overview.md
     - Screencasting: Screencasting.md
     - Layer‐Shell Components: Layer‐Shell-Components.md
-    - IPC, europa msg: IPC.md
+    - IPC, tethum msg: IPC.md
     - Application-Specific Issues: Application-Issues.md
     - Nvidia: Nvidia.md
     - Xwayland: Xwayland.md
     - Gestures: Gestures.md
     - Fullscreen and Maximize: Fullscreen-and-Maximize.md
     - Window Effects: Window-Effects.md
-    - Packaging europa: Packaging-europa.md
-    - Integrating europa: Integrating-europa.md
+    - Packaging tethum: Packaging-tethum.md
+    - Integrating tethum: Integrating-tethum.md
     - Security Model: Security-Model.md
     - Accessibility: Accessibility.md
     - Name and Logo: Name-and-Logo.md
@@ -110,9 +110,9 @@ nav:
     - Include: Configuration:-Include.md
   - Development:
     - Design Principles: Development:-Design-Principles.md
-    - Developing europa: Development:-Developing-europa.md
-    - Documenting europa: Development:-Documenting-europa.md
-    - Releasing europa: Development:-Releasing-europa.md
+    - Developing tethum: Development:-Developing-tethum.md
+    - Documenting tethum: Development:-Documenting-tethum.md
+    - Releasing tethum: Development:-Releasing-tethum.md
     - Fractional Layout: Development:-Fractional-Layout.md
     - Redraw Loop: Development:-Redraw-Loop.md
     - Animation Timing: Development:-Animation-Timing.md

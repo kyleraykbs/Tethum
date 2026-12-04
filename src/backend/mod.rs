@@ -2,14 +2,14 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use europa_config::{Config, ModKey};
+use tethum_config::{Config, ModKey};
 use smithay::backend::allocator::dmabuf::Dmabuf;
 use smithay::backend::drm::DrmNode;
 use smithay::backend::renderer::gles::GlesRenderer;
 use smithay::output::Output;
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
 
-use crate::europa::Europa;
+use crate::tethum::Tethum;
 use crate::utils::id::IdCounter;
 
 pub mod tty;
@@ -38,7 +38,7 @@ pub enum RenderResult {
     Skipped,
 }
 
-pub type IpcOutputMap = HashMap<OutputId, europa_ipc::Output>;
+pub type IpcOutputMap = HashMap<OutputId, tethum_ipc::Output>;
 
 static OUTPUT_ID_COUNTER: IdCounter = IdCounter::new();
 
@@ -56,12 +56,12 @@ impl OutputId {
 }
 
 impl Backend {
-    pub fn init(&mut self, europa: &mut Europa) {
+    pub fn init(&mut self, tethum: &mut Tethum) {
         let _span = tracy_client::span!("Backend::init");
         match self {
-            Backend::Tty(tty) => tty.init(europa),
-            Backend::Winit(winit) => winit.init(europa),
-            Backend::Headless(headless) => headless.init(europa),
+            Backend::Tty(tty) => tty.init(tethum),
+            Backend::Winit(winit) => winit.init(tethum),
+            Backend::Headless(headless) => headless.init(tethum),
         }
     }
 
@@ -98,14 +98,14 @@ impl Backend {
 
     pub fn render(
         &mut self,
-        europa: &mut Europa,
+        tethum: &mut Tethum,
         output: &Output,
         target_presentation_time: Duration,
     ) -> RenderResult {
         match self {
-            Backend::Tty(tty) => tty.render(europa, output, target_presentation_time),
-            Backend::Winit(winit) => winit.render(europa, output),
-            Backend::Headless(headless) => headless.render(europa, output),
+            Backend::Tty(tty) => tty.render(tethum, output, target_presentation_time),
+            Backend::Winit(winit) => winit.render(tethum, output),
+            Backend::Headless(headless) => headless.render(tethum, output),
         }
     }
 
@@ -189,25 +189,25 @@ impl Backend {
         }
     }
 
-    pub fn set_output_on_demand_vrr(&mut self, europa: &mut Europa, output: &Output, enable_vrr: bool) {
+    pub fn set_output_on_demand_vrr(&mut self, tethum: &mut Tethum, output: &Output, enable_vrr: bool) {
         match self {
-            Backend::Tty(tty) => tty.set_output_on_demand_vrr(europa, output, enable_vrr),
+            Backend::Tty(tty) => tty.set_output_on_demand_vrr(tethum, output, enable_vrr),
             Backend::Winit(_) => (),
             Backend::Headless(_) => (),
         }
     }
 
-    pub fn update_ignored_nodes_config(&mut self, europa: &mut Europa) {
+    pub fn update_ignored_nodes_config(&mut self, tethum: &mut Tethum) {
         match self {
-            Backend::Tty(tty) => tty.update_ignored_nodes_config(europa),
+            Backend::Tty(tty) => tty.update_ignored_nodes_config(tethum),
             Backend::Winit(_) => (),
             Backend::Headless(_) => (),
         }
     }
 
-    pub fn on_output_config_changed(&mut self, europa: &mut Europa) {
+    pub fn on_output_config_changed(&mut self, tethum: &mut Tethum) {
         match self {
-            Backend::Tty(tty) => tty.on_output_config_changed(europa),
+            Backend::Tty(tty) => tty.on_output_config_changed(tethum),
             Backend::Winit(_) => (),
             Backend::Headless(_) => (),
         }

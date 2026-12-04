@@ -5,7 +5,7 @@ use std::rc::Rc;
 use std::sync::{Arc, Mutex};
 
 use anyhow::Context as _;
-use europa_config::{Config, OutputName};
+use tethum_config::{Config, OutputName};
 use smithay::backend::allocator::dmabuf::Dmabuf;
 use smithay::backend::drm::DrmNode;
 use smithay::backend::egl::EGLDevice;
@@ -23,7 +23,7 @@ use smithay::wayland::dmabuf::{DmabufFeedbackBuilder, DmabufGlobal};
 use smithay::wayland::presentation::Refresh;
 
 use super::{IpcOutputMap, OutputId, RenderResult};
-use crate::europa::{Europa, RedrawState, State};
+use crate::tethum::{Tethum, RedrawState, State};
 use crate::render_helpers::debug::draw_damage;
 use crate::render_helpers::{resources, shaders, RenderCtx, RenderTarget};
 use crate::utils::{get_monotonic_time, logical_output, WinitScale};
@@ -50,9 +50,9 @@ impl Winit {
         let builder = WindowAttributes::default()
             .with_surface_size(LogicalSize::new(1280.0, 800.0))
             // .with_resizable(false)
-            .with_title("europa")
+            .with_title("tethum")
             .with_platform_attributes(Box::new(
-                WindowAttributesWayland::default().with_name("europa", ""),
+                WindowAttributesWayland::default().with_name("tethum", ""),
             ));
         let (backend, winit) = winit::init_from_attributes(builder)?;
 
@@ -88,13 +88,13 @@ impl Winit {
         let physical_properties = output.physical_properties();
         let ipc_outputs = Arc::new(Mutex::new(HashMap::from([(
             OutputId::next(),
-            europa_ipc::Output {
+            tethum_ipc::Output {
                 name: output.name(),
                 make: physical_properties.make,
                 model: physical_properties.model,
                 serial: None,
                 physical_size: None,
-                modes: vec![europa_ipc::Mode {
+                modes: vec![tethum_ipc::Mode {
                     width: backend.window_size().w.clamp(0, u16::MAX as i32) as u16,
                     height: backend.window_size().h.clamp(0, u16::MAX as i32) as u16,
                     refresh_rate: 60_000,
@@ -137,19 +137,19 @@ impl Winit {
                         let mode = &mut output.modes[0];
                         mode.width = size.w.clamp(0, u16::MAX as i32) as u16;
                         mode.height = size.h.clamp(0, u16::MAX as i32) as u16;
-                        state.europa.ipc_outputs_changed = true;
+                        state.tethum.ipc_outputs_changed = true;
                     }
 
                     state.reload_output_config();
 
                     // reload_output_config() will call output_resized() for scale changes,
                     // but not for size-only changes. Even if this is the second call, it's fine.
-                    state.europa.output_resized(&output);
+                    state.tethum.output_resized(&output);
                 }
                 WinitEvent::Input(event) => state.process_input_event(event),
                 WinitEvent::Focus(_) => (),
-                WinitEvent::Redraw => state.europa.queue_redraw(&state.backend.winit().output),
-                WinitEvent::CloseRequested => state.europa.stop_signal.stop(),
+                WinitEvent::Redraw => state.tethum.queue_redraw(&state.backend.winit().output),
+                WinitEvent::CloseRequested => state.tethum.stop_signal.stop(),
             })
             .unwrap();
 
@@ -166,9 +166,9 @@ impl Winit {
         })
     }
 
-    pub fn init(&mut self, europa: &mut Europa) {
+    pub fn init(&mut self, tethum: &mut Tethum) {
         let renderer = self.backend.renderer();
-        if let Err(err) = renderer.bind_wl_display(&europa.display_handle) {
+        if let Err(err) = renderer.bind_wl_display(&tethum.display_handle) {
             // wl_drm is on its way out so this is expected on most modern distros.
             trace!("error binding legacy EGL to wl_display: {err}");
         } else {
@@ -190,7 +190,7 @@ impl Winit {
         }
         drop(config);
 
-        europa.update_shaders();
+        tethum.update_shaders();
 
         // Winit creates a single EGL display, so its render node cannot change.
         self.render_node = match self.fetch_render_node() {
@@ -209,14 +209,14 @@ impl Winit {
             }
         };
 
-        self.create_dmabuf_global(europa);
+        self.create_dmabuf_global(tethum);
 
         #[cfg(feature = "xdp-gnome-screencast")]
         if let Err(err) = self.create_gbm_device() {
             debug!("couldn't create GBM device for screencasting: {err:?}");
         };
 
-        europa.add_output(self.output.clone(), None, false);
+        tethum.add_output(self.output.clone(), None, false);
     }
 
     fn fetch_render_node(&mut self) -> anyhow::Result<DrmNode> {
@@ -228,7 +228,7 @@ impl Winit {
             .context("failed to query EGL device render node")
     }
 
-    pub fn create_dmabuf_global(&mut self, europa: &mut Europa) {
+    pub fn create_dmabuf_global(&mut self, tethum: &mut Tethum) {
         let renderer = self.backend.renderer();
 
         let default_feedback = || {
@@ -244,14 +244,14 @@ impl Winit {
 
         // Fallback to dmabuf v3 if we failed to build feedback.
         let dmabuf_global = match default_feedback() {
-            Ok(feedback) => europa
+            Ok(feedback) => tethum
                 .dmabuf_state
-                .create_global_with_default_feedback::<State>(&europa.display_handle, &feedback),
+                .create_global_with_default_feedback::<State>(&tethum.display_handle, &feedback),
             Err(err) => {
                 debug!("failed building default dmabuf feedback, falling back to v3: {err:?}");
                 let primary_formats = renderer.dmabuf_formats();
-                europa.dmabuf_state
-                    .create_global::<State>(&europa.display_handle, primary_formats)
+                tethum.dmabuf_state
+                    .create_global::<State>(&tethum.display_handle, primary_formats)
             }
         };
         assert!(self.dmabuf_global.replace(dmabuf_global).is_none());
@@ -304,7 +304,7 @@ impl Winit {
         self.render_node
     }
 
-    pub fn render(&mut self, europa: &mut Europa, output: &Output) -> RenderResult {
+    pub fn render(&mut self, tethum: &mut Tethum, output: &Output) -> RenderResult {
         let _span = tracy_client::span!("Winit::render");
 
         // Render the elements.
@@ -314,11 +314,11 @@ impl Winit {
             xray: None,
             zoom: 1.,
         };
-        let mut elements = europa.render_to_vec(ctx, output, true);
+        let mut elements = tethum.render_to_vec(ctx, output, true);
 
         // Visualize the damage, if enabled.
-        if europa.debug_draw_damage {
-            let output_state = europa.output_state.get_mut(output).unwrap();
+        if tethum.debug_draw_damage {
+            let output_state = tethum.output_state.get_mut(output).unwrap();
             draw_damage(&mut output_state.debug_damage_tracker, &mut elements);
         }
 
@@ -334,7 +334,7 @@ impl Winit {
                 .unwrap()
         };
 
-        europa.update_primary_scanout_output(output, &res.states);
+        tethum.update_primary_scanout_output(output, &res.states);
 
         let rv;
         if let Some(damage) = res.damage {
@@ -352,7 +352,7 @@ impl Winit {
 
             self.backend.submit(Some(damage)).unwrap();
 
-            let mut presentation_feedbacks = europa.take_presentation_feedbacks(output, &res.states);
+            let mut presentation_feedbacks = tethum.take_presentation_feedbacks(output, &res.states);
             presentation_feedbacks.presented::<_, smithay::utils::Monotonic>(
                 get_monotonic_time(),
                 Refresh::Unknown,
@@ -365,7 +365,7 @@ impl Winit {
             rv = RenderResult::NoDamage;
         }
 
-        let output_state = europa.output_state.get_mut(output).unwrap();
+        let output_state = tethum.output_state.get_mut(output).unwrap();
         match mem::replace(&mut output_state.redraw_state, RedrawState::Idle) {
             RedrawState::Idle => unreachable!(),
             RedrawState::Queued => (),

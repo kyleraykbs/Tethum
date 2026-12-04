@@ -18,9 +18,9 @@ use smithay::reexports::gbm::Modifier;
 use smithay::utils::{DeviceFd, Logical, Physical, Point, Rectangle, Scale, Size};
 use zbus::object_server::SignalEmitter;
 
-use crate::dbus::mutter_screen_cast::{self, CursorMode, ScreenCastToEuropa, StreamTargetId};
-use crate::europa::{CastTarget, Europa, OutputRenderElements, PointerRenderElements, State};
-use crate::europa_render_elements;
+use crate::dbus::mutter_screen_cast::{self, CursorMode, ScreenCastToTethum, StreamTargetId};
+use crate::tethum::{CastTarget, Tethum, OutputRenderElements, PointerRenderElements, State};
+use crate::tethum_render_elements;
 use crate::layout::monitor::MonitorInnerRenderElement;
 use crate::render_helpers::solid_color::{SolidColorBuffer, SolidColorRenderElement};
 use crate::render_helpers::xray::XrayPos;
@@ -30,7 +30,7 @@ use crate::utils::{get_monotonic_time, CastSessionId, CastStreamId};
 use crate::window::mapped::{MappedId, WindowCastRenderElements};
 
 mod pw_utils;
-use pw_utils::{Cast, CastSizeChange, CursorData, PipeWire, PwToEuropa};
+use pw_utils::{Cast, CastSizeChange, CursorData, PipeWire, PwToTethum};
 
 pub struct Screencasting {
     pub casts: Vec<Cast>,
@@ -40,7 +40,7 @@ pub struct Screencasting {
     /// Dynamic-target casts waiting for their first target to start.
     pub pending_dynamic_casts: Vec<PendingCast>,
 
-    pub pw_to_europa: calloop::channel::Sender<PwToEuropa>,
+    pub pw_to_tethum: calloop::channel::Sender<PwToTethum>,
 
     /// Screencast output for each mapped window.
     pub mapped_cast_output: HashMap<Window, Output>,
@@ -114,22 +114,22 @@ fn fit_capture_in_frame(
 
 impl Screencasting {
     pub fn new(event_loop: &LoopHandle<'static, State>) -> Self {
-        let pw_to_europa = {
-            let (pw_to_europa, from_pipewire) = calloop::channel::channel();
+        let pw_to_tethum = {
+            let (pw_to_tethum, from_pipewire) = calloop::channel::channel();
             event_loop
                 .insert_source(from_pipewire, move |event, _, state| match event {
                     calloop::channel::Event::Msg(msg) => state.on_pw_msg(msg),
                     calloop::channel::Event::Closed => (),
                 })
                 .unwrap();
-            pw_to_europa
+            pw_to_tethum
         };
 
         Self {
             casts: vec![],
             next_cast_number: 1,
             pending_dynamic_casts: vec![],
-            pw_to_europa,
+            pw_to_tethum,
             mapped_cast_output: HashMap::new(),
             dynamic_cast_id_for_portal: MappedId::next(),
             pipewire: None,
@@ -140,7 +140,7 @@ impl Screencasting {
 impl State {
     /// The frame rate to fall back to: the active monitor's output refresh, else 60.
     fn default_cast_refresh(&self) -> u32 {
-        self.europa
+        self.tethum
             .layout
             .active_monitor_ref()
             .and_then(|mon| mon.output().current_mode())
@@ -150,16 +150,16 @@ impl State {
 
     fn prepare_pw_cast(&mut self) -> anyhow::Result<Option<(GbmDevice<DeviceFd>, FormatSet)>> {
         // Ensure PipeWire is initialized.
-        if self.europa.casting.pipewire.is_none() {
+        if self.tethum.casting.pipewire.is_none() {
             let pw = PipeWire::new(
-                self.europa.event_loop.clone(),
-                self.europa.casting.pw_to_europa.clone(),
+                self.tethum.event_loop.clone(),
+                self.tethum.casting.pw_to_tethum.clone(),
             )
             .context("error initializing PipeWire")?;
-            self.europa.casting.pipewire = Some(pw);
+            self.tethum.casting.pipewire = Some(pw);
         }
 
-        if self.europa.config.borrow().debug.disable_pipewire_dmabuf {
+        if self.tethum.config.borrow().debug.disable_pipewire_dmabuf {
             return Ok(None);
         }
 
@@ -176,7 +176,7 @@ impl State {
             .unwrap_or_default();
 
         {
-            let config = self.europa.config.borrow();
+            let config = self.tethum.config.borrow();
             if config.debug.force_pipewire_invalid_modifier {
                 render_formats = render_formats
                     .into_iter()
@@ -188,13 +188,13 @@ impl State {
         Ok(Some((gbm, render_formats)))
     }
 
-    pub fn on_pw_msg(&mut self, msg: PwToEuropa) {
+    pub fn on_pw_msg(&mut self, msg: PwToTethum) {
         match msg {
-            PwToEuropa::StopCast { session_id } => self.europa.stop_cast(session_id),
-            PwToEuropa::Redraw { stream_id } => self.redraw_cast(stream_id),
-            PwToEuropa::FatalError => {
+            PwToTethum::StopCast { session_id } => self.tethum.stop_cast(session_id),
+            PwToTethum::Redraw { stream_id } => self.redraw_cast(stream_id),
+            PwToTethum::FatalError => {
                 warn!("stopping PipeWire due to fatal error");
-                let casting = &mut self.europa.casting;
+                let casting = &mut self.tethum.casting;
                 if let Some(pw) = casting.pipewire.take() {
                     let mut ids = HashSet::new();
                     for cast in &casting.pending_dynamic_casts {
@@ -204,9 +204,9 @@ impl State {
                         ids.insert(cast.session_id);
                     }
                     for id in ids {
-                        self.europa.stop_cast(id);
+                        self.tethum.stop_cast(id);
                     }
-                    self.europa.event_loop.remove(pw.token);
+                    self.tethum.event_loop.remove(pw.token);
                 }
             }
         }
@@ -215,7 +215,7 @@ impl State {
     fn redraw_cast(&mut self, stream_id: CastStreamId) {
         let _span = tracy_client::span!("State::redraw_cast");
 
-        let casts = &mut self.europa.casting.casts;
+        let casts = &mut self.tethum.casting.casts;
         let Some(idx) = casts.iter().position(|cast| cast.stream_id == stream_id) else {
             warn!("cast to redraw is missing");
             return;
@@ -233,18 +233,18 @@ impl State {
             }
             CastTarget::Output { output, .. } => {
                 if let Some(output) = output.upgrade() {
-                    self.europa.queue_redraw(&output);
+                    self.tethum.queue_redraw(&output);
                 }
                 return;
             }
             CastTarget::Virtual => {
                 let output = self
-                    .europa
+                    .tethum
                     .layout
                     .active_monitor_ref()
                     .map(|mon| mon.output().clone());
                 if let Some(output) = output {
-                    self.europa.queue_redraw(&output);
+                    self.tethum.queue_redraw(&output);
                 }
                 return;
             }
@@ -252,20 +252,20 @@ impl State {
         };
 
         // Lack of partial borrowing strikes again...
-        let mut casts = mem::take(&mut self.europa.casting.casts);
+        let mut casts = mem::take(&mut self.tethum.casting.casts);
         let cast = &mut casts[idx];
         let mut stop = false;
         // Use a loop {} so we can break instead of early-return.
         #[allow(clippy::never_loop)]
         loop {
-            let mut windows = self.europa.layout.windows();
+            let mut windows = self.tethum.layout.windows();
             let Some((_, mapped)) = windows.find(|(_, mapped)| mapped.id().get() == id) else {
                 break;
             };
 
             // Use the cached output since it will be present even if the output was
             // currently disconnected.
-            let Some(output) = self.europa.casting.mapped_cast_output.get(&mapped.window) else {
+            let Some(output) = self.tethum.casting.mapped_cast_output.get(&mapped.window) else {
                 break;
             };
 
@@ -289,9 +289,9 @@ impl State {
                 let mut elements = Vec::new();
                 let mut pointer_location = Point::default();
 
-                if self.europa.pointer_visibility.is_visible() {
+                if self.tethum.pointer_visibility.is_visible() {
                     if let Some((pointer_pos, win_pos)) =
-                        self.europa.pointer_pos_for_window_cast(mapped)
+                        self.tethum.pointer_pos_for_window_cast(mapped)
                     {
                         // Pointer location must be relative to the screencast buffer.
                         // - win_pos is the position of the main window surface in output-local
@@ -299,11 +299,11 @@ impl State {
                         // - bbox.loc moves us relative to the screencast buffer
                         let buf_pos = win_pos + bbox.loc.to_f64().to_logical(scale);
                         let output_pos =
-                            self.europa.global_space.output_geometry(output).unwrap().loc;
+                            self.tethum.global_space.output_geometry(output).unwrap().loc;
                         pointer_location = pointer_pos - output_pos.to_f64() - buf_pos;
 
                         let pos = buf_pos.to_physical_precise_round(scale).upscale(-1);
-                        self.europa.render_pointer(renderer, output, &mut |elem| {
+                        self.tethum.render_pointer(renderer, output, &mut |elem| {
                             let elem =
                                 RelocateRenderElement::from_element(elem, pos, Relocate::Relative);
                             elements.push(CastRenderElement::from(elem));
@@ -333,10 +333,10 @@ impl State {
             break;
         }
         let session_id = cast.session_id;
-        self.europa.casting.casts = casts;
+        self.tethum.casting.casts = casts;
 
         if stop {
-            self.europa.stop_cast(session_id);
+            self.tethum.stop_cast(session_id);
         }
     }
 
@@ -346,19 +346,19 @@ impl State {
 
         let seeded = match target {
             CastTarget::Nothing => {
-                self.europa.layout.ocean_mut().remove_cast(stream_id);
+                self.tethum.layout.ocean_mut().remove_cast(stream_id);
                 return;
             }
             // A virtual cast has no target of its own: start it where the user is looking.
             CastTarget::Virtual => self
-                .europa
+                .tethum
                 .layout
                 .active_monitor_ref()
-                .map(|mon| mon.ocean_view_rect(self.europa.layout.ocean())),
+                .map(|mon| mon.ocean_view_rect(self.tethum.layout.ocean())),
             // Monitor/window casts use their native compositor render paths. Remove a box left
             // by a previous Virtual target before returning to those paths.
             CastTarget::Output { .. } | CastTarget::Window { .. } => {
-                self.europa.layout.ocean_mut().remove_cast(stream_id);
+                self.tethum.layout.ocean_mut().remove_cast(stream_id);
                 return;
             }
         };
@@ -368,7 +368,7 @@ impl State {
         };
 
         // A box belongs to the user once created: re-announces do not snap it back.
-        self.europa
+        self.tethum
             .layout
             .ocean_mut()
             .upsert_cast(stream_id, title, seeded);
@@ -390,9 +390,9 @@ impl State {
             // Virtual casts are not dynamic targets; take the active monitor's refresh.
             CastTarget::Virtual => refresh = Some(self.default_cast_refresh()),
             CastTarget::Window { id } => {
-                let mut windows = self.europa.layout.windows();
+                let mut windows = self.tethum.layout.windows();
                 if let Some((_, mapped)) = windows.find(|(_, mapped)| mapped.id().get() == *id) {
-                    if let Some(output) = self.europa.casting.mapped_cast_output.get(&mapped.window) {
+                    if let Some(output) = self.tethum.casting.mapped_cast_output.get(&mapped.window) {
                         refresh = Some(output.current_mode().unwrap().refresh as u32);
                     }
                 }
@@ -402,7 +402,7 @@ impl State {
         let mut to_redraw = Vec::new();
         let mut to_stop = Vec::new();
         let mut to_seed = Vec::new();
-        for cast in &mut self.europa.casting.casts {
+        for cast in &mut self.tethum.casting.casts {
             if !cast.dynamic_target {
                 continue;
             }
@@ -421,8 +421,8 @@ impl State {
         }
 
         for stream_id in to_seed {
-            let title = format!("screencast {}", self.europa.casting.next_cast_number);
-            self.europa.casting.next_cast_number += 1;
+            let title = format!("screencast {}", self.tethum.casting.next_cast_number);
+            self.tethum.casting.next_cast_number += 1;
             self.seed_cast_box(stream_id, &target, title);
         }
 
@@ -437,7 +437,7 @@ impl State {
     }
 
     fn start_pending_dynamic_casts(&mut self, target: &CastTarget) {
-        let pending = &self.europa.casting.pending_dynamic_casts;
+        let pending = &self.tethum.casting.pending_dynamic_casts;
         if pending.is_empty() {
             return;
         }
@@ -455,7 +455,7 @@ impl State {
                 cast_params_for_output(&output)
             }
             CastTarget::Window { id } => {
-                let Some(params) = self.europa.cast_params_for_window(*id) else {
+                let Some(params) = self.tethum.cast_params_for_window(*id) else {
                     return;
                 };
                 params
@@ -471,16 +471,16 @@ impl State {
             Err(err) => {
                 warn!("error starting pending screencasts: {err:?}");
                 let mut ids = HashSet::new();
-                for pending in self.europa.casting.pending_dynamic_casts.drain(..) {
+                for pending in self.tethum.casting.pending_dynamic_casts.drain(..) {
                     ids.insert(pending.session_id);
                 }
                 for id in ids {
-                    self.europa.stop_cast(id);
+                    self.tethum.stop_cast(id);
                 }
                 return;
             }
         };
-        let pw = self.europa.casting.pipewire.as_ref().unwrap();
+        let pw = self.tethum.casting.pipewire.as_ref().unwrap();
 
         // Alpha is always true since the dynamic target can change between window & output.
         let alpha = true;
@@ -488,7 +488,7 @@ impl State {
         // Start each pending cast.
         let mut to_stop = HashSet::new();
         let mut to_seed = Vec::new();
-        for pending in self.europa.casting.pending_dynamic_casts.drain(..) {
+        for pending in self.tethum.casting.pending_dynamic_casts.drain(..) {
             let res = pw.start_cast(
                 gbm.clone(),
                 pending.session_id,
@@ -504,7 +504,7 @@ impl State {
                 Ok(mut cast) => {
                     cast.dynamic_target = true;
                     let stream_id = cast.stream_id;
-                    self.europa.casting.casts.push(cast);
+                    self.tethum.casting.casts.push(cast);
                     to_seed.push(stream_id);
                 }
                 Err(err) => {
@@ -515,19 +515,19 @@ impl State {
         }
 
         for stream_id in to_seed {
-            let title = format!("screencast {}", self.europa.casting.next_cast_number);
-            self.europa.casting.next_cast_number += 1;
+            let title = format!("screencast {}", self.tethum.casting.next_cast_number);
+            self.tethum.casting.next_cast_number += 1;
             self.seed_cast_box(stream_id, target, title);
         }
 
         for session_id in to_stop {
-            self.europa.stop_cast(session_id);
+            self.tethum.stop_cast(session_id);
         }
     }
 
-    pub fn on_screen_cast_msg(&mut self, msg: ScreenCastToEuropa) {
+    pub fn on_screen_cast_msg(&mut self, msg: ScreenCastToTethum) {
         match msg {
-            ScreenCastToEuropa::StartCast {
+            ScreenCastToTethum::StartCast {
                 session_id,
                 stream_id,
                 target,
@@ -536,11 +536,11 @@ impl State {
             } => {
                 let (target, size, refresh, alpha) = match target {
                     StreamTargetId::Output { name } => {
-                        let global_space = &self.europa.global_space;
+                        let global_space = &self.tethum.global_space;
                         let output = global_space.outputs().find(|out| out.name() == name);
                         let Some(output) = output else {
                             warn!("error starting screencast: requested output is missing");
-                            self.europa.stop_cast(session_id);
+                            self.tethum.stop_cast(session_id);
                             return;
                         };
 
@@ -548,10 +548,10 @@ impl State {
                         (CastTarget::output(output), size, refresh, false)
                     }
                     StreamTargetId::Window { id }
-                        if id == self.europa.casting.dynamic_cast_id_for_portal.get() =>
+                        if id == self.tethum.casting.dynamic_cast_id_for_portal.get() =>
                     {
                         debug!("delaying dynamic cast until target is set");
-                        self.europa.casting.pending_dynamic_casts.push(PendingCast {
+                        self.tethum.casting.pending_dynamic_casts.push(PendingCast {
                             session_id,
                             stream_id,
                             cursor_mode,
@@ -560,9 +560,9 @@ impl State {
                         return;
                     }
                     StreamTargetId::Window { id } => {
-                        let Some((size, refresh)) = self.europa.cast_params_for_window(id) else {
+                        let Some((size, refresh)) = self.tethum.cast_params_for_window(id) else {
                             warn!("error starting screencast: requested window is missing");
-                            self.europa.stop_cast(session_id);
+                            self.tethum.stop_cast(session_id);
                             return;
                         };
                         (CastTarget::Window { id }, size, refresh, true)
@@ -581,11 +581,11 @@ impl State {
                     Ok(x) => x,
                     Err(err) => {
                         warn!("error starting screencast: {err:?}");
-                        self.europa.stop_cast(session_id);
+                        self.tethum.stop_cast(session_id);
                         return;
                     }
                 };
-                let pw = self.europa.casting.pipewire.as_ref().unwrap();
+                let pw = self.tethum.casting.pipewire.as_ref().unwrap();
 
                 let res = pw.start_cast(
                     gbm,
@@ -602,26 +602,26 @@ impl State {
                     Ok(cast) => {
                         let title = format!(
                             "screencast {}",
-                            self.europa.casting.next_cast_number
+                            self.tethum.casting.next_cast_number
                         );
-                        self.europa.casting.next_cast_number += 1;
+                        self.tethum.casting.next_cast_number += 1;
                         let stream_id = cast.stream_id;
                         let target = cast.target.clone();
-                        self.europa.casting.casts.push(cast);
+                        self.tethum.casting.casts.push(cast);
                         self.seed_cast_box(stream_id, &target, title);
                     }
                     Err(err) => {
                         warn!("error starting screencast: {err:?}");
-                        self.europa.stop_cast(session_id);
+                        self.tethum.stop_cast(session_id);
                     }
                 }
             }
-            ScreenCastToEuropa::StopCast { session_id } => self.europa.stop_cast(session_id),
+            ScreenCastToTethum::StopCast { session_id } => self.tethum.stop_cast(session_id),
         }
     }
 }
 
-impl Europa {
+impl Tethum {
     pub fn refresh_mapped_cast_window_rules(&mut self) {
         // O(N^2) but should be fine since there aren't many casts usually.
         self.layout.with_windows_mut(|mapped, _| {
@@ -692,7 +692,7 @@ impl Europa {
         output: &Output,
         target_presentation_time: Duration,
     ) {
-        let _span = tracy_client::span!("Europa::render_for_screen_cast");
+        let _span = tracy_client::span!("Tethum::render_for_screen_cast");
 
         let weak = output.downgrade();
         let size = output.current_mode().unwrap().size;
@@ -804,7 +804,7 @@ impl Europa {
         output: &Output,
         target_presentation_time: Duration,
     ) {
-        let _span = tracy_client::span!("Europa::render_box_casts");
+        let _span = tracy_client::span!("Tethum::render_box_casts");
 
         let render_scale = Scale::from(1.);
         // Flat background behind everything: the band the fitted content does not reach is
@@ -1017,7 +1017,7 @@ impl Europa {
         output: &Output,
         target_presentation_time: Duration,
     ) {
-        let _span = tracy_client::span!("Europa::render_windows_for_screen_cast");
+        let _span = tracy_client::span!("Tethum::render_windows_for_screen_cast");
 
         let scale = Scale::from(output.current_scale().fractional_scale());
 
@@ -1108,7 +1108,7 @@ impl Europa {
     }
 
     pub fn stop_cast(&mut self, session_id: CastSessionId) {
-        let _span = tracy_client::span!("Europa::stop_cast");
+        let _span = tracy_client::span!("Tethum::stop_cast");
         let _span = debug_span!("stop_cast", %session_id).entered();
 
         self.casting
@@ -1144,7 +1144,7 @@ impl Europa {
     }
 
     pub fn stop_casts_for_target(&mut self, target: CastTarget) {
-        let _span = tracy_client::span!("Europa::stop_casts_for_target");
+        let _span = tracy_client::span!("Tethum::stop_casts_for_target");
 
         // This is O(N^2) but it shouldn't be a problem I think.
         let mut saw_dynamic = false;
@@ -1195,7 +1195,7 @@ fn cast_params_for_output(output: &Output) -> (Size<i32, Physical>, u32) {
     (size, mode.refresh as u32)
 }
 
-europa_render_elements! {
+tethum_render_elements! {
     CastRenderElement<R> => {
         Output = OutputRenderElements<R>,
         Window = WindowCastRenderElements<R>,
@@ -1224,13 +1224,13 @@ mod tests {
     #[test]
     fn virtual_casts_round_trip_through_ipc() {
         let target = CastTarget::Virtual;
-        assert!(target.matches(&europa_ipc::CastTarget::Virtual {}));
-        assert_eq!(target.make_ipc(), europa_ipc::CastTarget::Virtual {});
-        assert!(!target.matches(&europa_ipc::CastTarget::Nothing {}));
-        assert!(!target.matches(&europa_ipc::CastTarget::Window { id: 0 }));
+        assert!(target.matches(&tethum_ipc::CastTarget::Virtual {}));
+        assert_eq!(target.make_ipc(), tethum_ipc::CastTarget::Virtual {});
+        assert!(!target.matches(&tethum_ipc::CastTarget::Nothing {}));
+        assert!(!target.matches(&tethum_ipc::CastTarget::Window { id: 0 }));
     }
 
-    /// The picker can ask for any resolution; europa clamps it to encodable sizes.
+    /// The picker can ask for any resolution; tethum clamps it to encodable sizes.
     #[test]
     fn cast_resolution_is_clamped_to_encodable_sizes() {
         let size = |w, h| Size::from((w, h));

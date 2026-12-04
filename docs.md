@@ -7,21 +7,21 @@
 > [!important]
 > Packages for `aarch64-linux` are untested. They might work, but i can't guarantee it.
 
-You should preferably not be using these outputs directly. Instead, you should use [`overlays.europa`](#overlayseuropa).
+You should preferably not be using these outputs directly. Instead, you should use [`overlays.tethum`](#overlaystethum).
 
 
 
-## `packages.<system>.europa`
+## `packages.<system>.tethum`
 
-The latest development version of europa, built from the source of this flake.
+The latest development version of tethum, built from the source of this flake.
 
 Currently, this is commit `e5c42af-dirty`.
 
 > [!warning]
-> `europa` is pre-release software. There are no stability guarantees, and it may break your workflow from time to time.
+> `tethum` is pre-release software. There are no stability guarantees, and it may break your workflow from time to time.
 
 
-To access this package under `pkgs.europa`, you should use [`overlays.europa`](#overlayseuropa).
+To access this package under `pkgs.tethum`, you should use [`overlays.tethum`](#overlaystethum).
 
 
 
@@ -29,10 +29,10 @@ To access this package under `pkgs.europa`, you should use [`overlays.europa`](#
 
 The latest stable tagged version of xwayland-satellite, for Xwayland support.
 
-Pair it with europa by adding it to your system packages.
+Pair it with tethum by adding it to your system packages.
 
 
-To access this package under `pkgs.xwayland-satellite-stable`, you should use [`overlays.europa`](#overlayseuropa).
+To access this package under `pkgs.xwayland-satellite-stable`, you should use [`overlays.tethum`](#overlaystethum).
 
 
 
@@ -44,123 +44,123 @@ The latest commit to the development branch of xwayland-satellite.
 > `xwayland-satellite-unstable` is not a released version, and it may break from time to time.
 
 
-To access this package under `pkgs.xwayland-satellite-unstable`, you should use [`overlays.europa`](#overlayseuropa).
+To access this package under `pkgs.xwayland-satellite-unstable`, you should use [`overlays.tethum`](#overlaystethum).
 
 
 
-## `overlays.europa`
+## `overlays.tethum`
 
-A nixpkgs overlay that provides `europa`, `xwayland-satellite-stable` and `xwayland-satellite-unstable`.
+A nixpkgs overlay that provides `tethum`, `xwayland-satellite-stable` and `xwayland-satellite-unstable`.
 
-It is recommended to use this overlay over directly accessing the outputs. This is because the overlay ensures that the dependencies match your system's nixpkgs version, which is most important for `mesa`. If `mesa` doesn't match, europa will be unable to run in a TTY.
+It is recommended to use this overlay over directly accessing the outputs. This is because the overlay ensures that the dependencies match your system's nixpkgs version, which is most important for `mesa`. If `mesa` doesn't match, tethum will be unable to run in a TTY.
 
 You can enable this overlay by adding this line to your configuration:
 
 ```nix
 {
-  nixpkgs.overlays = [ europa.overlays.europa ];
+  nixpkgs.overlays = [ tethum.overlays.tethum ];
 }
 ```
 
-You can then access the packages via `pkgs.europa` as if they were part of nixpkgs.
+You can then access the packages via `pkgs.tethum` as if they were part of nixpkgs.
 
 
 
-# `nixosModules.europa`
+# `nixosModules.tethum`
 
-The full NixOS module for europa.
+The full NixOS module for tethum.
 
 By default, this module does the following:
 
-- It will enable a binary cache managed by me, sodiboo. This helps you avoid building europa from source, which can take a long time in release mode.
+- It will enable a binary cache managed by me, sodiboo. This helps you avoid building tethum from source, which can take a long time in release mode.
 - If you have home-manager installed in your NixOS configuration (rather than as a standalone program), this module will automatically import [`homeModules.config`](#homemodulesconfig) for all users and give it the correct package to use for validation.
 - If you have home-manager and stylix installed in your NixOS configuration, this module will also automatically import [`homeModules.stylix`](#homemodulesstylix) for all users.
 
 
 
-## `programs.europa.enable`
+## `programs.tethum.enable`
 
 - type: `boolean`
 - default: `false`
 
-Whether to install and enable europa.
+Whether to install and enable tethum.
 
-This also enables the necessary system components for europa to function properly, such as desktop portals and polkit.
+This also enables the necessary system components for tethum to function properly, such as desktop portals and polkit.
 
 
 
-## `programs.europa.package`
+## `programs.tethum.package`
 
 - type: `package`
-- default: [`pkgs.europa`](#packagessystemeuropa)
+- default: [`pkgs.tethum`](#packagessystemtethum)
 
-The package that europa will use.
+The package that tethum will use.
 
-The default is [`pkgs.europa`](#packagessystemeuropa), which is built from the source of this flake.
+The default is [`pkgs.tethum`](#packagessystemtethum), which is built from the source of this flake.
 
 
 
-## `europa-flake.cache.enable`
+## `tethum-flake.cache.enable`
 
 - type: `boolean`
 - default: `true`
 
 Whether or not to enable the binary cache [`niri.cachix.org`](https://niri.cachix.org/) in your nix configuration.
 
-Using a binary cache can save you time, by avoiding redundant rebuilds. Note that this cache only helps with `xwayland-satellite`; europa itself always builds from the source of this flake.
+Using a binary cache can save you time, by avoiding redundant rebuilds. Note that this cache only helps with `xwayland-satellite`; tethum itself always builds from the source of this flake.
 
 This cache is managed by sodiboo (the upstream niri-flake), which uses GitHub Actions to upload builds of the `xwayland-satellite` packages. By using it, you are trusting them to not upload malicious builds, and as such you may disable it.
 
 
 
-# `homeModules.europa`
+# `homeModules.tethum`
 
-The full home-manager module for europa.
+The full home-manager module for tethum.
 
-By default, this module does nothing. It will import [`homeModules.config`](#homemodulesconfig), which provides many configuration options, and it also provides some options to install europa.
+By default, this module does nothing. It will import [`homeModules.config`](#homemodulesconfig), which provides many configuration options, and it also provides some options to install tethum.
 
 
 
-## `programs.europa.enable`
+## `programs.tethum.enable`
 
 - type: `boolean`
 - default: `false`
 
-Whether to install and enable europa.
+Whether to install and enable tethum.
 
-This also enables the necessary system components for europa to function properly, such as desktop portals and polkit.
+This also enables the necessary system components for tethum to function properly, such as desktop portals and polkit.
 
 
 
-## `programs.europa.package`
+## `programs.tethum.package`
 
 - type: `package`
-- default: [`pkgs.europa`](#packagessystemeuropa)
+- default: [`pkgs.tethum`](#packagessystemtethum)
 
-The package that europa will use.
+The package that tethum will use.
 
-The default is [`pkgs.europa`](#packagessystemeuropa), which is built from the source of this flake.
+The default is [`pkgs.tethum`](#packagessystemtethum), which is built from the source of this flake.
 
 
 
 # `homeModules.stylix`
 
-Stylix integration. It provides a target to enable europa.
+Stylix integration. It provides a target to enable tethum.
 
 This module is automatically imported if you have home-manager and stylix installed in your NixOS configuration.
 
-If you use standalone home-manager, you must import it manually if you wish to use stylix with europa. (since it can't be automatically imported in that case)
+If you use standalone home-manager, you must import it manually if you wish to use stylix with tethum. (since it can't be automatically imported in that case)
 
 
 
-## `stylix.targets.europa.enable`
+## `stylix.targets.tethum.enable`
 
 - type: `boolean`
 - default: [`stylix.autoEnable`](https://danth.github.io/stylix/options/hm.html#stylixautoenable)
 
-Whether to style europa according to your stylix config.
+Whether to style tethum according to your stylix config.
 
-Note that enabling this stylix target will cause a config file to be generated, even if you don't set [`programs.europa.config`](#programseuropaconfig).
+Note that enabling this stylix target will cause a config file to be generated, even if you don't set [`programs.tethum.config`](#programstethumconfig).
 
 This also means that, with stylix installed, having everything set to default *does* generate an actual config file.
 
@@ -168,13 +168,13 @@ This also means that, with stylix installed, having everything set to default *d
 
 # `homeModules.config`
 
-Configuration options for europa. This module is automatically imported by [`nixosModules.europa`](#nixosmoduleseuropa) and [`homeModules.europa`](#homemoduleseuropa).
+Configuration options for tethum. This module is automatically imported by [`nixosModules.tethum`](#nixosmodulestethum) and [`homeModules.tethum`](#homemodulestethum).
 
-By default, this module does nothing. It provides many configuration options for europa, such as keybindings, animations, and window rules.
+By default, this module does nothing. It provides many configuration options for tethum, such as keybindings, animations, and window rules.
 
-When its options are set, it generates `$XDG_CONFIG_HOME/europa/config.kdl` for the user. This is the default path for europa's config file.
+When its options are set, it generates `$XDG_CONFIG_HOME/tethum/config.kdl` for the user. This is the default path for tethum's config file.
 
-It will also validate the config file with the `europa validate` command before committing that config. This ensures that the config file is always valid, else your system will fail to build. When using [`programs.europa.settings`](#programseuropasettings) to configure europa, that's not necessary, because it will always generate a valid config file. But, if you set [`programs.europa.config`](#programseuropaconfig) directly, then this is very useful.
+It will also validate the config file with the `tethum validate` command before committing that config. This ensures that the config file is always valid, else your system will fail to build. When using [`programs.tethum.settings`](#programstethumsettings) to configure tethum, that's not necessary, because it will always generate a valid config file. But, if you set [`programs.tethum.config`](#programstethumconfig) directly, then this is very useful.
 
 
 
@@ -184,64 +184,64 @@ Some of the options below make use of a "variant" type.
 
 This is a type that behaves similarly to a submodule, except you can only set *one* of its suboptions.
 
-An example of this usage is in [`animations.<name>`](#programseuropasettingsanimationsname), where each event can have either an easing animation or a spring animation. \
+An example of this usage is in [`animations.<name>`](#programstethumsettingsanimationsname), where each event can have either an easing animation or a spring animation. \
 You cannot set parameters for both, so `variant` is used here.
 
 
-## `programs.europa.package`
+## `programs.tethum.package`
 
 - type: `package`
-- default: [`pkgs.europa`](#packagessystemeuropa)
+- default: [`pkgs.tethum`](#packagessystemtethum)
 
-The `europa` package that the config is validated against. This cannot be modified if you set the identically-named option in [`nixosModules.europa`](#nixosmoduleseuropa) or [`homeModules.europa`](#homemoduleseuropa).
+The `tethum` package that the config is validated against. This cannot be modified if you set the identically-named option in [`nixosModules.tethum`](#nixosmodulestethum) or [`homeModules.tethum`](#homemodulestethum).
 
 
 
-## `programs.europa.config`
+## `programs.tethum.config`
 - type: `null or string or kdl document`
 
-The europa config file.
+The tethum config file.
 
 - When this is null, no config file is generated.
 - When this is a string, it is assumed to be the config file contents.
 - When this is kdl document, it is serialized to a string before being used as the config file contents.
 
-By default, this is a KDL document that reflects the settings in [`programs.europa.settings`](#programseuropasettings).
+By default, this is a KDL document that reflects the settings in [`programs.tethum.settings`](#programstethumsettings).
 
 
-## `programs.europa.finalConfig`
+## `programs.tethum.finalConfig`
 - type: `null or string`
 
-The final europa config file contents.
+The final tethum config file contents.
 
-This is a string that reflects the document stored in [`programs.europa.config`](#programseuropaconfig).
+This is a string that reflects the document stored in [`programs.tethum.config`](#programstethumconfig).
 
 It is exposed mainly for debugging purposes, such as when you need to inspect how a certain option affects the resulting config file.
 
 
-## `programs.europa.settings`
+## `programs.tethum.settings`
 - type: `null or (submodule)`
 - default: `null`
 
-Nix-native settings for europa.
+Nix-native settings for tethum.
 
 By default, when this is null, no config file is generated.
 
-Beware that setting [`programs.europa.config`](#programseuropaconfig) completely overrides everything under this option.
+Beware that setting [`programs.tethum.config`](#programstethumconfig) completely overrides everything under this option.
 
 
-## `programs.europa.settings.binds`
-- type: `attribute set of (europa keybind)`
+## `programs.tethum.settings.binds`
+- type: `attribute set of (tethum keybind)`
 
 
-## `programs.europa.settings.binds.<name>.action`
-- type: `europa action`, which is a `kdl leaf`
+## `programs.tethum.settings.binds.<name>.action`
+- type: `tethum action`, which is a `kdl leaf`
 
 An action is represented as an attrset with a single key, being the name, and a value that is a list of its arguments. For example, to represent a spawn action, you could do this:
 
 ```nix
 {
-  programs.europa.settings.binds = {
+  programs.tethum.settings.binds = {
     "XF86AudioRaiseVolume".action.spawn = ["wpctl" "set-volume" "@DEFAULT_AUDIO_SINK@" "0.1+"];
     "XF86AudioLowerVolume".action.spawn = ["wpctl" "set-volume" "@DEFAULT_AUDIO_SINK@" "0.1-"];
   };
@@ -253,7 +253,7 @@ If there is only a single argument, you can pass it directly. It will be implici
 
 ```nix
 {
-  programs.europa.settings.binds = {
+  programs.tethum.settings.binds = {
     "Mod+D".action.spawn = "fuzzel";
     "Mod+1".action.focus-workspace = 1;
   };
@@ -265,7 +265,7 @@ For actions taking properties (named arguments), you can pass an attrset.
 
 ```nix
 {
-  programs.europa.settings.binds = {
+  programs.tethum.settings.binds = {
     "Mod+Shift+E".action.quit.skip-confirmation = true;
     "Mod+Print".action.screenshot-screen = { show-pointer = false; };
   };
@@ -277,7 +277,7 @@ If an action takes properties and positional arguments, you can write it like th
 
 ```nix
 {
-  programs.europa.settings.binds = {
+  programs.tethum.settings.binds = {
     "Mod+Ctrl+1".action.move-window-to-workspace = [ { focus = false; } "chat-apps" ];
   };
 }
@@ -285,7 +285,7 @@ If an action takes properties and positional arguments, you can write it like th
 
 
 
-## `programs.europa.settings.binds.<name>.allow-inhibiting`
+## `programs.tethum.settings.binds.<name>.allow-inhibiting`
 - type: `boolean`
 - default: `true`
 
@@ -298,7 +298,7 @@ When false, this keybind will always be triggered, even if an application is inh
 Has no effect when `action` is `toggle-keyboard-shortcuts-inhibit`. In that case, this value is implicitly false, no matter what you set it to. (note that the value reported in the nix config may be inaccurate in that case; although hopefully you're not relying on the values of specific keybinds for the rest of your config?)
 
 
-## `programs.europa.settings.binds.<name>.allow-when-locked`
+## `programs.tethum.settings.binds.<name>.allow-when-locked`
 - type: `boolean`
 - default: `false`
 
@@ -307,7 +307,7 @@ Whether this keybind should be allowed when the screen is locked.
 This is only applicable for `spawn` keybinds.
 
 
-## `programs.europa.settings.binds.<name>.cooldown-ms`
+## `programs.tethum.settings.binds.<name>.cooldown-ms`
 - type: `null or signed integer`
 - default: `null`
 
@@ -316,7 +316,7 @@ The minimum cooldown before a keybind can be triggered again, in milliseconds.
 This is mostly useful for binds on the mouse wheel, where you might not want to activate an action several times in quick succession. Camera moves (`zoom-camera`, `pan-camera-*`) are the exception: scroll ticks for them are all applied, so fast zooming and panning do not lose input. You can use the cooldown for any other bind, though.
 
 
-## `programs.europa.settings.binds.<name>.hotkey-overlay`
+## `programs.tethum.settings.binds.<name>.hotkey-overlay`
 - type: `attribute-tagged union with choices: hidden, title`
 - default:
   ```nix
@@ -334,49 +334,49 @@ How this keybind should be displayed in the hotkey overlay.
 
 
 
-## `programs.europa.settings.binds.<name>.hotkey-overlay.hidden`
+## `programs.tethum.settings.binds.<name>.hotkey-overlay.hidden`
 - type: `boolean`
 
 When `true`, the hotkey overlay will not contain this keybind at all. When `false`, it will show the default title of the action.
 
 
-## `programs.europa.settings.binds.<name>.hotkey-overlay.title`
+## `programs.tethum.settings.binds.<name>.hotkey-overlay.title`
 - type: `string`
 
 The title of this keybind in the hotkey overlay. [Pango markup](https://docs.gtk.org/Pango/pango_markup.html) is supported.
 
 
-## `programs.europa.settings.binds.<name>.repeat`
+## `programs.tethum.settings.binds.<name>.repeat`
 - type: `boolean`
 - default: `true`
 
 Whether this keybind should trigger repeatedly when held down.
 
 
-<!-- programs.europa.settings.switch-events -->
+<!-- programs.tethum.settings.switch-events -->
 
-## `programs.europa.settings.switch-events.lid-close`
+## `programs.tethum.settings.switch-events.lid-close`
 - type: `null or`[`<switch-bind>`](#switch-bind)
 - default: `null`
 
 
-## `programs.europa.settings.switch-events.lid-open`
+## `programs.tethum.settings.switch-events.lid-open`
 - type: `null or`[`<switch-bind>`](#switch-bind)
 - default: `null`
 
 
-## `programs.europa.settings.switch-events.tablet-mode-off`
+## `programs.tethum.settings.switch-events.tablet-mode-off`
 - type: `null or`[`<switch-bind>`](#switch-bind)
 - default: `null`
 
 
-## `programs.europa.settings.switch-events.tablet-mode-on`
+## `programs.tethum.settings.switch-events.tablet-mode-on`
 - type: `null or`[`<switch-bind>`](#switch-bind)
 - default: `null`
 
 
 ## `<switch-bind>`
-- type: `europa switch bind`
+- type: `tethum switch bind`
 
 <!--
 This description doesn't matter to the docs, but is necessary to make this header actually render so the above types can link to it.
@@ -384,15 +384,15 @@ This description doesn't matter to the docs, but is necessary to make this heade
 
 
 ## `<switch-bind>.action`
-- type: `europa switch action`, which is a `kdl leaf`
+- type: `tethum switch action`, which is a `kdl leaf`
 
 A switch action is represented as an attrset with a single key, being the name, and a value that is a list of its arguments.
 
-See also [`binds.<name>.action`](#programseuropasettingsbindsnameaction) for more information on how this works, it has the exact same option type. Beware that switch binds are not the same as regular binds, and the actions they take are different. Currently, they can only accept spawn binds. Correct usage is like so:
+See also [`binds.<name>.action`](#programstethumsettingsbindsnameaction) for more information on how this works, it has the exact same option type. Beware that switch binds are not the same as regular binds, and the actions they take are different. Currently, they can only accept spawn binds. Correct usage is like so:
 
 ```nix
 {
-  programs.europa.settings.switch-events = {
+  programs.tethum.settings.switch-events = {
     tablet-mode-on.action.spawn = ["gsettings" "set" "org.gnome.desktop.a11y.applications" "screen-keyboard-enabled" "true"];
     tablet-mode-off.action.spawn = ["gsettings" "set" "org.gnome.desktop.a11y.applications" "screen-keyboard-enabled" "false"];
   };
@@ -401,7 +401,7 @@ See also [`binds.<name>.action`](#programseuropasettingsbindsnameaction) for mor
 
 
 
-## `programs.europa.settings.zoom-step-interval`
+## `programs.tethum.settings.zoom-step-interval`
 - type: `floating point number or signed integer`
 - default: `0.250000`
 
@@ -410,7 +410,7 @@ The zoom ratio used by `zoom-camera-step-in` and `zoom-camera-step-out`.
 Each step in multiplies the current zoom by `1 + interval`; each step out divides by it. A value of 0.25 therefore zooms in by 1.25x and out by 0.8x per step. The ratio is constant at every zoom level, so no step is faster or slower than another. Set it to 0 to disable the step actions; the factor-based `zoom-camera` action remains unchanged.
 
 
-## `programs.europa.settings.screenshot-path`
+## `programs.tethum.settings.screenshot-path`
 - type: `null or string`
 - default: `"~/Pictures/Screenshots/Screenshot from %Y-%m-%d %H-%M-%S.png"`
 
@@ -423,31 +423,31 @@ If the path starts with a `~`, then it will be expanded to the user's home direc
 The path is then passed to [`strftime(3)`](https://man7.org/linux/man-pages/man3/strftime.3.html) with the current time, and the result is used as the final path.
 
 
-## `programs.europa.settings.hotkey-overlay.hide-not-bound`
+## `programs.tethum.settings.hotkey-overlay.hide-not-bound`
 - type: `boolean`
 - default: `false`
 
-By default, europa has a set of important keybinds that are always shown in the hotkey overlay, even if they are not bound to any key.
+By default, tethum has a set of important keybinds that are always shown in the hotkey overlay, even if they are not bound to any key.
 In particular, this helps new users discover important keybinds, especially if their config has no keybinds at all.
 
-You can disable this behaviour by setting this option to `true`. Then, europa will only show keybinds that are actually bound to a key.
+You can disable this behaviour by setting this option to `true`. Then, tethum will only show keybinds that are actually bound to a key.
 
 
-## `programs.europa.settings.hotkey-overlay.skip-at-startup`
+## `programs.tethum.settings.hotkey-overlay.skip-at-startup`
 - type: `boolean`
 - default: `false`
 
-Whether to skip the hotkey overlay shown when europa starts.
+Whether to skip the hotkey overlay shown when tethum starts.
 
 
-## `programs.europa.settings.config-notification.disable-failed`
+## `programs.tethum.settings.config-notification.disable-failed`
 - type: `boolean`
 - default: `false`
 
 Disable the notification that the config file failed to load.
 
 
-## `programs.europa.settings.clipboard.disable-primary`
+## `programs.tethum.settings.clipboard.disable-primary`
 - type: `boolean`
 - default: `false`
 
@@ -457,85 +457,85 @@ This is a feature that is not inherently part of the core Wayland protocol, but 
 
 This functionality was inherited from X11, is not necessarily intuitive to many users; especially those coming from other operating systems that do not have this feature (such as Windows, where the middle mouse button is used for scrolling).
 
-If you don't want to have a primary selection, you can disable it with this option. Doing so will prevent europa from adveritising support for the primary selection protocol.
+If you don't want to have a primary selection, you can disable it with this option. Doing so will prevent tethum from adveritising support for the primary selection protocol.
 
 Note that this option has nothing to do with the "clipboard" that is commonly invoked with `Ctrl+C` and `Ctrl+V`.
 
 
-## `programs.europa.settings.prefer-no-csd`
+## `programs.tethum.settings.prefer-no-csd`
 - type: `boolean`
 - default: `false`
 
 Whether to prefer server-side decorations (SSD) over client-side decorations (CSD).
 
 
-## `programs.europa.settings.blur`
+## `programs.tethum.settings.blur`
 
 
 Blur for the background behind windows and layer surfaces, and the per-surface
 knobs of the same effect.
 
 
-## `programs.europa.settings.blur.enable`
+## `programs.tethum.settings.blur.enable`
 - type: `boolean`
 - default: `true`
 
 Whether to blur what is drawn behind windows and layer surfaces. When false, the config gets `off`.
 
 
-## `programs.europa.settings.blur.noise`
+## `programs.tethum.settings.blur.noise`
 - type: `floating point number or signed integer`
 - default: `0.020000`
 
 Strength of the baked frosted-glass grain and surface refraction.
 
 
-## `programs.europa.settings.blur.offset`
+## `programs.tethum.settings.blur.offset`
 - type: `floating point number or signed integer`
 - default: `3.000000`
 
 How far the blur spreads per pass, in logical pixels.
 
 
-## `programs.europa.settings.blur.opacity`
+## `programs.tethum.settings.blur.opacity`
 - type: `floating point number or signed integer`
 - default: `1.000000`
 
 Opacity of the processed blurred background, from 0 (transparent) to 1 (opaque).
 
 
-## `programs.europa.settings.blur.passes`
+## `programs.tethum.settings.blur.passes`
 - type: `signed integer`
 - default: `3`
 
 How many downsample/upsample passes the blur takes. More passes spread it further and cost more GPU time.
 
 
-## `programs.europa.settings.blur.saturation`
+## `programs.tethum.settings.blur.saturation`
 - type: `floating point number or signed integer`
 - default: `1.500000`
 
 Saturation of the blurred background. Above 1.0 boosts the colour behind the blur.
 
 
-## `programs.europa.settings.blur.zoom-scaling`
+## `programs.tethum.settings.blur.zoom-scaling`
 - type: `boolean`
 - default: `false`
 
 Rebuild blur textures at the camera-zoomed output size so blur spread tracks zoom. This can reallocate the blur pyramid while zooming and is off by default.
 
 
-## `programs.europa.settings.spawn-at-startup`
+## `programs.tethum.settings.spawn-at-startup`
 - type: `list of attribute-tagged union with choices: argv, command, sh`
 
-A list of commands to run when europa starts.
+A list of commands to run when tethum starts.
 
 Each command can be represented as its raw arguments, or as a shell invocation.
 
-When europa is built with the `systemd` feature (on by default), commands spawned this way (or with the `spawn` and `spawn-sh` actions) will be put in a transient systemd unit, which separates the process from europa and prevents e.g. OOM situations from killing the entire session.
+When tethum is built with the `systemd` feature (on by default), commands spawned this way (or with the `spawn` and `spawn-sh` actions) will be put in a transient systemd unit, which separates the process from tethum and prevents e.g. OOM situations from killing the entire session.
 
 
-## `programs.europa.settings.spawn-at-startup.*.argv`
+## `programs.tethum.settings.spawn-at-startup.*.argv`
 - type: `list of string`
 
 Almost raw process arguments to spawn, without shell syntax.
@@ -546,25 +546,25 @@ Usage is like so:
 
 ```nix
 {
-  programs.europa.settings.spawn-at-startup = [
+  programs.tethum.settings.spawn-at-startup = [
     { argv = ["waybar"]; }
     { argv = ["swaybg" "--image" "/path/to/wallpaper.jpg"]; }
-    { argv = ["~/.config/europa/scripts/startup.sh"]; }
+    { argv = ["~/.config/tethum/scripts/startup.sh"]; }
   ];
 }
 ```
 
 
 
-## `programs.europa.settings.spawn-at-startup.*.sh`
+## `programs.tethum.settings.spawn-at-startup.*.sh`
 - type: `string`
 
 A shell command to spawn. Run wild with POSIX syntax.
 
 ```nix
 {
-  programs.europa.settings.spawn-at-startup = [
-    { sh = "echo $EUROPA_SOCKET > ~/.europa-socket"; }
+  programs.tethum.settings.spawn-at-startup = [
+    { sh = "echo $TETHUM_SOCKET > ~/.tethum-socket"; }
   ];
 }
 ```
@@ -573,7 +573,7 @@ A shell command to spawn. Run wild with POSIX syntax.
 Note that `{ sh = "foo"; }` is exactly equivalent to `{ argv = [ "sh" "-c" "foo" ]; }`.
 
 
-## `programs.europa.settings.workspaces`
+## `programs.tethum.settings.workspaces`
 - type: `attribute set of (submodule)`
 
 Declare named workspaces.
@@ -586,8 +586,8 @@ Usage is like so:
 
 ```nix
 {
-  programs.europa.settings.workspaces."name" = {};
-  programs.europa.settings.workspaces."01-another-one" = {
+  programs.tethum.settings.workspaces."name" = {};
+  programs.tethum.settings.workspaces."01-another-one" = {
     open-on-output = "DP-1";
     name = "another-one";
   };
@@ -603,35 +603,35 @@ use the key instead. If you do care about it, you can use the key to order them,
 and a `name` attribute to have a friendlier name.
 
 
-## `programs.europa.settings.workspaces.<name>.name`
+## `programs.tethum.settings.workspaces.<name>.name`
 - type: `string`
 - default: `the key of the workspace`
 
 The name of the workspace. You set this manually if you want the keys to be ordered in a specific way.
 
 
-## `programs.europa.settings.workspaces.<name>.open-on-output`
+## `programs.tethum.settings.workspaces.<name>.open-on-output`
 - type: `null or string`
 - default: `null`
 
 The name of the output the workspace should be assigned to.
 
 
-## `programs.europa.settings.casts.band-color`
+## `programs.tethum.settings.casts.band-color`
 - type: `null or string`
 - default: `null`
 
 Color behind the captured content of a screencast box: the band left on the short axis when the box's aspect differs from the stream's 16:9. Defaults to `overview.backdrop-color` when unset.
 
 
-## `programs.europa.settings.casts.color`
+## `programs.tethum.settings.casts.color`
 - type: `null or string`
 - default: `null`
 
 Color of the screencast boxes: the outline, its title box and the resize arrow. The stylix target sets this from the palette.
 
 
-## `programs.europa.settings.overview.backdrop-color`
+## `programs.tethum.settings.overview.backdrop-color`
 - type: `null or string`
 - default: `null`
 
@@ -640,17 +640,17 @@ Set the backdrop color behind workspaces in the overview. The backdrop is also v
 The alpha channel for this color will be ignored.
 
 
-## `programs.europa.settings.overview.workspace-shadow.color`
+## `programs.tethum.settings.overview.workspace-shadow.color`
 - type: `null or string`
 - default: `null`
 
 
-## `programs.europa.settings.overview.workspace-shadow.enable`
+## `programs.tethum.settings.overview.workspace-shadow.enable`
 - type: `boolean`
 - default: `true`
 
 
-## `programs.europa.settings.overview.workspace-shadow.offset`
+## `programs.tethum.settings.overview.workspace-shadow.offset`
 - type: `null or (submodule)`
 - default: `null`
 
@@ -659,17 +659,17 @@ The offset of the shadow from the window, measured in logical pixels.
 This behaves like a [CSS box-shadow offset](https://developer.mozilla.org/en-US/docs/Web/CSS/box-shadow#syntax)
 
 
-## `programs.europa.settings.overview.workspace-shadow.offset.x`
+## `programs.tethum.settings.overview.workspace-shadow.offset.x`
 - type: `floating point number or signed integer`
 - default: `0.000000`
 
 
-## `programs.europa.settings.overview.workspace-shadow.offset.y`
+## `programs.tethum.settings.overview.workspace-shadow.offset.y`
 - type: `floating point number or signed integer`
 - default: `5.000000`
 
 
-## `programs.europa.settings.overview.workspace-shadow.softness`
+## `programs.tethum.settings.overview.workspace-shadow.softness`
 - type: `null or floating point number or signed integer`
 - default: `null`
 
@@ -678,7 +678,7 @@ The softness/size of the shadow, measured in logical pixels.
 This behaves like a [CSS box-shadow blur radius](https://developer.mozilla.org/en-US/docs/Web/CSS/box-shadow#syntax)
 
 
-## `programs.europa.settings.overview.workspace-shadow.spread`
+## `programs.tethum.settings.overview.workspace-shadow.spread`
 - type: `null or floating point number or signed integer`
 - default: `null`
 
@@ -687,49 +687,49 @@ The spread of the shadow, measured in logical pixels.
 This behaves like a [CSS box-shadow spread radius](https://developer.mozilla.org/en-US/docs/Web/CSS/box-shadow#syntax)
 
 
-## `programs.europa.settings.overview.zoom`
+## `programs.tethum.settings.overview.zoom`
 - type: `null or floating point number or signed integer`
 - default: `null`
 
 Control how much the workspaces zoom out in the overview. zoom ranges from 0 to 0.75 where lower values make everything smaller.
 
 
-## `programs.europa.settings.input.focus-follows-mouse.enable`
+## `programs.tethum.settings.input.focus-follows-mouse.enable`
 - type: `boolean`
 - default: `false`
 
 Whether to focus the window under the mouse when the mouse moves.
 
 
-## `programs.europa.settings.input.focus-follows-mouse.max-scroll-amount`
+## `programs.tethum.settings.input.focus-follows-mouse.max-scroll-amount`
 - type: `null or string`
 - default: `null`
 
 The maximum proportion of the screen to scroll at a time
 
 
-## `programs.europa.settings.input.keyboard.numlock`
+## `programs.tethum.settings.input.keyboard.numlock`
 - type: `boolean`
 - default: `false`
 
 Enable numlock by default
 
 
-## `programs.europa.settings.input.keyboard.repeat-delay`
+## `programs.tethum.settings.input.keyboard.repeat-delay`
 - type: `signed integer`
 - default: `600`
 
 The delay in milliseconds before a key starts repeating.
 
 
-## `programs.europa.settings.input.keyboard.repeat-rate`
+## `programs.tethum.settings.input.keyboard.repeat-rate`
 - type: `signed integer`
 - default: `25`
 
 The rate in characters per second at which a key repeats.
 
 
-## `programs.europa.settings.input.keyboard.track-layout`
+## `programs.tethum.settings.input.keyboard.track-layout`
 - type: `one of "global", "window"`
 - default: `"global"`
 
@@ -738,24 +738,24 @@ The keyboard layout can be remembered per `"window"`, such that when you switch 
 By default, there is only one `"global"` keyboard layout and changing it in any window will affect the keyboard layout used in all other windows too.
 
 
-## `programs.europa.settings.input.keyboard.xkb`
+## `programs.tethum.settings.input.keyboard.xkb`
 
 
-Parameters passed to libxkbcommon, which handles the keyboard in europa.
+Parameters passed to libxkbcommon, which handles the keyboard in tethum.
 
 Further reading:
 - [`smithay::wayland::seat::XkbConfig`](https://docs.rs/smithay/latest/smithay/wayland/seat/struct.XkbConfig.html)
 
 
 
-## `programs.europa.settings.input.keyboard.xkb.file`
+## `programs.tethum.settings.input.keyboard.xkb.file`
 - type: `null or string`
 - default: `null`
 
 Path to a `.xkb` keymap file. If set, this file will be used to configure libxkbcommon, and all other options will be ignored.
 
 
-## `programs.europa.settings.input.keyboard.xkb.layout`
+## `programs.tethum.settings.input.keyboard.xkb.layout`
 - type: `string`
 - default: `""`
 
@@ -767,7 +767,7 @@ If this is set to an empty string, the layout will be read from the `XKB_DEFAULT
 
 
 
-## `programs.europa.settings.input.keyboard.xkb.model`
+## `programs.tethum.settings.input.keyboard.xkb.model`
 - type: `string`
 - default: `""`
 
@@ -779,7 +779,7 @@ If this is set to an empty string, the model will be read from the `XKB_DEFAULT_
 
 
 
-## `programs.europa.settings.input.keyboard.xkb.options`
+## `programs.tethum.settings.input.keyboard.xkb.options`
 - type: `null or string`
 - default: `null`
 
@@ -793,7 +793,7 @@ If this is set to null, the options will be read from the `XKB_DEFAULT_OPTIONS` 
 
 
 
-## `programs.europa.settings.input.keyboard.xkb.rules`
+## `programs.tethum.settings.input.keyboard.xkb.rules`
 - type: `string`
 - default: `""`
 
@@ -805,7 +805,7 @@ If this is set to an empty string, the rules will be read from the `XKB_DEFAULT_
 
 
 
-## `programs.europa.settings.input.keyboard.xkb.variant`
+## `programs.tethum.settings.input.keyboard.xkb.variant`
 - type: `string`
 - default: `""`
 
@@ -817,17 +817,17 @@ If this is set to an empty string, the variant will be read from the `XKB_DEFAUL
 
 
 
-## `programs.europa.settings.input.mod-key`
+## `programs.tethum.settings.input.mod-key`
 - type: `null or string`
 - default: `null`
 
 
-## `programs.europa.settings.input.mod-key-nested`
+## `programs.tethum.settings.input.mod-key-nested`
 - type: `null or string`
 - default: `null`
 
 
-## `programs.europa.settings.input.mouse.accel-profile`
+## `programs.tethum.settings.input.mouse.accel-profile`
 - type: `null or one of "adaptive", "flat"`
 - default: `null`
 
@@ -836,7 +836,7 @@ Further reading:
 
 
 
-## `programs.europa.settings.input.mouse.accel-speed`
+## `programs.tethum.settings.input.mouse.accel-speed`
 - type: `null or floating point number or signed integer`
 - default: `null`
 
@@ -845,12 +845,12 @@ Further reading:
 
 
 
-## `programs.europa.settings.input.mouse.enable`
+## `programs.tethum.settings.input.mouse.enable`
 - type: `boolean`
 - default: `true`
 
 
-## `programs.europa.settings.input.mouse.left-handed`
+## `programs.tethum.settings.input.mouse.left-handed`
 - type: `boolean`
 - default: `false`
 
@@ -862,7 +862,7 @@ Further reading:
 
 
 
-## `programs.europa.settings.input.mouse.middle-emulation`
+## `programs.tethum.settings.input.mouse.middle-emulation`
 - type: `boolean`
 - default: `false`
 
@@ -874,7 +874,7 @@ Further reading:
 
 
 
-## `programs.europa.settings.input.mouse.natural-scroll`
+## `programs.tethum.settings.input.mouse.natural-scroll`
 - type: `boolean`
 - default: `false`
 
@@ -886,7 +886,7 @@ Further reading:
 
 
 
-## `programs.europa.settings.input.mouse.scroll-button`
+## `programs.tethum.settings.input.mouse.scroll-button`
 - type: `null or signed integer`
 - default: `null`
 
@@ -897,7 +897,7 @@ Further reading:
 
 
 
-## `programs.europa.settings.input.mouse.scroll-button-lock`
+## `programs.tethum.settings.input.mouse.scroll-button-lock`
 - type: `boolean`
 - default: `false`
 
@@ -908,16 +908,16 @@ Further reading:
 
 
 
-## `programs.europa.settings.input.mouse.scroll-factor`
+## `programs.tethum.settings.input.mouse.scroll-factor`
 - type: `null or floating point number or signed integer or (submodule)`
 - default: `null`
 
 For all scroll events triggered by a wheel source, the scroll distance is multiplied by this factor.
 
-This is not a libinput property, but rather a europa-specific one.
+This is not a libinput property, but rather a tethum-specific one.
 
 
-## `programs.europa.settings.input.mouse.scroll-method`
+## `programs.tethum.settings.input.mouse.scroll-method`
 - type: `null or one of "no-scroll", "two-finger", "edge", "on-button-down"`
 - default: `null`
 
@@ -929,16 +929,16 @@ Further reading:
 
 
 
-## `programs.europa.settings.input.power-key-handling.enable`
+## `programs.tethum.settings.input.power-key-handling.enable`
 - type: `boolean`
 - default: `true`
 
-By default, europa will take over the power button to make it sleep instead of power off.
+By default, tethum will take over the power button to make it sleep instead of power off.
 
 You can disable this behaviour if you prefer to configure the power button elsewhere.
 
 
-## `programs.europa.settings.input.tablet.calibration-matrix`
+## `programs.tethum.settings.input.tablet.calibration-matrix`
 - type: `null or (2x3 matrix)`
 - default: `null`
 
@@ -965,12 +965,12 @@ Further reading:
 
 
 
-## `programs.europa.settings.input.tablet.enable`
+## `programs.tethum.settings.input.tablet.enable`
 - type: `boolean`
 - default: `true`
 
 
-## `programs.europa.settings.input.tablet.left-handed`
+## `programs.tethum.settings.input.tablet.left-handed`
 - type: `boolean`
 - default: `false`
 
@@ -982,22 +982,22 @@ Further reading:
 
 
 
-## `programs.europa.settings.input.tablet.map-to-output`
+## `programs.tethum.settings.input.tablet.map-to-output`
 - type: `null or string`
 - default: `null`
 
 
-## `programs.europa.settings.input.touch.enable`
+## `programs.tethum.settings.input.touch.enable`
 - type: `boolean`
 - default: `true`
 
 
-## `programs.europa.settings.input.touch.map-to-output`
+## `programs.tethum.settings.input.touch.map-to-output`
 - type: `null or string`
 - default: `null`
 
 
-## `programs.europa.settings.input.touchpad.accel-profile`
+## `programs.tethum.settings.input.touchpad.accel-profile`
 - type: `null or one of "adaptive", "flat"`
 - default: `null`
 
@@ -1006,7 +1006,7 @@ Further reading:
 
 
 
-## `programs.europa.settings.input.touchpad.accel-speed`
+## `programs.tethum.settings.input.touchpad.accel-speed`
 - type: `null or floating point number or signed integer`
 - default: `null`
 
@@ -1015,7 +1015,7 @@ Further reading:
 
 
 
-## `programs.europa.settings.input.touchpad.click-method`
+## `programs.tethum.settings.input.touchpad.click-method`
 - type: `null or one of "button-areas", "clickfinger"`
 - default: `null`
 
@@ -1033,7 +1033,7 @@ Further reading:
 
 
 
-## `programs.europa.settings.input.touchpad.disabled-on-external-mouse`
+## `programs.tethum.settings.input.touchpad.disabled-on-external-mouse`
 - type: `boolean`
 - default: `false`
 
@@ -1044,7 +1044,7 @@ Further reading:
 
 
 
-## `programs.europa.settings.input.touchpad.drag`
+## `programs.tethum.settings.input.touchpad.drag`
 - type: `null or boolean`
 - default: `null`
 
@@ -1057,7 +1057,7 @@ Further reading:
 
 
 
-## `programs.europa.settings.input.touchpad.drag-lock`
+## `programs.tethum.settings.input.touchpad.drag-lock`
 - type: `boolean`
 - default: `false`
 
@@ -1072,7 +1072,7 @@ Further reading:
 
 
 
-## `programs.europa.settings.input.touchpad.dwt`
+## `programs.tethum.settings.input.touchpad.dwt`
 - type: `boolean`
 - default: `false`
 
@@ -1084,7 +1084,7 @@ Further reading:
 
 
 
-## `programs.europa.settings.input.touchpad.dwtp`
+## `programs.tethum.settings.input.touchpad.dwtp`
 - type: `boolean`
 - default: `false`
 
@@ -1096,12 +1096,12 @@ Further reading:
 
 
 
-## `programs.europa.settings.input.touchpad.enable`
+## `programs.tethum.settings.input.touchpad.enable`
 - type: `boolean`
 - default: `true`
 
 
-## `programs.europa.settings.input.touchpad.left-handed`
+## `programs.tethum.settings.input.touchpad.left-handed`
 - type: `boolean`
 - default: `false`
 
@@ -1113,7 +1113,7 @@ Further reading:
 
 
 
-## `programs.europa.settings.input.touchpad.middle-emulation`
+## `programs.tethum.settings.input.touchpad.middle-emulation`
 - type: `boolean`
 - default: `false`
 
@@ -1125,7 +1125,7 @@ Further reading:
 
 
 
-## `programs.europa.settings.input.touchpad.natural-scroll`
+## `programs.tethum.settings.input.touchpad.natural-scroll`
 - type: `boolean`
 - default: `true`
 
@@ -1137,7 +1137,7 @@ Further reading:
 
 
 
-## `programs.europa.settings.input.touchpad.scroll-button`
+## `programs.tethum.settings.input.touchpad.scroll-button`
 - type: `null or signed integer`
 - default: `null`
 
@@ -1148,7 +1148,7 @@ Further reading:
 
 
 
-## `programs.europa.settings.input.touchpad.scroll-button-lock`
+## `programs.tethum.settings.input.touchpad.scroll-button-lock`
 - type: `boolean`
 - default: `false`
 
@@ -1159,16 +1159,16 @@ Further reading:
 
 
 
-## `programs.europa.settings.input.touchpad.scroll-factor`
+## `programs.tethum.settings.input.touchpad.scroll-factor`
 - type: `null or floating point number or signed integer or (submodule)`
 - default: `null`
 
 For all scroll events triggered by a finger source, the scroll distance is multiplied by this factor.
 
-This is not a libinput property, but rather a europa-specific one.
+This is not a libinput property, but rather a tethum-specific one.
 
 
-## `programs.europa.settings.input.touchpad.scroll-method`
+## `programs.tethum.settings.input.touchpad.scroll-method`
 - type: `null or one of "no-scroll", "two-finger", "edge", "on-button-down"`
 - default: `null`
 
@@ -1180,7 +1180,7 @@ Further reading:
 
 
 
-## `programs.europa.settings.input.touchpad.tap`
+## `programs.tethum.settings.input.touchpad.tap`
 - type: `boolean`
 - default: `true`
 
@@ -1192,18 +1192,18 @@ Further reading:
 
 
 
-## `programs.europa.settings.input.touchpad.tap-button-map`
+## `programs.tethum.settings.input.touchpad.tap-button-map`
 - type: `null or one of "left-middle-right", "left-right-middle"`
 - default: `null`
 
-The mouse button to register when tapping with 1, 2, or 3 fingers, when [`input.touchpad.tap`](#programseuropasettingsinputtouchpadtap) is enabled.
+The mouse button to register when tapping with 1, 2, or 3 fingers, when [`input.touchpad.tap`](#programstethumsettingsinputtouchpadtap) is enabled.
 
 Further reading:
 - https://wayland.freedesktop.org/libinput/doc/latest/configuration.html#tap-to-click
 
 
 
-## `programs.europa.settings.input.trackball.accel-profile`
+## `programs.tethum.settings.input.trackball.accel-profile`
 - type: `null or one of "adaptive", "flat"`
 - default: `null`
 
@@ -1212,7 +1212,7 @@ Further reading:
 
 
 
-## `programs.europa.settings.input.trackball.accel-speed`
+## `programs.tethum.settings.input.trackball.accel-speed`
 - type: `null or floating point number or signed integer`
 - default: `null`
 
@@ -1221,12 +1221,12 @@ Further reading:
 
 
 
-## `programs.europa.settings.input.trackball.enable`
+## `programs.tethum.settings.input.trackball.enable`
 - type: `boolean`
 - default: `true`
 
 
-## `programs.europa.settings.input.trackball.left-handed`
+## `programs.tethum.settings.input.trackball.left-handed`
 - type: `boolean`
 - default: `false`
 
@@ -1238,7 +1238,7 @@ Further reading:
 
 
 
-## `programs.europa.settings.input.trackball.middle-emulation`
+## `programs.tethum.settings.input.trackball.middle-emulation`
 - type: `boolean`
 - default: `false`
 
@@ -1250,7 +1250,7 @@ Further reading:
 
 
 
-## `programs.europa.settings.input.trackball.natural-scroll`
+## `programs.tethum.settings.input.trackball.natural-scroll`
 - type: `boolean`
 - default: `false`
 
@@ -1262,7 +1262,7 @@ Further reading:
 
 
 
-## `programs.europa.settings.input.trackball.scroll-button`
+## `programs.tethum.settings.input.trackball.scroll-button`
 - type: `null or signed integer`
 - default: `null`
 
@@ -1273,7 +1273,7 @@ Further reading:
 
 
 
-## `programs.europa.settings.input.trackball.scroll-button-lock`
+## `programs.tethum.settings.input.trackball.scroll-button-lock`
 - type: `boolean`
 - default: `false`
 
@@ -1284,7 +1284,7 @@ Further reading:
 
 
 
-## `programs.europa.settings.input.trackball.scroll-method`
+## `programs.tethum.settings.input.trackball.scroll-method`
 - type: `null or one of "no-scroll", "two-finger", "edge", "on-button-down"`
 - default: `null`
 
@@ -1296,7 +1296,7 @@ Further reading:
 
 
 
-## `programs.europa.settings.input.trackpoint.accel-profile`
+## `programs.tethum.settings.input.trackpoint.accel-profile`
 - type: `null or one of "adaptive", "flat"`
 - default: `null`
 
@@ -1305,7 +1305,7 @@ Further reading:
 
 
 
-## `programs.europa.settings.input.trackpoint.accel-speed`
+## `programs.tethum.settings.input.trackpoint.accel-speed`
 - type: `null or floating point number or signed integer`
 - default: `null`
 
@@ -1314,12 +1314,12 @@ Further reading:
 
 
 
-## `programs.europa.settings.input.trackpoint.enable`
+## `programs.tethum.settings.input.trackpoint.enable`
 - type: `boolean`
 - default: `true`
 
 
-## `programs.europa.settings.input.trackpoint.left-handed`
+## `programs.tethum.settings.input.trackpoint.left-handed`
 - type: `boolean`
 - default: `false`
 
@@ -1331,7 +1331,7 @@ Further reading:
 
 
 
-## `programs.europa.settings.input.trackpoint.middle-emulation`
+## `programs.tethum.settings.input.trackpoint.middle-emulation`
 - type: `boolean`
 - default: `false`
 
@@ -1343,7 +1343,7 @@ Further reading:
 
 
 
-## `programs.europa.settings.input.trackpoint.natural-scroll`
+## `programs.tethum.settings.input.trackpoint.natural-scroll`
 - type: `boolean`
 - default: `false`
 
@@ -1355,7 +1355,7 @@ Further reading:
 
 
 
-## `programs.europa.settings.input.trackpoint.scroll-button`
+## `programs.tethum.settings.input.trackpoint.scroll-button`
 - type: `null or signed integer`
 - default: `null`
 
@@ -1366,7 +1366,7 @@ Further reading:
 
 
 
-## `programs.europa.settings.input.trackpoint.scroll-button-lock`
+## `programs.tethum.settings.input.trackpoint.scroll-button-lock`
 - type: `boolean`
 - default: `false`
 
@@ -1377,7 +1377,7 @@ Further reading:
 
 
 
-## `programs.europa.settings.input.trackpoint.scroll-method`
+## `programs.tethum.settings.input.trackpoint.scroll-method`
 - type: `null or one of "no-scroll", "two-finger", "edge", "on-button-down"`
 - default: `null`
 
@@ -1389,23 +1389,23 @@ Further reading:
 
 
 
-## `programs.europa.settings.input.warp-mouse-to-focus`
+## `programs.tethum.settings.input.warp-mouse-to-focus`
 
 
 Whether to warp the mouse to the focused window when switching focus.
 
 
-## `programs.europa.settings.input.warp-mouse-to-focus.enable`
+## `programs.tethum.settings.input.warp-mouse-to-focus.enable`
 - type: `boolean`
 - default: `false`
 
 
-## `programs.europa.settings.input.warp-mouse-to-focus.mode`
+## `programs.tethum.settings.input.warp-mouse-to-focus.mode`
 - type: `null or string`
 - default: `null`
 
 
-## `programs.europa.settings.input.workspace-auto-back-and-forth`
+## `programs.tethum.settings.input.workspace-auto-back-and-forth`
 - type: `boolean`
 - default: `false`
 
@@ -1414,74 +1414,74 @@ When invoking `focus-workspace` to switch to a workspace by index, if the worksp
 Of note is that it does not switch to the previous *index*, but the previous *workspace*. That means you can reorder workspaces inbetween these actions, and it will still take you to the actual same workspace you came from.
 
 
-## `programs.europa.settings.outputs`
+## `programs.tethum.settings.outputs`
 - type: `attribute set of (submodule)`
 
 
-## `programs.europa.settings.outputs.<name>.backdrop-color`
+## `programs.tethum.settings.outputs.<name>.backdrop-color`
 - type: `null or string`
 - default: `null`
 
-The backdrop color that europa draws for this output. This is visible between workspaces or in the overview.
+The backdrop color that tethum draws for this output. This is visible between workspaces or in the overview.
 
 
-## `programs.europa.settings.outputs.<name>.background-color`
+## `programs.tethum.settings.outputs.<name>.background-color`
 - type: `null or string`
 - default: `null`
 
 The background color of this output. This is equivalent to launching `swaybg -c <color>` on that output, but is handled by the compositor itself for solid colors.
 
 
-## `programs.europa.settings.outputs.<name>.enable`
+## `programs.tethum.settings.outputs.<name>.enable`
 - type: `boolean`
 - default: `true`
 
 
-## `programs.europa.settings.outputs.<name>.focus-at-startup`
+## `programs.tethum.settings.outputs.<name>.focus-at-startup`
 - type: `boolean`
 - default: `false`
 
-Focus this output by default when europa starts.
+Focus this output by default when tethum starts.
 
-If multiple outputs with `focus-at-startup` are connected, then the one with the key that sorts first will be focused. You can change the key to affect the sorting order, and set [`outputs.<name>.name`](#programseuropasettingsoutputsnamename) to be the actual name of the output.
+If multiple outputs with `focus-at-startup` are connected, then the one with the key that sorts first will be focused. You can change the key to affect the sorting order, and set [`outputs.<name>.name`](#programstethumsettingsoutputsnamename) to be the actual name of the output.
 
-When none of the connected outputs are explicitly focus-at-startup, europa will focus the first one sorted by name (same output sorting as used elsewhere in europa).
+When none of the connected outputs are explicitly focus-at-startup, tethum will focus the first one sorted by name (same output sorting as used elsewhere in tethum).
 
 
-## `programs.europa.settings.outputs.<name>.mode`
+## `programs.tethum.settings.outputs.<name>.mode`
 - type: `null or (submodule)`
 - default: `null`
 
 The resolution and refresh rate of this display.
 
-By default, when this is null, europa will automatically pick a mode for you.
+By default, when this is null, tethum will automatically pick a mode for you.
 
-If this is set to an invalid mode (i.e unsupported by this output), europa will act as if it is unset and pick one for you.
+If this is set to an invalid mode (i.e unsupported by this output), tethum will act as if it is unset and pick one for you.
 
 
-## `programs.europa.settings.outputs.<name>.mode.height`
+## `programs.tethum.settings.outputs.<name>.mode.height`
 - type: `signed integer`
 
 
-## `programs.europa.settings.outputs.<name>.mode.refresh`
+## `programs.tethum.settings.outputs.<name>.mode.refresh`
 - type: `null or floating point number`
 - default: `null`
 
-The refresh rate of this output. When this is null, but the resolution is set, europa will automatically pick the highest available refresh rate.
+The refresh rate of this output. When this is null, but the resolution is set, tethum will automatically pick the highest available refresh rate.
 
 
-## `programs.europa.settings.outputs.<name>.mode.width`
+## `programs.tethum.settings.outputs.<name>.mode.width`
 - type: `signed integer`
 
 
-## `programs.europa.settings.outputs.<name>.name`
+## `programs.tethum.settings.outputs.<name>.name`
 - type: `string`
 - default: `the key of the output`
 
 The name of the output. You set this manually if you want the outputs to be ordered in a specific way.
 
 
-## `programs.europa.settings.outputs.<name>.position`
+## `programs.tethum.settings.outputs.<name>.position`
 - type: `null or (submodule)`
 - default: `null`
 
@@ -1495,41 +1495,41 @@ Output scale has to be taken into account for positioning, because outputs are s
 
 For example, a 3840x2160 output with scale 2.0 will have a logical size of 1920x1080, so to put another output directly adjacent to it on the right, set its x to 1920.
 
-If the position is unset or multiple outputs overlap, europa will instead place the output automatically.
+If the position is unset or multiple outputs overlap, tethum will instead place the output automatically.
 
 
-## `programs.europa.settings.outputs.<name>.position.x`
+## `programs.tethum.settings.outputs.<name>.position.x`
 - type: `signed integer`
 
 
-## `programs.europa.settings.outputs.<name>.position.y`
+## `programs.tethum.settings.outputs.<name>.position.y`
 - type: `signed integer`
 
 
-## `programs.europa.settings.outputs.<name>.scale`
+## `programs.tethum.settings.outputs.<name>.scale`
 - type: `null or floating point number or signed integer`
 - default: `null`
 
 The scale of this output, which represents how many physical pixels fit in one logical pixel.
 
-If this is null, europa will automatically pick a scale for you.
+If this is null, tethum will automatically pick a scale for you.
 
 
-## `programs.europa.settings.outputs.<name>.transform.flipped`
+## `programs.tethum.settings.outputs.<name>.transform.flipped`
 - type: `boolean`
 - default: `false`
 
 Whether to flip this output vertically.
 
 
-## `programs.europa.settings.outputs.<name>.transform.rotation`
+## `programs.tethum.settings.outputs.<name>.transform.rotation`
 - type: `one of 0, 90, 180, 270`
 - default: `0`
 
 Counter-clockwise rotation of this output in degrees.
 
 
-## `programs.europa.settings.outputs.<name>.variable-refresh-rate`
+## `programs.tethum.settings.outputs.<name>.variable-refresh-rate`
 - type: `one of false, "on-demand", true`
 - default: `false`
 
@@ -1537,26 +1537,26 @@ Whether to enable variable refresh rate (VRR) on this output.
 
 VRR is also known as Adaptive Sync, FreeSync, and G-Sync.
 
-Setting this to `"on-demand"` will enable VRR only when a window with [`window-rules.*.variable-refresh-rate`](#programseuropasettingswindow-rulesvariable-refresh-rate) is present on this output.
+Setting this to `"on-demand"` will enable VRR only when a window with [`window-rules.*.variable-refresh-rate`](#programstethumsettingswindow-rulesvariable-refresh-rate) is present on this output.
 
 
-<!-- programs.europa.settings.cursor -->
+<!-- programs.tethum.settings.cursor -->
 
-## `programs.europa.settings.cursor.hide-after-inactive-ms`
+## `programs.tethum.settings.cursor.hide-after-inactive-ms`
 - type: `null or signed integer`
 - default: `null`
 
 If set, the cursor will automatically hide once this number of milliseconds passes since the last cursor movement.
 
 
-## `programs.europa.settings.cursor.hide-when-typing`
+## `programs.tethum.settings.cursor.hide-when-typing`
 - type: `boolean`
 - default: `false`
 
 Whether to hide the cursor when typing.
 
 
-## `programs.europa.settings.cursor.size`
+## `programs.tethum.settings.cursor.size`
 - type: `signed integer`
 - default: `24`
 
@@ -1565,7 +1565,7 @@ The size of the cursor in logical pixels.
 This will also set the XCURSOR_SIZE environment variable for all spawned processes.
 
 
-## `programs.europa.settings.cursor.theme`
+## `programs.tethum.settings.cursor.theme`
 - type: `string`
 - default: `"default"`
 
@@ -1574,121 +1574,121 @@ The name of the xcursor theme to use.
 This will also set the XCURSOR_THEME environment variable for all spawned processes.
 
 
-<!-- programs.europa.settings.layout -->
+<!-- programs.tethum.settings.layout -->
 
-## `programs.europa.settings.layout.border`
+## `programs.tethum.settings.layout.border`
 
 
 The border is a decoration drawn *inside* every window in the layout. It will take space away from windows. That is, if you have a border of 8px, then each window will be 8px smaller on each edge than if you had no border.
 
-The currently focused window, i.e. the window that can receive keyboard input, will be drawn according to [`layout.border.active`](#programseuropasettingslayoutborderactive), and all other windows will be drawn according to [`layout.border.inactive`](#programseuropasettingslayoutborderinactive).
+The currently focused window, i.e. the window that can receive keyboard input, will be drawn according to [`layout.border.active`](#programstethumsettingslayoutborderactive), and all other windows will be drawn according to [`layout.border.inactive`](#programstethumsettingslayoutborderinactive).
 
-If you have [`layout.focus-ring`](#programseuropasettingslayoutfocus-ring) enabled, the border will be drawn inside (and over) the focus ring.
+If you have [`layout.focus-ring`](#programstethumsettingslayoutfocus-ring) enabled, the border will be drawn inside (and over) the focus ring.
 
 
-## `programs.europa.settings.layout.border.enable`
+## `programs.tethum.settings.layout.border.enable`
 - type: `boolean`
 - default: `false`
 
 Whether to enable the border.
 
 
-## `programs.europa.settings.layout.border.width`
+## `programs.tethum.settings.layout.border.width`
 - type: `floating point number or signed integer`
 - default: `4`
 
 The width of the border drawn around each window.
 
 
-## `programs.europa.settings.layout.border.active`
+## `programs.tethum.settings.layout.border.active`
 - type: `null or`[`<decoration>`](#decoration)
 - default: `null`
 
 The color of the border for the window that has keyboard focus.
 
 
-## `programs.europa.settings.layout.border.inactive`
+## `programs.tethum.settings.layout.border.inactive`
 - type: `null or`[`<decoration>`](#decoration)
 - default: `null`
 
 The color of the border for windows that do not have keyboard focus.
 
 
-## `programs.europa.settings.layout.border.urgent`
+## `programs.tethum.settings.layout.border.urgent`
 - type: `null or`[`<decoration>`](#decoration)
 - default: `null`
 
 The color of the border for windows that are requesting attention.
 
 
-## `programs.europa.settings.layout.focus-ring`
+## `programs.tethum.settings.layout.focus-ring`
 
 
 The focus ring is a decoration drawn *around* the last focused window on each monitor. It takes no space away from windows. If you have insufficient gaps, the focus ring can be drawn over adjacent windows, but it will never affect the layout of windows.
 
-The focused window of the currently focused monitor, i.e. the window that can receive keyboard input, will be drawn according to [`layout.focus-ring.active`](#programseuropasettingslayoutfocus-ringactive), and the last focused window on all other monitors will be drawn according to [`layout.focus-ring.inactive`](#programseuropasettingslayoutfocus-ringinactive).
+The focused window of the currently focused monitor, i.e. the window that can receive keyboard input, will be drawn according to [`layout.focus-ring.active`](#programstethumsettingslayoutfocus-ringactive), and the last focused window on all other monitors will be drawn according to [`layout.focus-ring.inactive`](#programstethumsettingslayoutfocus-ringinactive).
 
-If you have [`layout.border`](#programseuropasettingslayoutborder) enabled, the focus ring will be drawn around (and under) the border.
+If you have [`layout.border`](#programstethumsettingslayoutborder) enabled, the focus ring will be drawn around (and under) the border.
 
 
-## `programs.europa.settings.layout.focus-ring.enable`
+## `programs.tethum.settings.layout.focus-ring.enable`
 - type: `boolean`
 - default: `true`
 
 Whether to enable the focus ring.
 
 
-## `programs.europa.settings.layout.focus-ring.width`
+## `programs.tethum.settings.layout.focus-ring.width`
 - type: `floating point number or signed integer`
 - default: `4`
 
 The width of the focus ring drawn around each focused window.
 
 
-## `programs.europa.settings.layout.focus-ring.active`
+## `programs.tethum.settings.layout.focus-ring.active`
 - type: `null or`[`<decoration>`](#decoration)
 - default: `null`
 
 The color of the focus ring for the window that has keyboard focus.
 
 
-## `programs.europa.settings.layout.focus-ring.inactive`
+## `programs.tethum.settings.layout.focus-ring.inactive`
 - type: `null or`[`<decoration>`](#decoration)
 - default: `null`
 
 The color of the focus ring for windows that do not have keyboard focus.
 
 
-## `programs.europa.settings.layout.focus-ring.urgent`
+## `programs.tethum.settings.layout.focus-ring.urgent`
 - type: `null or`[`<decoration>`](#decoration)
 - default: `null`
 
 The color of the focus ring for windows that are requesting attention.
 
 
-<!-- programs.europa.settings.layout.shadow -->
+<!-- programs.tethum.settings.layout.shadow -->
 
-## `programs.europa.settings.layout.shadow.color`
+## `programs.tethum.settings.layout.shadow.color`
 - type: `string`
 - default: `"#00000070"`
 
 
-## `programs.europa.settings.layout.shadow.draw-behind-window`
+## `programs.tethum.settings.layout.shadow.draw-behind-window`
 - type: `boolean`
 - default: `false`
 
 
-## `programs.europa.settings.layout.shadow.enable`
+## `programs.tethum.settings.layout.shadow.enable`
 - type: `boolean`
 - default: `false`
 
 
-## `programs.europa.settings.layout.shadow.inactive-color`
+## `programs.tethum.settings.layout.shadow.inactive-color`
 - type: `null or string`
 - default: `null`
 
 
-## `programs.europa.settings.layout.shadow.offset`
+## `programs.tethum.settings.layout.shadow.offset`
 
 
 The offset of the shadow from the window, measured in logical pixels.
@@ -1696,17 +1696,17 @@ The offset of the shadow from the window, measured in logical pixels.
 This behaves like a [CSS box-shadow offset](https://developer.mozilla.org/en-US/docs/Web/CSS/box-shadow#syntax)
 
 
-## `programs.europa.settings.layout.shadow.offset.x`
+## `programs.tethum.settings.layout.shadow.offset.x`
 - type: `floating point number or signed integer`
 - default: `0.000000`
 
 
-## `programs.europa.settings.layout.shadow.offset.y`
+## `programs.tethum.settings.layout.shadow.offset.y`
 - type: `floating point number or signed integer`
 - default: `5.000000`
 
 
-## `programs.europa.settings.layout.shadow.softness`
+## `programs.tethum.settings.layout.shadow.softness`
 - type: `floating point number or signed integer`
 - default: `30.000000`
 
@@ -1715,7 +1715,7 @@ The softness/size of the shadow, measured in logical pixels.
 This behaves like a [CSS box-shadow blur radius](https://developer.mozilla.org/en-US/docs/Web/CSS/box-shadow#syntax)
 
 
-## `programs.europa.settings.layout.shadow.spread`
+## `programs.tethum.settings.layout.shadow.spread`
 - type: `floating point number or signed integer`
 - default: `5.000000`
 
@@ -1724,20 +1724,20 @@ The spread of the shadow, measured in logical pixels.
 This behaves like a [CSS box-shadow spread radius](https://developer.mozilla.org/en-US/docs/Web/CSS/box-shadow#syntax)
 
 
-## `programs.europa.settings.layout.insert-hint`
+## `programs.tethum.settings.layout.insert-hint`
 
 
 The insert hint is a decoration drawn *between* windows during an interactive move operation. It is drawn in the gap where the window will be inserted when you release the window. It does not occupy any space in the gap, and the insert hint extends onto the edges of adjacent windows. When you release the moved window, the windows that are covered by the insert hint will be pushed aside to make room for the moved window.
 
 
-## `programs.europa.settings.layout.insert-hint.enable`
+## `programs.tethum.settings.layout.insert-hint.enable`
 - type: `boolean`
 - default: `true`
 
 Whether to enable the insert hint.
 
 
-## `programs.europa.settings.layout.insert-hint.display`
+## `programs.tethum.settings.layout.insert-hint.display`
 - type: `null or`[`<decoration>`](#decoration)
 - default: `null`
 
@@ -1749,7 +1749,7 @@ The color of the insert hint.
 
 A decoration is drawn around a surface, adding additional elements that are not necessarily part of an application, but are part of what we think of as a "window".
 
-This type specifically represents decorations drawn by europa: that is, [`layout.focus-ring`](#programseuropasettingslayoutfocus-ring) and/or [`layout.border`](#programseuropasettingslayoutborder).
+This type specifically represents decorations drawn by tethum: that is, [`layout.focus-ring`](#programstethumsettingslayoutfocus-ring) and/or [`layout.border`](#programstethumsettingslayoutborder).
 
 
 ## `<decoration>.color`
@@ -1759,7 +1759,7 @@ A solid color to use for the decoration.
 
 This is a CSS [`<color>`](https://developer.mozilla.org/en-US/docs/Web/CSS/color_value) value, like `"rgb(255 0 0)"`, `"#C0FFEE"`, or `"sandybrown"`.
 
-The specific crate that europa uses to parse this also supports some nonstandard color functions, like `hwba()`, `hsv()`, `hsva()`. See [`csscolorparser`](https://crates.io/crates/csscolorparser) for details.
+The specific crate that tethum uses to parse this also supports some nonstandard color functions, like `hwba()`, `hsv()`, `hsva()`. See [`csscolorparser`](https://crates.io/crates/csscolorparser) for details.
 
 
 ## `<decoration>.gradient`
@@ -1767,7 +1767,7 @@ The specific crate that europa uses to parse this also supports some nonstandard
 
 A linear gradient to use for the decoration.
 
-This is meant to approximate the CSS [`linear-gradient()`](https://developer.mozilla.org/en-US/docs/Web/CSS/gradient/linear-gradient) function, but europa does not fully support all the same parameters. Only an angle in degrees is supported.
+This is meant to approximate the CSS [`linear-gradient()`](https://developer.mozilla.org/en-US/docs/Web/CSS/gradient/linear-gradient) function, but tethum does not fully support all the same parameters. Only an angle in degrees is supported.
 
 
 ## `<decoration>.gradient.angle`
@@ -1833,14 +1833,14 @@ The ending [`<color>`](https://developer.mozilla.org/en-US/docs/Web/CSS/color_va
 For more details, see [`<decoration>.color`](#decorationcolor).
 
 
-## `programs.europa.settings.layout.background-color`
+## `programs.tethum.settings.layout.background-color`
 - type: `null or string`
 - default: `null`
 
-The default background color that europa draws for workspaces. This is visible when you're not using any background tools like swaybg.
+The default background color that tethum draws for workspaces. This is visible when you're not using any background tools like swaybg.
 
 
-## `programs.europa.settings.layout.preset-column-widths`
+## `programs.tethum.settings.layout.preset-column-widths`
 - type: `list of attribute-tagged union with choices: fixed, proportion`
 
 The widths that `switch-preset-column-width` will cycle through.
@@ -1851,7 +1851,7 @@ Example:
 
 ```nix
 {
-  programs.europa.settings.layout.preset-column-widths = [
+  programs.tethum.settings.layout.preset-column-widths = [
     { proportion = 1. / 3.; }
     { proportion = 1. / 2.; }
     { proportion = 2. / 3.; }
@@ -1863,19 +1863,19 @@ Example:
 
 
 
-## `programs.europa.settings.layout.preset-column-widths.*.fixed`
+## `programs.tethum.settings.layout.preset-column-widths.*.fixed`
 - type: `signed integer`
 
 The width of the column in logical pixels
 
 
-## `programs.europa.settings.layout.preset-column-widths.*.proportion`
+## `programs.tethum.settings.layout.preset-column-widths.*.proportion`
 - type: `floating point number`
 
 The width of the column as a proportion of the screen's width
 
 
-## `programs.europa.settings.layout.preset-window-heights`
+## `programs.tethum.settings.layout.preset-window-heights`
 - type: `list of attribute-tagged union with choices: fixed, proportion`
 
 The heights that `switch-preset-window-height` will cycle through.
@@ -1886,7 +1886,7 @@ Example:
 
 ```nix
 {
-  programs.europa.settings.layout.preset-window-heights = [
+  programs.tethum.settings.layout.preset-window-heights = [
     { proportion = 1. / 3.; }
     { proportion = 1. / 2.; }
     { proportion = 2. / 3.; }
@@ -1898,30 +1898,30 @@ Example:
 
 
 
-## `programs.europa.settings.layout.preset-window-heights.*.fixed`
+## `programs.tethum.settings.layout.preset-window-heights.*.fixed`
 - type: `signed integer`
 
 The height of the window in logical pixels
 
 
-## `programs.europa.settings.layout.preset-window-heights.*.proportion`
+## `programs.tethum.settings.layout.preset-window-heights.*.proportion`
 - type: `floating point number`
 
 The height of the window as a proportion of the screen's height
 
 
-## `programs.europa.settings.layout.always-center-single-column`
+## `programs.tethum.settings.layout.always-center-single-column`
 - type: `boolean`
 - default: `false`
 
 This is like `center-focused-column = "always";`, but only for workspaces with a single column. Changes nothing if `center-focused-column` is set to `"always"`. Has no effect if more than one column is present.
 
 
-## `programs.europa.settings.layout.center-focused-column`
+## `programs.tethum.settings.layout.center-focused-column`
 - type: `one of "never", "always", "on-overflow"`
 - default: `"never"`
 
-When changing focus, europa can automatically center the focused column.
+When changing focus, tethum can automatically center the focused column.
 
 - `"never"`: If the focused column doesn't fit, it will be aligned to the edges of the screen.
 - `"on-overflow"`: if the focused column doesn't fit, it will be centered on the screen.
@@ -1929,7 +1929,7 @@ When changing focus, europa can automatically center the focused column.
 
 
 
-## `programs.europa.settings.layout.default-column-display`
+## `programs.tethum.settings.layout.default-column-display`
 - type: `one of "normal", "tabbed"`
 - default: `"normal"`
 
@@ -1941,121 +1941,121 @@ How windows in columns should be displayed by default.
 
 Note that you can override this for a given column at any time. Every column remembers its own display mode, independent from this setting. This setting controls the default value when a column is *created*.
 
-Also, since a newly created column always contains a single window, you can override this default value with [`window-rules.*.default-column-display`](#programseuropasettingswindow-rulesdefault-column-display).
+Also, since a newly created column always contains a single window, you can override this default value with [`window-rules.*.default-column-display`](#programstethumsettingswindow-rulesdefault-column-display).
 
 
-## `programs.europa.settings.layout.default-column-width`
+## `programs.tethum.settings.layout.default-column-width`
 - type: `{} or attribute-tagged union with choices: fixed, proportion`
 
 The default width for new columns.
 
 When this is set to an empty attrset `{}`, windows will get to decide their initial width. This is not null, such that it can be distinguished from window rules that don't touch this
 
-See [`layout.preset-column-widths`](#programseuropasettingslayoutpreset-column-widths) for more information.
+See [`layout.preset-column-widths`](#programstethumsettingslayoutpreset-column-widths) for more information.
 
-You can override this for specific windows using [`window-rules.*.default-column-width`](#programseuropasettingswindow-rulesdefault-column-width)
+You can override this for specific windows using [`window-rules.*.default-column-width`](#programstethumsettingswindow-rulesdefault-column-width)
 
 
-## `programs.europa.settings.layout.default-column-width.fixed`
+## `programs.tethum.settings.layout.default-column-width.fixed`
 - type: `signed integer`
 
 The width of the column in logical pixels
 
 
-## `programs.europa.settings.layout.default-column-width.proportion`
+## `programs.tethum.settings.layout.default-column-width.proportion`
 - type: `floating point number`
 
 The width of the column as a proportion of the screen's width
 
 
-## `programs.europa.settings.layout.tab-indicator`
+## `programs.tethum.settings.layout.tab-indicator`
 - type: `null or (submodule)`
 - default: `null`
 
 
-## `programs.europa.settings.layout.tab-indicator.corner-radius`
+## `programs.tethum.settings.layout.tab-indicator.corner-radius`
 - type: `floating point number or signed integer`
 - default: `0.000000`
 
 
-## `programs.europa.settings.layout.tab-indicator.enable`
+## `programs.tethum.settings.layout.tab-indicator.enable`
 - type: `boolean`
 - default: `true`
 
 
-## `programs.europa.settings.layout.tab-indicator.gap`
+## `programs.tethum.settings.layout.tab-indicator.gap`
 - type: `floating point number or signed integer`
 - default: `5.000000`
 
 
-## `programs.europa.settings.layout.tab-indicator.gaps-between-tabs`
+## `programs.tethum.settings.layout.tab-indicator.gaps-between-tabs`
 - type: `floating point number or signed integer`
 - default: `0.000000`
 
 
-## `programs.europa.settings.layout.tab-indicator.hide-when-single-tab`
+## `programs.tethum.settings.layout.tab-indicator.hide-when-single-tab`
 - type: `boolean`
 - default: `false`
 
 
-## `programs.europa.settings.layout.tab-indicator.length.total-proportion`
+## `programs.tethum.settings.layout.tab-indicator.length.total-proportion`
 - type: `floating point number`
 - default: `0.500000`
 
 
-## `programs.europa.settings.layout.tab-indicator.place-within-column`
+## `programs.tethum.settings.layout.tab-indicator.place-within-column`
 - type: `boolean`
 - default: `false`
 
 
-## `programs.europa.settings.layout.tab-indicator.position`
+## `programs.tethum.settings.layout.tab-indicator.position`
 - type: `one of "left", "right", "top", "bottom"`
 - default: `"left"`
 
 
-## `programs.europa.settings.layout.tab-indicator.width`
+## `programs.tethum.settings.layout.tab-indicator.width`
 - type: `floating point number or signed integer`
 - default: `4.000000`
 
 
-## `programs.europa.settings.layout.tab-indicator.active`
+## `programs.tethum.settings.layout.tab-indicator.active`
 - type: `null or`[`<decoration>`](#decoration)
 - default: `null`
 
 The color of the tab indicator for the window that has keyboard focus.
 
 
-## `programs.europa.settings.layout.tab-indicator.inactive`
+## `programs.tethum.settings.layout.tab-indicator.inactive`
 - type: `null or`[`<decoration>`](#decoration)
 - default: `null`
 
 The color of the tab indicator for windows that do not have keyboard focus.
 
 
-## `programs.europa.settings.layout.tab-indicator.urgent`
+## `programs.tethum.settings.layout.tab-indicator.urgent`
 - type: `null or`[`<decoration>`](#decoration)
 - default: `null`
 
 The color of the tab indicator for windows that are requesting attention.
 
 
-## `programs.europa.settings.layout.empty-workspace-above-first`
+## `programs.tethum.settings.layout.empty-workspace-above-first`
 - type: `boolean`
 - default: `false`
 
-Normally, europa has a dynamic amount of workspaces, with one empty workspace at the end. The first workspace really is the first workspace, and you cannot go past it, but going past the last workspace puts you on the empty workspace.
+Normally, tethum has a dynamic amount of workspaces, with one empty workspace at the end. The first workspace really is the first workspace, and you cannot go past it, but going past the last workspace puts you on the empty workspace.
 
 When this is enabled, there will be an empty workspace above the first workspace, and you can go past the first workspace to get to an empty workspace, just as in the other direction. This makes workspace navigation symmetric in all ways except indexing.
 
 
-## `programs.europa.settings.layout.gaps`
+## `programs.tethum.settings.layout.gaps`
 - type: `floating point number or signed integer`
 - default: `16`
 
 The gap between windows in the layout, measured in logical pixels.
 
 
-## `programs.europa.settings.layout.struts`
+## `programs.tethum.settings.layout.struts`
 
 
 The distances from the edges of the screen to the eges of the working area.
@@ -2067,101 +2067,101 @@ Struts are computed in addition to layer-shell surfaces. If you have a waybar of
 The left and right structs work in a similar way, except the padded space is not empty. The horizontal struts are used to constrain where focused windows are allowed to go. If you define a left strut of 64px and go to the first window in a workspace, that window will be aligned 64 logical pixels from the left edge of the output, rather than snapping to the actual edge of the screen. If another window exists to the left of this window, then you will see 64px of its right edge (if you have zero borders and gaps)
 
 
-## `programs.europa.settings.layout.struts.bottom`
+## `programs.tethum.settings.layout.struts.bottom`
 - type: `floating point number or signed integer`
 - default: `0`
 
 
-## `programs.europa.settings.layout.struts.left`
+## `programs.tethum.settings.layout.struts.left`
 - type: `floating point number or signed integer`
 - default: `0`
 
 
-## `programs.europa.settings.layout.struts.right`
+## `programs.tethum.settings.layout.struts.right`
 - type: `floating point number or signed integer`
 - default: `0`
 
 
-## `programs.europa.settings.layout.struts.top`
+## `programs.tethum.settings.layout.struts.top`
 - type: `floating point number or signed integer`
 - default: `0`
 
 
-<!-- programs.europa.settings.animations -->
+<!-- programs.tethum.settings.animations -->
 
-## `programs.europa.settings.animations.enable`
+## `programs.tethum.settings.animations.enable`
 - type: `boolean`
 - default: `true`
 
 
-## `programs.europa.settings.animations.slowdown`
+## `programs.tethum.settings.animations.slowdown`
 - type: `null or floating point number or signed integer`
 - default: `null`
 
 
-<!-- programs.europa.settings.animations.config-notification-open-close -->
+<!-- programs.tethum.settings.animations.config-notification-open-close -->
 
-## `programs.europa.settings.animations.config-notification-open-close.enable`
+## `programs.tethum.settings.animations.config-notification-open-close.enable`
 - type: `boolean`
 - default: `true`
 
 
-## `programs.europa.settings.animations.config-notification-open-close.kind`
+## `programs.tethum.settings.animations.config-notification-open-close.kind`
 - type: `null or`[`<animation-kind>`](#animation-kind)
 - default: `null`
 
 
-<!-- programs.europa.settings.animations.exit-confirmation-open-close -->
+<!-- programs.tethum.settings.animations.exit-confirmation-open-close -->
 
-## `programs.europa.settings.animations.exit-confirmation-open-close.enable`
+## `programs.tethum.settings.animations.exit-confirmation-open-close.enable`
 - type: `boolean`
 - default: `true`
 
 
-## `programs.europa.settings.animations.exit-confirmation-open-close.kind`
+## `programs.tethum.settings.animations.exit-confirmation-open-close.kind`
 - type: `null or`[`<animation-kind>`](#animation-kind)
 - default: `null`
 
 
-<!-- programs.europa.settings.animations.horizontal-view-movement -->
+<!-- programs.tethum.settings.animations.horizontal-view-movement -->
 
-## `programs.europa.settings.animations.horizontal-view-movement.enable`
+## `programs.tethum.settings.animations.horizontal-view-movement.enable`
 - type: `boolean`
 - default: `true`
 
 
-## `programs.europa.settings.animations.horizontal-view-movement.kind`
+## `programs.tethum.settings.animations.horizontal-view-movement.kind`
 - type: `null or`[`<animation-kind>`](#animation-kind)
 - default: `null`
 
 
-<!-- programs.europa.settings.animations.overview-open-close -->
+<!-- programs.tethum.settings.animations.overview-open-close -->
 
-## `programs.europa.settings.animations.overview-open-close.enable`
+## `programs.tethum.settings.animations.overview-open-close.enable`
 - type: `boolean`
 - default: `true`
 
 
-## `programs.europa.settings.animations.overview-open-close.kind`
+## `programs.tethum.settings.animations.overview-open-close.kind`
 - type: `null or`[`<animation-kind>`](#animation-kind)
 - default: `null`
 
 
-<!-- programs.europa.settings.animations.screenshot-ui-open -->
+<!-- programs.tethum.settings.animations.screenshot-ui-open -->
 
-## `programs.europa.settings.animations.screenshot-ui-open.enable`
+## `programs.tethum.settings.animations.screenshot-ui-open.enable`
 - type: `boolean`
 - default: `true`
 
 
-## `programs.europa.settings.animations.screenshot-ui-open.kind`
+## `programs.tethum.settings.animations.screenshot-ui-open.kind`
 - type: `null or`[`<animation-kind>`](#animation-kind)
 - default: `null`
 
 
-<!-- programs.europa.settings.animations.window-close -->
+<!-- programs.tethum.settings.animations.window-close -->
 
-## `programs.europa.settings.animations.window-close.custom-shader`
+## `programs.tethum.settings.animations.window-close.custom-shader`
 - type: `null or string`
 - default: `null`
 
@@ -2172,31 +2172,31 @@ For example, set it to `builtins.readFile ./window-close.glsl` to use a shader f
 See: https://github.com/YaLTeR/niri/wiki/Configuration:-Animations#custom-shader
 
 
-## `programs.europa.settings.animations.window-close.enable`
+## `programs.tethum.settings.animations.window-close.enable`
 - type: `boolean`
 - default: `true`
 
 
-## `programs.europa.settings.animations.window-close.kind`
+## `programs.tethum.settings.animations.window-close.kind`
 - type: `null or`[`<animation-kind>`](#animation-kind)
 - default: `null`
 
 
-<!-- programs.europa.settings.animations.window-movement -->
+<!-- programs.tethum.settings.animations.window-movement -->
 
-## `programs.europa.settings.animations.window-movement.enable`
+## `programs.tethum.settings.animations.window-movement.enable`
 - type: `boolean`
 - default: `true`
 
 
-## `programs.europa.settings.animations.window-movement.kind`
+## `programs.tethum.settings.animations.window-movement.kind`
 - type: `null or`[`<animation-kind>`](#animation-kind)
 - default: `null`
 
 
-<!-- programs.europa.settings.animations.window-open -->
+<!-- programs.tethum.settings.animations.window-open -->
 
-## `programs.europa.settings.animations.window-open.custom-shader`
+## `programs.tethum.settings.animations.window-open.custom-shader`
 - type: `null or string`
 - default: `null`
 
@@ -2207,19 +2207,19 @@ For example, set it to `builtins.readFile ./window-open.glsl` to use a shader fr
 See: https://github.com/YaLTeR/niri/wiki/Configuration:-Animations#custom-shader
 
 
-## `programs.europa.settings.animations.window-open.enable`
+## `programs.tethum.settings.animations.window-open.enable`
 - type: `boolean`
 - default: `true`
 
 
-## `programs.europa.settings.animations.window-open.kind`
+## `programs.tethum.settings.animations.window-open.kind`
 - type: `null or`[`<animation-kind>`](#animation-kind)
 - default: `null`
 
 
-<!-- programs.europa.settings.animations.window-resize -->
+<!-- programs.tethum.settings.animations.window-resize -->
 
-## `programs.europa.settings.animations.window-resize.custom-shader`
+## `programs.tethum.settings.animations.window-resize.custom-shader`
 - type: `null or string`
 - default: `null`
 
@@ -2230,24 +2230,24 @@ For example, set it to `builtins.readFile ./window-resize.glsl` to use a shader 
 See: https://github.com/YaLTeR/niri/wiki/Configuration:-Animations#custom-shader
 
 
-## `programs.europa.settings.animations.window-resize.enable`
+## `programs.tethum.settings.animations.window-resize.enable`
 - type: `boolean`
 - default: `true`
 
 
-## `programs.europa.settings.animations.window-resize.kind`
+## `programs.tethum.settings.animations.window-resize.kind`
 - type: `null or`[`<animation-kind>`](#animation-kind)
 - default: `null`
 
 
-<!-- programs.europa.settings.animations.workspace-switch -->
+<!-- programs.tethum.settings.animations.workspace-switch -->
 
-## `programs.europa.settings.animations.workspace-switch.enable`
+## `programs.tethum.settings.animations.workspace-switch.enable`
 - type: `boolean`
 - default: `true`
 
 
-## `programs.europa.settings.animations.workspace-switch.kind`
+## `programs.tethum.settings.animations.workspace-switch.kind`
 - type: `null or`[`<animation-kind>`](#animation-kind)
 - default: `null`
 
@@ -2288,34 +2288,34 @@ Arguments to the easing curve. `cubic-bezier` requires 4 arguments, all others d
 - type: `signed integer`
 
 
-## `programs.europa.settings.gestures.dnd-edge-view-scroll`
+## `programs.tethum.settings.gestures.dnd-edge-view-scroll`
 
 
 When dragging a window to the left or right edge of the screen, the view will start scrolling in that direction.
 
 
-## `programs.europa.settings.gestures.dnd-edge-view-scroll.delay-ms`
+## `programs.tethum.settings.gestures.dnd-edge-view-scroll.delay-ms`
 - type: `null or signed integer`
 - default: `null`
 
 The delay in milliseconds before the view starts scrolling.
 
 
-## `programs.europa.settings.gestures.dnd-edge-view-scroll.max-speed`
+## `programs.tethum.settings.gestures.dnd-edge-view-scroll.max-speed`
 - type: `null or floating point number or signed integer`
 - default: `null`
 
 When the cursor is at boundary of the trigger width, the view will not be scrolling. Moving the mouse further away from the boundary and closer to the egde will linearly increase the scrolling speed, until the mouse is pressed against the edge of the screen, at which point the view will scroll at this speed. The speed is measured in logical pixels per second.
 
 
-## `programs.europa.settings.gestures.dnd-edge-view-scroll.trigger-width`
+## `programs.tethum.settings.gestures.dnd-edge-view-scroll.trigger-width`
 - type: `null or floating point number or signed integer`
 - default: `null`
 
 The width of the edge of the screen where dragging a window will scroll the view.
 
 
-## `programs.europa.settings.gestures.dnd-edge-workspace-switch`
+## `programs.tethum.settings.gestures.dnd-edge-workspace-switch`
 
 
 In the overview, when dragging a window to the top or bottom edge of the screen, view will start scrolling in that direction.
@@ -2323,38 +2323,38 @@ In the overview, when dragging a window to the top or bottom edge of the screen,
 This does not happen when the overview is not open.
 
 
-## `programs.europa.settings.gestures.dnd-edge-workspace-switch.delay-ms`
+## `programs.tethum.settings.gestures.dnd-edge-workspace-switch.delay-ms`
 - type: `null or signed integer`
 - default: `null`
 
 The delay in milliseconds before the view starts scrolling.
 
 
-## `programs.europa.settings.gestures.dnd-edge-workspace-switch.max-speed`
+## `programs.tethum.settings.gestures.dnd-edge-workspace-switch.max-speed`
 - type: `null or floating point number or signed integer`
 - default: `null`
 
 When the cursor is at boundary of the trigger height, the view will not be scrolling. Moving the mouse further away from the boundary and closer to the egde will linearly increase the scrolling speed, until the mouse is pressed against the edge of the screen, at which point the view will scroll at this speed. The speed is measured in logical pixels per second.
 
 
-## `programs.europa.settings.gestures.dnd-edge-workspace-switch.trigger-height`
+## `programs.tethum.settings.gestures.dnd-edge-workspace-switch.trigger-height`
 - type: `null or floating point number or signed integer`
 - default: `null`
 
 The height of the edge of the screen where dragging a window will scroll the view.
 
 
-## `programs.europa.settings.gestures.hot-corners.enable`
+## `programs.tethum.settings.gestures.hot-corners.enable`
 - type: `boolean`
 - default: `true`
 
 Put your mouse at the very top-left corner of a monitor to toggle the overview. Also works during drag-and-dropping something.
 
 
-## `programs.europa.settings.environment`
+## `programs.tethum.settings.environment`
 - type: `attribute set of (null or string)`
 
-Environment variables to set for processes spawned by europa.
+Environment variables to set for processes spawned by tethum.
 
 If an environment variable is already set in the environment, then it will be overridden by the value set here.
 
@@ -2364,7 +2364,7 @@ Examples:
 
 ```nix
 {
-  programs.europa.settings.environment = {
+  programs.tethum.settings.environment = {
     QT_QPA_PLATFORM = "wayland";
     DISPLAY = null;
   };
@@ -2373,29 +2373,29 @@ Examples:
 
 
 
-## `programs.europa.settings.window-rules`
+## `programs.tethum.settings.window-rules`
 - type: `list of (window rule)`
 
 Window rules.
 
-A window rule will match based on [`window-rules.*.matches`](#programseuropasettingswindow-rulesmatches) and [`window-rules.*.excludes`](#programseuropasettingswindow-rulesexcludes). Both of these are lists of "match rules".
+A window rule will match based on [`window-rules.*.matches`](#programstethumsettingswindow-rulesmatches) and [`window-rules.*.excludes`](#programstethumsettingswindow-rulesexcludes). Both of these are lists of "match rules".
 
 A given match rule can match based on one of several fields. For a given match rule to "match" a window, it must match on all fields.
 
 - The `title` field, when non-null, is a regular expression. It will match a window if the client has set a title and its title matches the regular expression.
 - The `app-id` field, when non-null, is a regular expression. It will match a window if the client has set an app id and its app id matches the regular expression.
-- The `at-startup` field, when non-null, will match a window based on whether it was opened within the first 60 seconds of europa starting up.
+- The `at-startup` field, when non-null, will match a window based on whether it was opened within the first 60 seconds of tethum starting up.
 - If a field is null, it will always match.
 
 
 For a given window rule to match a window, the above logic is employed to determine whether any given match rule matches, and the interactions between the match rules decide whether the window rule as a whole will match. For a given window rule:
 
-- A given window is "considered" if any of the match rules in [`window-rules.*.matches`](#programseuropasettingswindow-rulesmatches) successfully match this window. If all of the match rules do not match this window, then that window will never match this window rule.
-- If [`window-rules.*.matches`](#programseuropasettingswindow-rulesmatches) contains no match rules, it will match any window and "consider" it for this window rule.
-- If a given window is "considered" for this window rule according to the above rules, the selection can be further refined with [`window-rules.*.excludes`](#programseuropasettingswindow-rulesexcludes). If any of the match rules in `excludes` match this window, it will be rejected and this window rule will not match the given window.
+- A given window is "considered" if any of the match rules in [`window-rules.*.matches`](#programstethumsettingswindow-rulesmatches) successfully match this window. If all of the match rules do not match this window, then that window will never match this window rule.
+- If [`window-rules.*.matches`](#programstethumsettingswindow-rulesmatches) contains no match rules, it will match any window and "consider" it for this window rule.
+- If a given window is "considered" for this window rule according to the above rules, the selection can be further refined with [`window-rules.*.excludes`](#programstethumsettingswindow-rulesexcludes). If any of the match rules in `excludes` match this window, it will be rejected and this window rule will not match the given window.
 
 
-That is, a given window rule will apply to a given window if any of the entries in [`window-rules.*.matches`](#programseuropasettingswindow-rulesmatches) match that window (or there are none), AND none of the entries in [`window-rules.*.excludes`](#programseuropasettingswindow-rulesexcludes) match that window.
+That is, a given window rule will apply to a given window if any of the entries in [`window-rules.*.matches`](#programstethumsettingswindow-rulesmatches) match that window (or there are none), AND none of the entries in [`window-rules.*.excludes`](#programstethumsettingswindow-rulesexcludes) match that window.
 
 All fields of a window rule can be set to null, which represents that the field shall have no effect on the window (and in general, the client is allowed to choose the initial value).
 
@@ -2414,17 +2414,17 @@ The "final value" of a field is simply its value at the end of this process. Tha
 If the final value of a given field is null, then it usually means that the client gets to decide. For more information, see the documentation for each field.
 
 
-## `programs.europa.settings.window-rules.*.matches`
+## `programs.tethum.settings.window-rules.*.matches`
 - type: `list of (match rule)`
 
 A list of rules to match windows.
 
-If any of these rules match a window (or there are none), that window rule will be considered for this window. It can still be rejected by [`window-rules.*.excludes`](#programseuropasettingswindow-rulesexcludes)
+If any of these rules match a window (or there are none), that window rule will be considered for this window. It can still be rejected by [`window-rules.*.excludes`](#programstethumsettingswindow-rulesexcludes)
 
 If all of the rules do not match a window, then this window rule will not apply to that window.
 
 
-## `programs.europa.settings.window-rules.*.matches.*.app-id`
+## `programs.tethum.settings.window-rules.*.matches.*.app-id`
 - type: `null or regular expression` (where `regular expression` is a `string`)
 - default: `null`
 
@@ -2433,7 +2433,7 @@ A regular expression to match against the app id of the window.
 When non-null, for this field to match a window, a client must set the app id of its window and the app id must match this regex.
 
 
-## `programs.europa.settings.window-rules.*.matches.*.title`
+## `programs.tethum.settings.window-rules.*.matches.*.title`
 - type: `null or regular expression` (where `regular expression` is a `string`)
 - default: `null`
 
@@ -2442,7 +2442,7 @@ A regular expression to match against the title of the window.
 When non-null, for this field to match a window, a client must set the title of its window and the title must match this regex.
 
 
-## `programs.europa.settings.window-rules.*.matches.*.is-active`
+## `programs.tethum.settings.window-rules.*.matches.*.is-active`
 - type: `null or boolean`
 - default: `null`
 
@@ -2451,7 +2451,7 @@ When non-null, for this field to match a window, the value must match whether th
 Every monitor has up to one active window, and `is-active=true` will match the active window on each monitor. A monitor can have zero active windows if no windows are open on it. There can never be more than one active window on a monitor.
 
 
-## `programs.europa.settings.window-rules.*.matches.*.is-active-in-column`
+## `programs.tethum.settings.window-rules.*.matches.*.is-active-in-column`
 - type: `null or boolean`
 - default: `null`
 
@@ -2462,14 +2462,14 @@ Every column has exactly one active-in-column window. If it is the active column
 The active-in-column window is the window that was last focused in that column. When you switch focus to a column, the active-in-column window will be the new focused window.
 
 
-## `programs.europa.settings.window-rules.*.matches.*.is-floating`
+## `programs.tethum.settings.window-rules.*.matches.*.is-floating`
 - type: `null or boolean`
 - default: `null`
 
 When not-null, for this field to match a window, the value must match whether the window is floating (true) or tiled (false).
 
 
-## `programs.europa.settings.window-rules.*.matches.*.is-focused`
+## `programs.tethum.settings.window-rules.*.matches.*.is-focused`
 - type: `null or boolean`
 - default: `null`
 
@@ -2480,7 +2480,7 @@ A note on terminology used here: a window is actually a toplevel surface, and a 
 For a window to be focused, its surface must be focused. There is up to one focused surface, and it is the surface that can receive keyboard input. There can never be more than one focused surface. There can be zero focused surfaces if and only if there are zero surfaces. The focused surface does *not* have to be a toplevel surface. It can also be a layer-shell surface. In that case, there is a surface with keyboard focus but no *window* with keyboard focus.
 
 
-## `programs.europa.settings.window-rules.*.matches.*.is-urgent`
+## `programs.tethum.settings.window-rules.*.matches.*.is-urgent`
 - type: `null or boolean`
 - default: `null`
 
@@ -2489,31 +2489,31 @@ When non-null, for this field to match a window, the value must match whether th
 A window can request attention by sending an XDG activation request. Such a request can be associated with an input event (e.g. in response to you clicking a notification), in which case it will be focused right away. It can also request attention without an input event, in which case it will simply be marked as "urgent". An urgent state doesn't do anything by itself, but it can be matched on to apply a window rule only to such windows.
 
 
-## `programs.europa.settings.window-rules.*.matches.*.is-window-cast-target`
+## `programs.tethum.settings.window-rules.*.matches.*.is-window-cast-target`
 - type: `null or boolean`
 - default: `null`
 
 When non-null, matches based on whether the window is being targeted by a window cast.
 
 
-## `programs.europa.settings.window-rules.*.matches.*.at-startup`
+## `programs.tethum.settings.window-rules.*.matches.*.at-startup`
 - type: `null or boolean`
 - default: `null`
 
-When true, this rule will match windows opened within the first 60 seconds of europa starting up. When false, this rule will match windows opened *more than* 60 seconds after europa started up. This is useful for applying different rules to windows opened from [`spawn-at-startup`](#programseuropasettingsspawn-at-startup) versus those opened later.
+When true, this rule will match windows opened within the first 60 seconds of tethum starting up. When false, this rule will match windows opened *more than* 60 seconds after tethum started up. This is useful for applying different rules to windows opened from [`spawn-at-startup`](#programstethumsettingsspawn-at-startup) versus those opened later.
 
 
-## `programs.europa.settings.window-rules.*.excludes`
+## `programs.tethum.settings.window-rules.*.excludes`
 - type: `list of (match rule)`
 
 A list of rules to exclude windows.
 
-If any of these rules match a window, then this window rule will not apply to that window, even if it matches one of the rules in [`window-rules.*.matches`](#programseuropasettingswindow-rulesmatches)
+If any of these rules match a window, then this window rule will not apply to that window, even if it matches one of the rules in [`window-rules.*.matches`](#programstethumsettingswindow-rulesmatches)
 
-If none of these rules match a window, then this window rule will not be rejected. It will apply to that window if and only if it matches one of the rules in [`window-rules.*.matches`](#programseuropasettingswindow-rulesmatches)
+If none of these rules match a window, then this window rule will not be rejected. It will apply to that window if and only if it matches one of the rules in [`window-rules.*.matches`](#programstethumsettingswindow-rulesmatches)
 
 
-## `programs.europa.settings.window-rules.*.excludes.*.app-id`
+## `programs.tethum.settings.window-rules.*.excludes.*.app-id`
 - type: `null or regular expression` (where `regular expression` is a `string`)
 - default: `null`
 
@@ -2522,7 +2522,7 @@ A regular expression to match against the app id of the window.
 When non-null, for this field to match a window, a client must set the app id of its window and the app id must match this regex.
 
 
-## `programs.europa.settings.window-rules.*.excludes.*.title`
+## `programs.tethum.settings.window-rules.*.excludes.*.title`
 - type: `null or regular expression` (where `regular expression` is a `string`)
 - default: `null`
 
@@ -2531,7 +2531,7 @@ A regular expression to match against the title of the window.
 When non-null, for this field to match a window, a client must set the title of its window and the title must match this regex.
 
 
-## `programs.europa.settings.window-rules.*.excludes.*.is-active`
+## `programs.tethum.settings.window-rules.*.excludes.*.is-active`
 - type: `null or boolean`
 - default: `null`
 
@@ -2540,7 +2540,7 @@ When non-null, for this field to match a window, the value must match whether th
 Every monitor has up to one active window, and `is-active=true` will match the active window on each monitor. A monitor can have zero active windows if no windows are open on it. There can never be more than one active window on a monitor.
 
 
-## `programs.europa.settings.window-rules.*.excludes.*.is-active-in-column`
+## `programs.tethum.settings.window-rules.*.excludes.*.is-active-in-column`
 - type: `null or boolean`
 - default: `null`
 
@@ -2551,14 +2551,14 @@ Every column has exactly one active-in-column window. If it is the active column
 The active-in-column window is the window that was last focused in that column. When you switch focus to a column, the active-in-column window will be the new focused window.
 
 
-## `programs.europa.settings.window-rules.*.excludes.*.is-floating`
+## `programs.tethum.settings.window-rules.*.excludes.*.is-floating`
 - type: `null or boolean`
 - default: `null`
 
 When not-null, for this field to match a window, the value must match whether the window is floating (true) or tiled (false).
 
 
-## `programs.europa.settings.window-rules.*.excludes.*.is-focused`
+## `programs.tethum.settings.window-rules.*.excludes.*.is-focused`
 - type: `null or boolean`
 - default: `null`
 
@@ -2569,7 +2569,7 @@ A note on terminology used here: a window is actually a toplevel surface, and a 
 For a window to be focused, its surface must be focused. There is up to one focused surface, and it is the surface that can receive keyboard input. There can never be more than one focused surface. There can be zero focused surfaces if and only if there are zero surfaces. The focused surface does *not* have to be a toplevel surface. It can also be a layer-shell surface. In that case, there is a surface with keyboard focus but no *window* with keyboard focus.
 
 
-## `programs.europa.settings.window-rules.*.excludes.*.is-urgent`
+## `programs.tethum.settings.window-rules.*.excludes.*.is-urgent`
 - type: `null or boolean`
 - default: `null`
 
@@ -2578,56 +2578,56 @@ When non-null, for this field to match a window, the value must match whether th
 A window can request attention by sending an XDG activation request. Such a request can be associated with an input event (e.g. in response to you clicking a notification), in which case it will be focused right away. It can also request attention without an input event, in which case it will simply be marked as "urgent". An urgent state doesn't do anything by itself, but it can be matched on to apply a window rule only to such windows.
 
 
-## `programs.europa.settings.window-rules.*.excludes.*.is-window-cast-target`
+## `programs.tethum.settings.window-rules.*.excludes.*.is-window-cast-target`
 - type: `null or boolean`
 - default: `null`
 
 When non-null, matches based on whether the window is being targeted by a window cast.
 
 
-## `programs.europa.settings.window-rules.*.excludes.*.at-startup`
+## `programs.tethum.settings.window-rules.*.excludes.*.at-startup`
 - type: `null or boolean`
 - default: `null`
 
-When true, this rule will match windows opened within the first 60 seconds of europa starting up. When false, this rule will match windows opened *more than* 60 seconds after europa started up. This is useful for applying different rules to windows opened from [`spawn-at-startup`](#programseuropasettingsspawn-at-startup) versus those opened later.
+When true, this rule will match windows opened within the first 60 seconds of tethum starting up. When false, this rule will match windows opened *more than* 60 seconds after tethum started up. This is useful for applying different rules to windows opened from [`spawn-at-startup`](#programstethumsettingsspawn-at-startup) versus those opened later.
 
 
-## `programs.europa.settings.window-rules.*.default-column-display`
+## `programs.tethum.settings.window-rules.*.default-column-display`
 - type: `null or one of "normal", "tabbed"`
 - default: `null`
 
 When this window is inserted into the tiling layout such that a new column is created (e.g. when it is first opened, when it is expelled from an existing column, when it's moved to a new workspace, etc), this setting controls the default display mode of the column.
 
-If the final value of this field is null, then the default display mode is taken from [`layout.default-column-display`](#programseuropasettingslayoutdefault-column-display).
+If the final value of this field is null, then the default display mode is taken from [`layout.default-column-display`](#programstethumsettingslayoutdefault-column-display).
 
 
-## `programs.europa.settings.window-rules.*.default-column-width`
+## `programs.tethum.settings.window-rules.*.default-column-width`
 - type: `null or {} or attribute-tagged union with choices: fixed, proportion`
 - default: `null`
 
 The default width for new columns.
 
-If the final value of this option is null, it default to [`layout.default-column-width`](#programseuropasettingslayoutdefault-column-width)
+If the final value of this option is null, it default to [`layout.default-column-width`](#programstethumsettingslayoutdefault-column-width)
 
-If the final value option is not null, then its value will take priority over [`layout.default-column-width`](#programseuropasettingslayoutdefault-column-width) for windows matching this rule.
+If the final value option is not null, then its value will take priority over [`layout.default-column-width`](#programstethumsettingslayoutdefault-column-width) for windows matching this rule.
 
 An empty attrset `{}` is not the same as null. When this is set to an empty attrset `{}`, windows will get to decide their initial width. When set to null, it represents that this particular window rule has no effect on the default width (and it should instead be taken from an earlier rule or the global default).
 
 
 
-## `programs.europa.settings.window-rules.*.default-column-width.fixed`
+## `programs.tethum.settings.window-rules.*.default-column-width.fixed`
 - type: `signed integer`
 
 The width of the column in logical pixels
 
 
-## `programs.europa.settings.window-rules.*.default-column-width.proportion`
+## `programs.tethum.settings.window-rules.*.default-column-width.proportion`
 - type: `floating point number`
 
 The width of the column as a proportion of the screen's width
 
 
-## `programs.europa.settings.window-rules.*.default-window-height`
+## `programs.tethum.settings.window-rules.*.default-window-height`
 - type: `null or {} or attribute-tagged union with choices: fixed, proportion`
 - default: `null`
 
@@ -2644,19 +2644,19 @@ If the final value of this option is an empty attrset `{}`, then the client gets
 If the final value of this option is not an empty attrset `{}`, and the window spawns as floating, then the window will be created with the specified height.
 
 
-## `programs.europa.settings.window-rules.*.default-window-height.fixed`
+## `programs.tethum.settings.window-rules.*.default-window-height.fixed`
 - type: `signed integer`
 
 The height of the window in logical pixels
 
 
-## `programs.europa.settings.window-rules.*.default-window-height.proportion`
+## `programs.tethum.settings.window-rules.*.default-window-height.proportion`
 - type: `floating point number`
 
 The height of the window as a proportion of the screen's height
 
 
-## `programs.europa.settings.window-rules.*.open-floating`
+## `programs.tethum.settings.window-rules.*.open-floating`
 - type: `null or boolean`
 - default: `null`
 
@@ -2666,10 +2666,10 @@ If the final value of this field is true, then this window will always be forced
 
 If the final value of this field is false, then this window is never allowed to open as floating.
 
-If the final value of this field is null, then europa will decide whether to open the window as floating or as tiled.
+If the final value of this field is null, then tethum will decide whether to open the window as floating or as tiled.
 
 
-## `programs.europa.settings.window-rules.*.open-focused`
+## `programs.tethum.settings.window-rules.*.open-focused`
 - type: `null or boolean`
 - default: `null`
 
@@ -2688,7 +2688,7 @@ If the final value of this field is null, then the window will be focused based 
 If the final value of this field is not null, all of the above is ignored. Whether the window provides an activation token or not, doesn't matter. The window will be focused if and only if this field is true. If it is false, the window will not be focused, even if it provides a valid activation token.
 
 
-## `programs.europa.settings.window-rules.*.open-fullscreen`
+## `programs.tethum.settings.window-rules.*.open-fullscreen`
 - type: `null or boolean`
 - default: `null`
 
@@ -2701,7 +2701,7 @@ If the final value of this field is false, then this window is never allowed to 
 If the final value of this field is null, then the client gets to decide if this window will open in fullscreen.
 
 
-## `programs.europa.settings.window-rules.*.open-maximized`
+## `programs.tethum.settings.window-rules.*.open-maximized`
 - type: `null or boolean`
 - default: `null`
 
@@ -2712,7 +2712,7 @@ If the final value of this field is null or false, then the window will not open
 If the final value of this field is true, then the window will open in a maximized column.
 
 
-## `programs.europa.settings.window-rules.*.open-on-output`
+## `programs.tethum.settings.window-rules.*.open-on-output`
 - type: `null or string`
 - default: `null`
 
@@ -2723,7 +2723,7 @@ If final value of this field is an output that exists, the new window will open 
 If the final value is an output that does not exist, or it is null, then the window opens on the currently focused output.
 
 
-## `programs.europa.settings.window-rules.*.open-on-workspace`
+## `programs.tethum.settings.window-rules.*.open-on-workspace`
 - type: `null or string`
 - default: `null`
 
@@ -2734,34 +2734,34 @@ If the final value of this field is a named workspace that exists, the window wi
 If the final value of this is a named workspace that does not exist, or it is null, the window opens on the currently focused workspace.
 
 
-## `programs.europa.settings.window-rules.*.background-effect`
+## `programs.tethum.settings.window-rules.*.background-effect`
 - type: `null or (submodule)`
 - default: `null`
 
 Background effect for this surface: whether to blur behind it, and whether to see through (xray). Unset means "when the surface asks for it".
 
 
-## `programs.europa.settings.window-rules.*.background-effect.blur`
+## `programs.tethum.settings.window-rules.*.background-effect.blur`
 - type: `null or boolean`
 - default: `null`
 
 
-## `programs.europa.settings.window-rules.*.background-effect.noise`
+## `programs.tethum.settings.window-rules.*.background-effect.noise`
 - type: `null or floating point number or signed integer`
 - default: `null`
 
 
-## `programs.europa.settings.window-rules.*.background-effect.saturation`
+## `programs.tethum.settings.window-rules.*.background-effect.saturation`
 - type: `null or floating point number or signed integer`
 - default: `null`
 
 
-## `programs.europa.settings.window-rules.*.background-effect.xray`
+## `programs.tethum.settings.window-rules.*.background-effect.xray`
 - type: `null or boolean`
 - default: `null`
 
 
-## `programs.europa.settings.window-rules.*.block-out-from`
+## `programs.tethum.settings.window-rules.*.block-out-from`
 - type: `null or one of "screencast", "screen-capture"`
 - default: `null`
 
@@ -2775,11 +2775,11 @@ Some of this may be obvious, but in general, these invariants *should* hold true
 - a `block-out-from` window is *not* supposed to be blocked from screenshots (because usually these are not broadcasted live, and you generally know what you're taking a screenshot of)
 
 
-There are three methods of screencapture in europa:
+There are three methods of screencapture in tethum:
 
 1. The `org.freedesktop.portal.ScreenCast` interface, which is used by tools like OBS primarily to capture video. When `block-out-from = "screencast";` or `block-out-from = "screen-capture";`, this window is blocked out from the screencast portal, and will not be visible to screencasting software making use of the screencast portal.
 1. The `wlr-screencopy` protocol, which is used by tools like `grim` primarily to capture screenshots. When `block-out-from = "screencast";`, this protocol is not affected and tools like `grim` can still capture the window just fine. This is because you may still want to take a screenshot of such windows. However, some screenshot tools display a fullscreen overlay with a frozen image of the screen, and then capture that. This overlay is *not* blocked out in the same way, and may leak the window contents to an active screencast. When `block-out-from = "screen-capture";`, this window is blocked out from `wlr-screencopy` and thus will never leak in such a case, but of course it will always be blocked out from screenshots and (sometimes) the physical screen.
-1. The built in `screenshot` action, implemented in europa itself. This tool works similarly to those based on `wlr-screencopy`, but being a part of the compositor gets superpowers regarding secrecy of window contents. Its frozen overlay will never leak window contents to an active screencast, because information of blocked windows and can be distinguished for the physical output and screencasts. `block-out-from` does not affect the built in screenshot tool at all, and you can always take a screenshot of any window.
+1. The built in `screenshot` action, implemented in tethum itself. This tool works similarly to those based on `wlr-screencopy`, but being a part of the compositor gets superpowers regarding secrecy of window contents. Its frozen overlay will never leak window contents to an active screencast, because information of blocked windows and can be distinguished for the physical output and screencasts. `block-out-from` does not affect the built in screenshot tool at all, and you can always take a screenshot of any window.
 
 
 | `block-out-from` | can `ScreenCast`? | can `screencopy`? | can `screenshot`? |
@@ -2814,113 +2814,113 @@ There are three methods of screencapture in europa:
 Essentially, use `block-out-from = "screen-capture";` if you want to be sure that the window is never visible to any external tool no matter what; or use `block-out-from = "screencast";` if you want to be able to capture screenshots of the window without its contents normally being visible in a screencast. (at the risk of some tools still leaking the window contents, see above)
 
 
-## `programs.europa.settings.window-rules.*.border`
+## `programs.tethum.settings.window-rules.*.border`
 
 
-See [`layout.border`](#programseuropasettingslayoutborder).
+See [`layout.border`](#programstethumsettingslayoutborder).
 
 
-## `programs.europa.settings.window-rules.*.border.enable`
+## `programs.tethum.settings.window-rules.*.border.enable`
 - type: `null or boolean`
 - default: `null`
 
 Whether to enable the border.
 
 
-## `programs.europa.settings.window-rules.*.border.width`
+## `programs.tethum.settings.window-rules.*.border.width`
 - type: `null or floating point number or signed integer`
 - default: `null`
 
 The width of the border drawn around each matched window.
 
 
-## `programs.europa.settings.window-rules.*.border.active`
+## `programs.tethum.settings.window-rules.*.border.active`
 - type: `null or`[`<decoration>`](#decoration)
 - default: `null`
 
 The color of the border for the window that has keyboard focus.
 
 
-## `programs.europa.settings.window-rules.*.border.inactive`
+## `programs.tethum.settings.window-rules.*.border.inactive`
 - type: `null or`[`<decoration>`](#decoration)
 - default: `null`
 
 The color of the border for windows that do not have keyboard focus.
 
 
-## `programs.europa.settings.window-rules.*.border.urgent`
+## `programs.tethum.settings.window-rules.*.border.urgent`
 - type: `null or`[`<decoration>`](#decoration)
 - default: `null`
 
 The color of the border for windows that are requesting attention.
 
 
-## `programs.europa.settings.window-rules.*.clip-to-geometry`
+## `programs.tethum.settings.window-rules.*.clip-to-geometry`
 - type: `null or boolean`
 - default: `null`
 
 Whether to clip the window to its visual geometry, i.e. whether the corner radius should be applied to the window surface itself or just the decorations.
 
 
-## `programs.europa.settings.window-rules.*.draw-border-with-background`
+## `programs.tethum.settings.window-rules.*.draw-border-with-background`
 - type: `null or boolean`
 - default: `null`
 
 Whether to draw the focus ring and border with a background.
 
-Normally, for windows with server-side decorations, europa will draw an actual border around them, because it knows they will be rectangular.
+Normally, for windows with server-side decorations, tethum will draw an actual border around them, because it knows they will be rectangular.
 
-Because client-side decorations can take on arbitrary shapes, most notably including rounded corners, europa cannot really know the "correct" place to put a border, so for such windows it will draw a solid rectangle behind them instead.
+Because client-side decorations can take on arbitrary shapes, most notably including rounded corners, tethum cannot really know the "correct" place to put a border, so for such windows it will draw a solid rectangle behind them instead.
 
 For most windows, this looks okay. At worst, you have some uneven/jagged borders, instead of a gaping hole in the region outside of the corner radius of the window but inside its bounds.
 
 If you wish to make windows sucha s your terminal transparent, and they use CSD, this is very undesirable. Instead of showing your wallpaper, you'll get a solid rectangle.
 
-You can set this option per window to override europa's default behaviour, and instruct it to omit the border background for CSD windows. You can also explicitly enable it for SSD windows.
+You can set this option per window to override tethum's default behaviour, and instruct it to omit the border background for CSD windows. You can also explicitly enable it for SSD windows.
 
 
-## `programs.europa.settings.window-rules.*.focus-ring`
+## `programs.tethum.settings.window-rules.*.focus-ring`
 
 
-See [`layout.focus-ring`](#programseuropasettingslayoutfocus-ring).
+See [`layout.focus-ring`](#programstethumsettingslayoutfocus-ring).
 
 
-## `programs.europa.settings.window-rules.*.focus-ring.enable`
+## `programs.tethum.settings.window-rules.*.focus-ring.enable`
 - type: `null or boolean`
 - default: `null`
 
 Whether to enable the focus ring.
 
 
-## `programs.europa.settings.window-rules.*.focus-ring.width`
+## `programs.tethum.settings.window-rules.*.focus-ring.width`
 - type: `null or floating point number or signed integer`
 - default: `null`
 
 The width of the focus ring drawn around each matched window with focus.
 
 
-## `programs.europa.settings.window-rules.*.focus-ring.active`
+## `programs.tethum.settings.window-rules.*.focus-ring.active`
 - type: `null or`[`<decoration>`](#decoration)
 - default: `null`
 
 The color of the focus ring for the window that has keyboard focus.
 
 
-## `programs.europa.settings.window-rules.*.focus-ring.inactive`
+## `programs.tethum.settings.window-rules.*.focus-ring.inactive`
 - type: `null or`[`<decoration>`](#decoration)
 - default: `null`
 
 The color of the focus ring for windows that do not have keyboard focus.
 
 
-## `programs.europa.settings.window-rules.*.focus-ring.urgent`
+## `programs.tethum.settings.window-rules.*.focus-ring.urgent`
 - type: `null or`[`<decoration>`](#decoration)
 - default: `null`
 
 The color of the focus ring for windows that are requesting attention.
 
 
-## `programs.europa.settings.window-rules.*.geometry-corner-radius`
+## `programs.tethum.settings.window-rules.*.geometry-corner-radius`
 - type: `null or (submodule)`
 - default: `null`
 
@@ -2928,26 +2928,26 @@ The corner radii of the window decorations (border, focus ring, and shadow) in l
 
 By default, the actual window surface will be unaffected by this.
 
-Set [`window-rules.*.clip-to-geometry`](#programseuropasettingswindow-rulesclip-to-geometry) to true to clip the window to its visual geometry, i.e. apply the corner radius to the window surface itself.
+Set [`window-rules.*.clip-to-geometry`](#programstethumsettingswindow-rulesclip-to-geometry) to true to clip the window to its visual geometry, i.e. apply the corner radius to the window surface itself.
 
 
-## `programs.europa.settings.window-rules.*.geometry-corner-radius.bottom-left`
+## `programs.tethum.settings.window-rules.*.geometry-corner-radius.bottom-left`
 - type: `floating point number`
 
 
-## `programs.europa.settings.window-rules.*.geometry-corner-radius.bottom-right`
+## `programs.tethum.settings.window-rules.*.geometry-corner-radius.bottom-right`
 - type: `floating point number`
 
 
-## `programs.europa.settings.window-rules.*.geometry-corner-radius.top-left`
+## `programs.tethum.settings.window-rules.*.geometry-corner-radius.top-left`
 - type: `floating point number`
 
 
-## `programs.europa.settings.window-rules.*.geometry-corner-radius.top-right`
+## `programs.tethum.settings.window-rules.*.geometry-corner-radius.top-right`
 - type: `floating point number`
 
 
-## `programs.europa.settings.window-rules.*.inhibit-shortcuts`
+## `programs.tethum.settings.window-rules.*.inhibit-shortcuts`
 - type: `null or boolean`
 - default: `null`
 
@@ -2960,40 +2960,40 @@ While the window is focused, all binds with the default `allow-inhibiting=true` 
 Setting this to `false` also overrides an inhibitor the app requests for itself through the `zwp_keyboard_shortcuts_inhibit_manager_v1` protocol. That is what makes compositor binds work in apps that grab shortcuts for their own hotkeys, like Discord, browsers and games.
 
 
-## `programs.europa.settings.window-rules.*.opacity`
+## `programs.tethum.settings.window-rules.*.opacity`
 - type: `null or floating point number`
 - default: `null`
 
 The opacity of the window, ranging from 0 to 1.
 
-If the final value of this field is null, europa will fall back to a value of 1.
+If the final value of this field is null, tethum will fall back to a value of 1.
 
 Note that this is applied in addition to the opacity set by the client. Setting this to a semitransparent value on a window that is already semitransparent will make it even more transparent.
 
 
-<!-- programs.europa.settings.window-rules.*.shadow -->
+<!-- programs.tethum.settings.window-rules.*.shadow -->
 
-## `programs.europa.settings.window-rules.*.shadow.color`
+## `programs.tethum.settings.window-rules.*.shadow.color`
 - type: `null or string`
 - default: `null`
 
 
-## `programs.europa.settings.window-rules.*.shadow.draw-behind-window`
+## `programs.tethum.settings.window-rules.*.shadow.draw-behind-window`
 - type: `null or boolean`
 - default: `null`
 
 
-## `programs.europa.settings.window-rules.*.shadow.enable`
+## `programs.tethum.settings.window-rules.*.shadow.enable`
 - type: `null or boolean`
 - default: `null`
 
 
-## `programs.europa.settings.window-rules.*.shadow.inactive-color`
+## `programs.tethum.settings.window-rules.*.shadow.inactive-color`
 - type: `null or string`
 - default: `null`
 
 
-## `programs.europa.settings.window-rules.*.shadow.offset`
+## `programs.tethum.settings.window-rules.*.shadow.offset`
 - type: `null or (submodule)`
 - default: `null`
 
@@ -3002,15 +3002,15 @@ The offset of the shadow from the window, measured in logical pixels.
 This behaves like a [CSS box-shadow offset](https://developer.mozilla.org/en-US/docs/Web/CSS/box-shadow#syntax)
 
 
-## `programs.europa.settings.window-rules.*.shadow.offset.x`
+## `programs.tethum.settings.window-rules.*.shadow.offset.x`
 - type: `floating point number or signed integer`
 
 
-## `programs.europa.settings.window-rules.*.shadow.offset.y`
+## `programs.tethum.settings.window-rules.*.shadow.offset.y`
 - type: `floating point number or signed integer`
 
 
-## `programs.europa.settings.window-rules.*.shadow.softness`
+## `programs.tethum.settings.window-rules.*.shadow.softness`
 - type: `null or floating point number or signed integer`
 - default: `null`
 
@@ -3019,7 +3019,7 @@ The softness/size of the shadow, measured in logical pixels.
 This behaves like a [CSS box-shadow blur radius](https://developer.mozilla.org/en-US/docs/Web/CSS/box-shadow#syntax)
 
 
-## `programs.europa.settings.window-rules.*.shadow.spread`
+## `programs.tethum.settings.window-rules.*.shadow.spread`
 - type: `null or floating point number or signed integer`
 - default: `null`
 
@@ -3028,34 +3028,34 @@ The spread of the shadow, measured in logical pixels.
 This behaves like a [CSS box-shadow spread radius](https://developer.mozilla.org/en-US/docs/Web/CSS/box-shadow#syntax)
 
 
-<!-- programs.europa.settings.window-rules.*.tab-indicator -->
+<!-- programs.tethum.settings.window-rules.*.tab-indicator -->
 
-## `programs.europa.settings.window-rules.*.tab-indicator.active`
+## `programs.tethum.settings.window-rules.*.tab-indicator.active`
 - type: `null or`[`<decoration>`](#decoration)
 - default: `null`
 
-See [`layout.tab-indicator.active`](#programseuropasettingslayouttab-indicatoractive).
+See [`layout.tab-indicator.active`](#programstethumsettingslayouttab-indicatoractive).
 
 
-## `programs.europa.settings.window-rules.*.tab-indicator.inactive`
+## `programs.tethum.settings.window-rules.*.tab-indicator.inactive`
 - type: `null or`[`<decoration>`](#decoration)
 - default: `null`
 
-See [`layout.tab-indicator.inactive`](#programseuropasettingslayouttab-indicatorinactive).
+See [`layout.tab-indicator.inactive`](#programstethumsettingslayouttab-indicatorinactive).
 
 
-## `programs.europa.settings.window-rules.*.tab-indicator.urgent`
+## `programs.tethum.settings.window-rules.*.tab-indicator.urgent`
 - type: `null or`[`<decoration>`](#decoration)
 - default: `null`
 
-See [`layout.tab-indicator.urgent`](#programseuropasettingslayouttab-indicatorurgent).
+See [`layout.tab-indicator.urgent`](#programstethumsettingslayouttab-indicatorurgent).
 
 
-## `programs.europa.settings.window-rules.*.max-height`
+## `programs.tethum.settings.window-rules.*.max-height`
 - type: `null or signed integer`
 - default: `null`
 
-Sets the maximum height (in logical pixels) that europa will ever ask this window for.
+Sets the maximum height (in logical pixels) that tethum will ever ask this window for.
 
 Keep in mind that the window itself always has a final say in its size, and may not respect the maximum height set by this option.
 
@@ -3065,34 +3065,34 @@ Also, note that the maximum height is not taken into account when automatically 
 If you manually change the window heights, then max-height will be taken into account and restrict you from making it any taller, as you'd intuitively expect.
 
 
-## `programs.europa.settings.window-rules.*.max-width`
+## `programs.tethum.settings.window-rules.*.max-width`
 - type: `null or signed integer`
 - default: `null`
 
-Sets the maximum width (in logical pixels) that europa will ever ask this window for.
+Sets the maximum width (in logical pixels) that tethum will ever ask this window for.
 
 Keep in mind that the window itself always has a final say in its size, and may not respect the maximum width set by this option.
 
 
-## `programs.europa.settings.window-rules.*.min-height`
+## `programs.tethum.settings.window-rules.*.min-height`
 - type: `null or signed integer`
 - default: `null`
 
-Sets the minimum height (in logical pixels) that europa will ever ask this window for.
+Sets the minimum height (in logical pixels) that tethum will ever ask this window for.
 
 Keep in mind that the window itself always has a final say in its size, and may not respect the minimum height set by this option.
 
 
-## `programs.europa.settings.window-rules.*.min-width`
+## `programs.tethum.settings.window-rules.*.min-width`
 - type: `null or signed integer`
 - default: `null`
 
-Sets the minimum width (in logical pixels) that europa will ever ask this window for.
+Sets the minimum width (in logical pixels) that tethum will ever ask this window for.
 
 Keep in mind that the window itself always has a final say in its size, and may not respect the minimum width set by this option.
 
 
-## `programs.europa.settings.window-rules.*.baba-is-float`
+## `programs.tethum.settings.window-rules.*.baba-is-float`
 - type: `null or boolean`
 - default: `null`
 
@@ -3101,7 +3101,7 @@ Makes your window FLOAT up and down, like in the game Baba Is You.
 Made for April Fools 2025.
 
 
-## `programs.europa.settings.window-rules.*.default-floating-position`
+## `programs.tethum.settings.window-rules.*.default-floating-position`
 - type: `null or (submodule)`
 - default: `null`
 
@@ -3116,57 +3116,57 @@ If a window has already been placed as floating through one of the above methods
 The `x` and `y` fields are the distances from the edge of the screen to the edge of the window, in logical pixels. The `relative-to` field determines which two edges of the window and screen that these distances are measured from.
 
 
-## `programs.europa.settings.window-rules.*.default-floating-position.relative-to`
+## `programs.tethum.settings.window-rules.*.default-floating-position.relative-to`
 - type: `one of "top-left", "top-right", "bottom-left", "bottom-right", "top", "bottom", "left", "right"`
 
 
-## `programs.europa.settings.window-rules.*.default-floating-position.x`
+## `programs.tethum.settings.window-rules.*.default-floating-position.x`
 - type: `floating point number or signed integer`
 
 
-## `programs.europa.settings.window-rules.*.default-floating-position.y`
+## `programs.tethum.settings.window-rules.*.default-floating-position.y`
 - type: `floating point number or signed integer`
 
 
-## `programs.europa.settings.window-rules.*.variable-refresh-rate`
+## `programs.tethum.settings.window-rules.*.variable-refresh-rate`
 - type: `null or boolean`
 - default: `null`
 
-Takes effect only when the window is on an output with [`outputs.<name>.variable-refresh-rate`](#programseuropasettingsoutputsnamevariable-refresh-rate) set to `"on-demand"`. If the final value of this field is true, then the output will enable variable refresh rate when this window is present on it.
+Takes effect only when the window is on an output with [`outputs.<name>.variable-refresh-rate`](#programstethumsettingsoutputsnamevariable-refresh-rate) set to `"on-demand"`. If the final value of this field is true, then the output will enable variable refresh rate when this window is present on it.
 
 
-## `programs.europa.settings.window-rules.*.scroll-factor`
+## `programs.tethum.settings.window-rules.*.scroll-factor`
 - type: `null or floating point number or signed integer`
 - default: `null`
 
 
-## `programs.europa.settings.window-rules.*.tiled-state`
+## `programs.tethum.settings.window-rules.*.tiled-state`
 - type: `null or boolean`
 - default: `null`
 
 
-## `programs.europa.settings.layer-rules`
+## `programs.tethum.settings.layer-rules`
 - type: `list of (layer rule)`
 
 Layer rules.
 
-A layer rule will match based on [`layer-rules.*.matches`](#programseuropasettingslayer-rulesmatches) and [`layer-rules.*.excludes`](#programseuropasettingslayer-rulesexcludes). Both of these are lists of "match rules".
+A layer rule will match based on [`layer-rules.*.matches`](#programstethumsettingslayer-rulesmatches) and [`layer-rules.*.excludes`](#programstethumsettingslayer-rulesexcludes). Both of these are lists of "match rules".
 
 A given match rule can match based on one of several fields. For a given match rule to "match" a layer surface, it must match on all fields.
 
 - The `namespace` field, when non-null, is a regular expression. It will match a layer surface for which the client has set a namespace that matches the regular expression.
-- The `at-startup` field, when non-null, will match a layer surface based on whether it was opened within the first 60 seconds of europa starting up.
+- The `at-startup` field, when non-null, will match a layer surface based on whether it was opened within the first 60 seconds of tethum starting up.
 - If a field is null, it will always match.
 
 
 For a given layer rule to match a layer surface, the above logic is employed to determine whether any given match rule matches, and the interactions between the match rules decide whether the layer rule as a whole will match. For a given layer rule:
 
-- A given layer surface is "considered" if any of the match rules in [`layer-rules.*.matches`](#programseuropasettingslayer-rulesmatches) successfully match this layer surface. If all of the match rules do not match this layer surface, then that layer surface will never match this layer rule.
-- If [`layer-rules.*.matches`](#programseuropasettingslayer-rulesmatches) contains no match rules, it will match any layer surface and "consider" it for this layer rule.
-- If a given layer surface is "considered" for this layer rule according to the above rules, the selection can be further refined with [`layer-rules.*.excludes`](#programseuropasettingslayer-rulesexcludes). If any of the match rules in `excludes` match this layer surface, it will be rejected and this layer rule will not match the given layer surface.
+- A given layer surface is "considered" if any of the match rules in [`layer-rules.*.matches`](#programstethumsettingslayer-rulesmatches) successfully match this layer surface. If all of the match rules do not match this layer surface, then that layer surface will never match this layer rule.
+- If [`layer-rules.*.matches`](#programstethumsettingslayer-rulesmatches) contains no match rules, it will match any layer surface and "consider" it for this layer rule.
+- If a given layer surface is "considered" for this layer rule according to the above rules, the selection can be further refined with [`layer-rules.*.excludes`](#programstethumsettingslayer-rulesexcludes). If any of the match rules in `excludes` match this layer surface, it will be rejected and this layer rule will not match the given layer surface.
 
 
-That is, a given layer rule will apply to a given layer surface if any of the entries in [`layer-rules.*.matches`](#programseuropasettingslayer-rulesmatches) match that layer surface (or there are none), AND none of the entries in [`layer-rules.*.excludes`](#programseuropasettingslayer-rulesexcludes) match that layer surface.
+That is, a given layer rule will apply to a given layer surface if any of the entries in [`layer-rules.*.matches`](#programstethumsettingslayer-rulesmatches) match that layer surface (or there are none), AND none of the entries in [`layer-rules.*.excludes`](#programstethumsettingslayer-rulesexcludes) match that layer surface.
 
 All fields of a layer rule can be set to null, which represents that the field shall have no effect on the layer surface (and in general, the client is allowed to choose the initial value).
 
@@ -3185,17 +3185,17 @@ The "final value" of a field is simply its value at the end of this process. Tha
 If the final value of a given field is null, then it usually means that the client gets to decide. For more information, see the documentation for each field.
 
 
-## `programs.europa.settings.layer-rules.*.matches`
+## `programs.tethum.settings.layer-rules.*.matches`
 - type: `list of (match rule)`
 
 A list of rules to match layer surfaces.
 
-If any of these rules match a layer surface (or there are none), that layer rule will be considered for this layer surface. It can still be rejected by [`layer-rules.*.excludes`](#programseuropasettingslayer-rulesexcludes)
+If any of these rules match a layer surface (or there are none), that layer rule will be considered for this layer surface. It can still be rejected by [`layer-rules.*.excludes`](#programstethumsettingslayer-rulesexcludes)
 
 If all of the rules do not match a layer surface, then this layer rule will not apply to that layer surface.
 
 
-## `programs.europa.settings.layer-rules.*.matches.*.namespace`
+## `programs.tethum.settings.layer-rules.*.matches.*.namespace`
 - type: `null or regular expression` (where `regular expression` is a `string`)
 - default: `null`
 
@@ -3204,24 +3204,24 @@ A regular expression to match against the namespace of the layer surface.
 All layer surfaces have a namespace set once at creation. When this rule is non-null, the regex must match the namespace of the layer surface for this rule to match.
 
 
-## `programs.europa.settings.layer-rules.*.matches.*.at-startup`
+## `programs.tethum.settings.layer-rules.*.matches.*.at-startup`
 - type: `null or boolean`
 - default: `null`
 
-When true, this rule will match layer surfaces opened within the first 60 seconds of europa starting up. When false, this rule will match layer surfaces opened *more than* 60 seconds after europa started up. This is useful for applying different rules to layer surfaces opened from [`spawn-at-startup`](#programseuropasettingsspawn-at-startup) versus those opened later.
+When true, this rule will match layer surfaces opened within the first 60 seconds of tethum starting up. When false, this rule will match layer surfaces opened *more than* 60 seconds after tethum started up. This is useful for applying different rules to layer surfaces opened from [`spawn-at-startup`](#programstethumsettingsspawn-at-startup) versus those opened later.
 
 
-## `programs.europa.settings.layer-rules.*.excludes`
+## `programs.tethum.settings.layer-rules.*.excludes`
 - type: `list of (match rule)`
 
 A list of rules to exclude layer surfaces.
 
-If any of these rules match a layer surface, then this layer rule will not apply to that layer surface, even if it matches one of the rules in [`layer-rules.*.matches`](#programseuropasettingslayer-rulesmatches)
+If any of these rules match a layer surface, then this layer rule will not apply to that layer surface, even if it matches one of the rules in [`layer-rules.*.matches`](#programstethumsettingslayer-rulesmatches)
 
-If none of these rules match a layer surface, then this layer rule will not be rejected. It will apply to that layer surface if and only if it matches one of the rules in [`layer-rules.*.matches`](#programseuropasettingslayer-rulesmatches)
+If none of these rules match a layer surface, then this layer rule will not be rejected. It will apply to that layer surface if and only if it matches one of the rules in [`layer-rules.*.matches`](#programstethumsettingslayer-rulesmatches)
 
 
-## `programs.europa.settings.layer-rules.*.excludes.*.namespace`
+## `programs.tethum.settings.layer-rules.*.excludes.*.namespace`
 - type: `null or regular expression` (where `regular expression` is a `string`)
 - default: `null`
 
@@ -3230,14 +3230,14 @@ A regular expression to match against the namespace of the layer surface.
 All layer surfaces have a namespace set once at creation. When this rule is non-null, the regex must match the namespace of the layer surface for this rule to match.
 
 
-## `programs.europa.settings.layer-rules.*.excludes.*.at-startup`
+## `programs.tethum.settings.layer-rules.*.excludes.*.at-startup`
 - type: `null or boolean`
 - default: `null`
 
-When true, this rule will match layer surfaces opened within the first 60 seconds of europa starting up. When false, this rule will match layer surfaces opened *more than* 60 seconds after europa started up. This is useful for applying different rules to layer surfaces opened from [`spawn-at-startup`](#programseuropasettingsspawn-at-startup) versus those opened later.
+When true, this rule will match layer surfaces opened within the first 60 seconds of tethum starting up. When false, this rule will match layer surfaces opened *more than* 60 seconds after tethum started up. This is useful for applying different rules to layer surfaces opened from [`spawn-at-startup`](#programstethumsettingsspawn-at-startup) versus those opened later.
 
 
-## `programs.europa.settings.layer-rules.*.block-out-from`
+## `programs.tethum.settings.layer-rules.*.block-out-from`
 - type: `null or one of "screencast", "screen-capture"`
 - default: `null`
 
@@ -3251,11 +3251,11 @@ Some of this may be obvious, but in general, these invariants *should* hold true
 - a `block-out-from` layer surface is *not* supposed to be blocked from screenshots (because usually these are not broadcasted live, and you generally know what you're taking a screenshot of)
 
 
-There are three methods of screencapture in europa:
+There are three methods of screencapture in tethum:
 
 1. The `org.freedesktop.portal.ScreenCast` interface, which is used by tools like OBS primarily to capture video. When `block-out-from = "screencast";` or `block-out-from = "screen-capture";`, this layer surface is blocked out from the screencast portal, and will not be visible to screencasting software making use of the screencast portal.
 1. The `wlr-screencopy` protocol, which is used by tools like `grim` primarily to capture screenshots. When `block-out-from = "screencast";`, this protocol is not affected and tools like `grim` can still capture the layer surface just fine. This is because you may still want to take a screenshot of such layer surfaces. However, some screenshot tools display a fullscreen overlay with a frozen image of the screen, and then capture that. This overlay is *not* blocked out in the same way, and may leak the layer surface contents to an active screencast. When `block-out-from = "screen-capture";`, this layer surface is blocked out from `wlr-screencopy` and thus will never leak in such a case, but of course it will always be blocked out from screenshots and (sometimes) the physical screen.
-1. The built in `screenshot` action, implemented in europa itself. This tool works similarly to those based on `wlr-screencopy`, but being a part of the compositor gets superpowers regarding secrecy of layer surface contents. Its frozen overlay will never leak layer surface contents to an active screencast, because information of blocked layer surfaces and can be distinguished for the physical output and screencasts. `block-out-from` does not affect the built in screenshot tool at all, and you can always take a screenshot of any layer surface.
+1. The built in `screenshot` action, implemented in tethum itself. This tool works similarly to those based on `wlr-screencopy`, but being a part of the compositor gets superpowers regarding secrecy of layer surface contents. Its frozen overlay will never leak layer surface contents to an active screencast, because information of blocked layer surfaces and can be distinguished for the physical output and screencasts. `block-out-from` does not affect the built in screenshot tool at all, and you can always take a screenshot of any layer surface.
 
 
 | `block-out-from` | can `ScreenCast`? | can `screencopy`? | can `screenshot`? |
@@ -3290,90 +3290,90 @@ There are three methods of screencapture in europa:
 Essentially, use `block-out-from = "screen-capture";` if you want to be sure that the layer surface is never visible to any external tool no matter what; or use `block-out-from = "screencast";` if you want to be able to capture screenshots of the layer surface without its contents normally being visible in a screencast. (at the risk of some tools still leaking the layer surface contents, see above)
 
 
-## `programs.europa.settings.layer-rules.*.opacity`
+## `programs.tethum.settings.layer-rules.*.opacity`
 - type: `null or floating point number`
 - default: `null`
 
 The opacity of the layer surface, ranging from 0 to 1.
 
-If the final value of this field is null, europa will fall back to a value of 1.
+If the final value of this field is null, tethum will fall back to a value of 1.
 
 Note that this is applied in addition to the opacity set by the client. Setting this to a semitransparent value on a layer surface that is already semitransparent will make it even more transparent.
 
 
-## `programs.europa.settings.layer-rules.*.background-effect`
+## `programs.tethum.settings.layer-rules.*.background-effect`
 - type: `null or (submodule)`
 - default: `null`
 
 Background effect for this surface: whether to blur behind it, and whether to see through (xray). Unset means "when the surface asks for it".
 
 
-## `programs.europa.settings.layer-rules.*.background-effect.blur`
+## `programs.tethum.settings.layer-rules.*.background-effect.blur`
 - type: `null or boolean`
 - default: `null`
 
 
-## `programs.europa.settings.layer-rules.*.background-effect.noise`
+## `programs.tethum.settings.layer-rules.*.background-effect.noise`
 - type: `null or floating point number or signed integer`
 - default: `null`
 
 
-## `programs.europa.settings.layer-rules.*.background-effect.saturation`
+## `programs.tethum.settings.layer-rules.*.background-effect.saturation`
 - type: `null or floating point number or signed integer`
 - default: `null`
 
 
-## `programs.europa.settings.layer-rules.*.background-effect.xray`
+## `programs.tethum.settings.layer-rules.*.background-effect.xray`
 - type: `null or boolean`
 - default: `null`
 
 
-## `programs.europa.settings.layer-rules.*.geometry-corner-radius`
+## `programs.tethum.settings.layer-rules.*.geometry-corner-radius`
 - type: `null or (submodule)`
 - default: `null`
 
 The corner radii of the surface decorations (shadow) in logical pixels.
 
 
-## `programs.europa.settings.layer-rules.*.geometry-corner-radius.bottom-left`
+## `programs.tethum.settings.layer-rules.*.geometry-corner-radius.bottom-left`
 - type: `floating point number`
 
 
-## `programs.europa.settings.layer-rules.*.geometry-corner-radius.bottom-right`
+## `programs.tethum.settings.layer-rules.*.geometry-corner-radius.bottom-right`
 - type: `floating point number`
 
 
-## `programs.europa.settings.layer-rules.*.geometry-corner-radius.top-left`
+## `programs.tethum.settings.layer-rules.*.geometry-corner-radius.top-left`
 - type: `floating point number`
 
 
-## `programs.europa.settings.layer-rules.*.geometry-corner-radius.top-right`
+## `programs.tethum.settings.layer-rules.*.geometry-corner-radius.top-right`
 - type: `floating point number`
 
 
-<!-- programs.europa.settings.layer-rules.*.shadow -->
+<!-- programs.tethum.settings.layer-rules.*.shadow -->
 
-## `programs.europa.settings.layer-rules.*.shadow.color`
+## `programs.tethum.settings.layer-rules.*.shadow.color`
 - type: `null or string`
 - default: `null`
 
 
-## `programs.europa.settings.layer-rules.*.shadow.draw-behind-window`
+## `programs.tethum.settings.layer-rules.*.shadow.draw-behind-window`
 - type: `null or boolean`
 - default: `null`
 
 
-## `programs.europa.settings.layer-rules.*.shadow.enable`
+## `programs.tethum.settings.layer-rules.*.shadow.enable`
 - type: `null or boolean`
 - default: `null`
 
 
-## `programs.europa.settings.layer-rules.*.shadow.inactive-color`
+## `programs.tethum.settings.layer-rules.*.shadow.inactive-color`
 - type: `null or string`
 - default: `null`
 
 
-## `programs.europa.settings.layer-rules.*.shadow.offset`
+## `programs.tethum.settings.layer-rules.*.shadow.offset`
 - type: `null or (submodule)`
 - default: `null`
 
@@ -3382,15 +3382,15 @@ The offset of the shadow from the window, measured in logical pixels.
 This behaves like a [CSS box-shadow offset](https://developer.mozilla.org/en-US/docs/Web/CSS/box-shadow#syntax)
 
 
-## `programs.europa.settings.layer-rules.*.shadow.offset.x`
+## `programs.tethum.settings.layer-rules.*.shadow.offset.x`
 - type: `floating point number or signed integer`
 
 
-## `programs.europa.settings.layer-rules.*.shadow.offset.y`
+## `programs.tethum.settings.layer-rules.*.shadow.offset.y`
 - type: `floating point number or signed integer`
 
 
-## `programs.europa.settings.layer-rules.*.shadow.softness`
+## `programs.tethum.settings.layer-rules.*.shadow.softness`
 - type: `null or floating point number or signed integer`
 - default: `null`
 
@@ -3399,7 +3399,7 @@ The softness/size of the shadow, measured in logical pixels.
 This behaves like a [CSS box-shadow blur radius](https://developer.mozilla.org/en-US/docs/Web/CSS/box-shadow#syntax)
 
 
-## `programs.europa.settings.layer-rules.*.shadow.spread`
+## `programs.tethum.settings.layer-rules.*.shadow.spread`
 - type: `null or floating point number or signed integer`
 - default: `null`
 
@@ -3408,7 +3408,7 @@ The spread of the shadow, measured in logical pixels.
 This behaves like a [CSS box-shadow spread radius](https://developer.mozilla.org/en-US/docs/Web/CSS/box-shadow#syntax)
 
 
-## `programs.europa.settings.layer-rules.*.baba-is-float`
+## `programs.tethum.settings.layer-rules.*.baba-is-float`
 - type: `null or boolean`
 - default: `null`
 
@@ -3417,7 +3417,7 @@ Make your layer surfaces FLOAT up and down.
 This is a natural extension of the April Fools' 2025 feature.
 
 
-## `programs.europa.settings.layer-rules.*.place-within-backdrop`
+## `programs.tethum.settings.layer-rules.*.place-within-backdrop`
 - type: `null or boolean`
 - default: `null`
 
@@ -3425,18 +3425,18 @@ Set to `true` to place the surface into the backdrop visible in the Overview and
 This will only work for background layer surfaces that ignore exclusive zones (typical for wallpaper tools). Layers within the backdrop will ignore all input.
 
 
-## `programs.europa.settings.xwayland-satellite`
+## `programs.tethum.settings.xwayland-satellite`
 
 
-Xwayland-satellite integration. Requires unstable europa and unstable xwayland-satellite.
+Xwayland-satellite integration. Requires unstable tethum and unstable xwayland-satellite.
 
 
-## `programs.europa.settings.xwayland-satellite.enable`
+## `programs.tethum.settings.xwayland-satellite.enable`
 - type: `boolean`
 - default: `true`
 
 
-## `programs.europa.settings.xwayland-satellite.path`
+## `programs.tethum.settings.xwayland-satellite.path`
 - type: `null or string`
 - default: `null`
 
@@ -3445,12 +3445,12 @@ Path to the xwayland-satellite binary.
 Set it to something like `lib.getExe pkgs.xwayland-satellite-unstable`.
 
 
-## `programs.europa.settings.debug`
+## `programs.tethum.settings.debug`
 - type: `attribute set of kdl arguments`
 
-Debug options for europa.
+Debug options for tethum.
 
-`kdl arguments` in the type refers to a list of arguments passed to a node under the `debug` section. This is a way to pass arbitrary KDL-valid data to europa. See [`binds.<name>.action`](#programseuropasettingsbindsnameaction) for more information on all the ways you can use this.
+`kdl arguments` in the type refers to a list of arguments passed to a node under the `debug` section. This is a way to pass arbitrary KDL-valid data to tethum. See [`binds.<name>.action`](#programstethumsettingsbindsnameaction) for more information on all the ways you can use this.
 
 Note that for no-argument nodes, there is no special way to define them here. You can't pass them as just a "string" because that makes no sense here. You must pass it an empty array of arguments.
 
@@ -3458,7 +3458,7 @@ Here's an example of how to use this:
 
 ```nix
 {
-  programs.europa.settings.debug = {
+  programs.tethum.settings.debug = {
     disable-cursor-plane = [];
     render-drm-device = "/dev/dri/renderD129";
   };
@@ -3466,6 +3466,6 @@ Here's an example of how to use this:
 ```
 
 
-This option is, just like [`binds.<name>.action`](#programseuropasettingsbindsnameaction), not verified by the nix module. But, it will be validated by europa before committing the config.
+This option is, just like [`binds.<name>.action`](#programstethumsettingsbindsnameaction), not verified by the nix module. But, it will be validated by tethum before committing the config.
 
-Additionally, i don't guarantee stability of the debug options. They may change at any time without prior notice, either because of europa changing the available options, or because of me changing this to a more reasonable schema.
+Additionally, i don't guarantee stability of the debug options. They may change at any time without prior notice, either because of tethum changing the available options, or because of me changing this to a more reasonable schema.

@@ -19,7 +19,7 @@ use smithay::input::pointer::{
 use smithay::output::Output;
 use smithay::utils::{Logical, Point, SERIAL_COUNTER};
 
-use crate::europa::State;
+use crate::tethum::State;
 use crate::input::AnyStartData;
 use crate::utils::center;
 
@@ -62,7 +62,7 @@ impl CameraPanGrab {
     fn on_ungrab(&mut self, state: &mut State) {
         if !self.start_data.is_touch() {
             state
-                .europa
+                .tethum
                 .cursor_manager
                 .set_cursor_image(CursorImageStatus::default_named());
         }
@@ -72,7 +72,7 @@ impl CameraPanGrab {
         // Keep using the output captured at press time. Looking up the output under the current
         // pointer breaks as soon as a drag crosses an output gap or monitor boundary, then applies
         // coordinates from one camera to another.
-        let Some(output_geo) = data.europa.global_space.output_geometry(&self.output) else {
+        let Some(output_geo) = data.tethum.global_space.output_geometry(&self.output) else {
             return false;
         };
         let pos_within_output = self.new_location - output_geo.loc.to_f64();
@@ -89,7 +89,7 @@ impl CameraPanGrab {
         };
         self.last_pos = Some(pos_within_output);
 
-        let Some(zoom) = data.europa.layout.camera_zoom(&self.output) else {
+        let Some(zoom) = data.tethum.layout.camera_zoom(&self.output) else {
             return false;
         };
 
@@ -103,8 +103,8 @@ impl CameraPanGrab {
             self.interacted = true;
         }
 
-        if data.europa.layout.pan_camera(&self.output, pan) {
-            data.europa.queue_redraw_all();
+        if data.tethum.layout.pan_camera(&self.output, pan) {
+            data.tethum.queue_redraw_all();
         }
 
         true
@@ -160,15 +160,15 @@ impl PointerGrab<State> for CameraPanGrab {
             // Any motion or scroll during the press suppresses the reset.
             let mut warp_to = None;
             if !self.interacted {
-                if let Some(output_geo) = data.europa.global_space.output_geometry(&self.output) {
+                if let Some(output_geo) = data.tethum.global_space.output_geometry(&self.output) {
                     let cursor = self.new_location - output_geo.loc.to_f64();
-                    if data.europa.layout.reset_camera_at_cursor(&self.output, cursor) {
+                    if data.tethum.layout.reset_camera_at_cursor(&self.output, cursor) {
                         // The clicked ocean point is now in the middle of the screen, so the
                         // pointer follows it there instead of being left behind at the press
                         // position. Warp after the grab is released: a warp inside the grab is
                         // read as pointer motion and would pan the camera straight back off.
                         warp_to = Some(center(output_geo).to_f64());
-                        data.europa.queue_redraw_all();
+                        data.tethum.queue_redraw_all();
                     }
                 }
             }

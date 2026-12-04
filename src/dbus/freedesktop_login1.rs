@@ -2,12 +2,12 @@ use futures_util::StreamExt;
 use zbus::fdo;
 use zbus::names::InterfaceName;
 
-pub enum Login1ToEuropa {
+pub enum Login1ToTethum {
     LidClosedChanged(bool),
 }
 
 pub fn start(
-    to_europa: calloop::channel::Sender<Login1ToEuropa>,
+    to_tethum: calloop::channel::Sender<Login1ToTethum>,
 ) -> anyhow::Result<zbus::blocking::Connection> {
     let conn = zbus::blocking::Connection::system()?;
 
@@ -53,8 +53,8 @@ pub fn start(
             .and_then(|value| bool::try_from(value).ok())
             .unwrap_or_default();
 
-        if let Err(err) = to_europa.send(Login1ToEuropa::LidClosedChanged(lid_closed)) {
-            warn!("error sending initial lid state to europa: {err:?}");
+        if let Err(err) = to_tethum.send(Login1ToTethum::LidClosedChanged(lid_closed)) {
+            warn!("error sending initial lid state to tethum: {err:?}");
             return;
         };
 
@@ -88,8 +88,8 @@ pub fn start(
             }
 
             lid_closed = new_lid_closed;
-            if let Err(err) = to_europa.send(Login1ToEuropa::LidClosedChanged(lid_closed)) {
-                warn!("error sending message to europa: {err:?}");
+            if let Err(err) = to_tethum.send(Login1ToTethum::LidClosedChanged(lid_closed)) {
+                warn!("error sending message to tethum: {err:?}");
                 return;
             };
         }

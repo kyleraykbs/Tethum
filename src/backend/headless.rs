@@ -7,7 +7,7 @@ use std::mem;
 use std::sync::{Arc, Mutex};
 
 use anyhow::Context as _;
-use europa_config::OutputName;
+use tethum_config::OutputName;
 use smithay::backend::allocator::dmabuf::Dmabuf;
 use smithay::backend::drm::DrmNode;
 use smithay::backend::egl::native::EGLSurfacelessDisplay;
@@ -20,7 +20,7 @@ use smithay::utils::Size;
 use smithay::wayland::presentation::Refresh;
 
 use super::{IpcOutputMap, OutputId, RenderResult};
-use crate::europa::{Europa, RedrawState};
+use crate::tethum::{Tethum, RedrawState};
 use crate::render_helpers::{resources, shaders};
 use crate::utils::{get_monotonic_time, logical_output};
 
@@ -37,7 +37,7 @@ impl Headless {
         }
     }
 
-    pub fn init(&mut self, _europa: &mut Europa) {}
+    pub fn init(&mut self, _tethum: &mut Tethum) {}
 
     pub fn add_renderer(&mut self) -> anyhow::Result<()> {
         if self.renderer.is_some() {
@@ -59,9 +59,9 @@ impl Headless {
         Ok(())
     }
 
-    pub fn add_output(&mut self, europa: &mut Europa, n: u8, size: (u16, u16)) {
+    pub fn add_output(&mut self, tethum: &mut Tethum, n: u8, size: (u16, u16)) {
         let connector = format!("headless-{n}");
-        let make = "europa".to_string();
+        let make = "tethum".to_string();
         let model = "headless".to_string();
         let serial = n.to_string();
 
@@ -93,13 +93,13 @@ impl Headless {
         let physical_properties = output.physical_properties();
         self.ipc_outputs.lock().unwrap().insert(
             OutputId::next(),
-            europa_ipc::Output {
+            tethum_ipc::Output {
                 name: output.name(),
                 make: physical_properties.make,
                 model: physical_properties.model,
                 serial: None,
                 physical_size: None,
-                modes: vec![europa_ipc::Mode {
+                modes: vec![tethum_ipc::Mode {
                     width: size.0,
                     height: size.1,
                     refresh_rate: 60_000,
@@ -114,7 +114,7 @@ impl Headless {
             },
         );
 
-        europa.add_output(output, None, false);
+        tethum.add_output(output, None, false);
     }
 
     pub fn seat_name(&self) -> String {
@@ -132,9 +132,9 @@ impl Headless {
         None
     }
 
-    pub fn render(&mut self, europa: &mut Europa, output: &Output) -> RenderResult {
+    pub fn render(&mut self, tethum: &mut Tethum, output: &Output) -> RenderResult {
         let states = RenderElementStates::default();
-        let mut presentation_feedbacks = europa.take_presentation_feedbacks(output, &states);
+        let mut presentation_feedbacks = tethum.take_presentation_feedbacks(output, &states);
         presentation_feedbacks.presented::<_, smithay::utils::Monotonic>(
             get_monotonic_time(),
             Refresh::Unknown,
@@ -142,7 +142,7 @@ impl Headless {
             wp_presentation_feedback::Kind::empty(),
         );
 
-        let output_state = europa.output_state.get_mut(output).unwrap();
+        let output_state = tethum.output_state.get_mut(output).unwrap();
         match mem::replace(&mut output_state.redraw_state, RedrawState::Idle) {
             RedrawState::Idle => unreachable!(),
             RedrawState::Queued => (),

@@ -1,4 +1,4 @@
-//! The ocean: europa's infinite 2D plane that all windows live on.
+//! The ocean: tethum's infinite 2D plane that all windows live on.
 //!
 //! Windows group into **islands** (niri's column-strip tiling, anchored at an
 //! origin) or float as free windows. Outputs are **cameras** viewing a

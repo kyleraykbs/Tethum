@@ -2,7 +2,7 @@ use std::collections::HashMap;
 use std::rc::Rc;
 
 use glam::{Mat3, Vec2};
-use europa_config::{
+use tethum_config::{
     Color, CornerRadius, GradientColorSpace, GradientInterpolation, HueInterpolation,
 };
 use smithay::backend::renderer::element::{Element, Id, Kind, RenderElement, UnderlyingStorage};
@@ -12,7 +12,7 @@ use smithay::gpu_span_location;
 use smithay::utils::user_data::UserDataMap;
 use smithay::utils::{Buffer, Logical, Physical, Point, Rectangle, Scale, Size, Transform};
 
-use super::renderer::EuropaRenderer;
+use super::renderer::TethumRenderer;
 use super::shader_element::ShaderRenderElement;
 use super::shaders::{mat3_uniform, ProgramType, Shaders};
 use crate::backend::tty::{TtyFrame, TtyRenderer, TtyRendererError};
@@ -239,7 +239,7 @@ impl BorderRenderElement {
         self
     }
 
-    pub fn has_shader(renderer: &mut impl EuropaRenderer) -> bool {
+    pub fn has_shader(renderer: &mut impl TethumRenderer) -> bool {
         Shaders::get(renderer)
             .program(ProgramType::Border)
             .is_some()

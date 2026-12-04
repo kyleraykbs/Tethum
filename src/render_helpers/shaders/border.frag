@@ -3,14 +3,14 @@
 precision highp float;
 
 #if defined(DEBUG_FLAGS)
-uniform float europa_tint;
+uniform float tethum_tint;
 #endif
 
-uniform float europa_alpha;
-uniform float europa_scale;
+uniform float tethum_alpha;
+uniform float tethum_scale;
 
-uniform vec2 europa_size;
-varying vec2 europa_v_coords;
+uniform vec2 tethum_size;
+varying vec2 tethum_v_coords;
 
 uniform float colorspace;
 uniform float hue_interpolation;
@@ -214,25 +214,25 @@ vec4 gradient_color(vec2 coords) {
     return color_mix(color_from, color_to, frac);
 }
 
-float europa_one_pixel(vec2 coords);
-float europa_rounding_alpha(vec2 coords, vec2 size, vec4 corner_radius, float one_pixel);
+float tethum_one_pixel(vec2 coords);
+float tethum_rounding_alpha(vec2 coords, vec2 size, vec4 corner_radius, float one_pixel);
 
 void main() {
-    vec3 coords_geo = input_to_geo * vec3(europa_v_coords, 1.0);
+    vec3 coords_geo = input_to_geo * vec3(tethum_v_coords, 1.0);
     vec2 cell_coords = coords_geo.xy;
-    float outer_px = europa_one_pixel(coords_geo.xy);
+    float outer_px = tethum_one_pixel(coords_geo.xy);
     vec4 color = gradient_color(coords_geo.xy);
-    color = color * europa_rounding_alpha(coords_geo.xy, geo_size, outer_radius, outer_px);
+    color = color * tethum_rounding_alpha(coords_geo.xy, geo_size, outer_radius, outer_px);
 
     if (border_width > 0.0) {
         coords_geo -= vec3(border_width);
         vec2 inner_geo_size = geo_size - vec2(border_width * 2.0);
-        float inner_px = europa_one_pixel(coords_geo.xy);
+        float inner_px = tethum_one_pixel(coords_geo.xy);
         if (0.0 <= coords_geo.x && coords_geo.x <= inner_geo_size.x
                 && 0.0 <= coords_geo.y && coords_geo.y <= inner_geo_size.y)
         {
             vec4 inner_radius = max(outer_radius - vec4(border_width), 0.0);
-            color = color * (1.0 - europa_rounding_alpha(coords_geo.xy, inner_geo_size, inner_radius, inner_px));
+            color = color * (1.0 - tethum_rounding_alpha(coords_geo.xy, inner_geo_size, inner_radius, inner_px));
         }
     }
 
@@ -241,10 +241,10 @@ void main() {
             || cell_coords.y < clip_min.y || clip_max.y <= cell_coords.y)
         color = vec4(0.0);
 
-    color = color * europa_alpha;
+    color = color * tethum_alpha;
 
 #if defined(DEBUG_FLAGS)
-    if (europa_tint == 1.0)
+    if (tethum_tint == 1.0)
         color = vec4(0.0, 0.2, 0.0, 0.2) + color * 0.8;
 #endif
 

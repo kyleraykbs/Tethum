@@ -2,9 +2,9 @@ use std::cmp::max;
 use std::iter::zip;
 use std::rc::Rc;
 
-use europa_config::utils::MergeWith as _;
-use europa_config::{PresetSize, RelativeTo};
-use europa_ipc::{PositionChange, SizeChange, WindowLayout};
+use tethum_config::utils::MergeWith as _;
+use tethum_config::{PresetSize, RelativeTo};
+use tethum_ipc::{PositionChange, SizeChange, WindowLayout};
 use smithay::backend::renderer::gles::GlesRenderer;
 use smithay::utils::{Logical, Point, Rectangle, Scale, Serial, Size};
 
@@ -17,8 +17,8 @@ use super::{
 };
 use crate::animation::{Animation, Clock};
 use crate::layout::RenderLayer;
-use crate::europa_render_elements;
-use crate::render_helpers::renderer::EuropaRenderer;
+use crate::tethum_render_elements;
+use crate::render_helpers::renderer::TethumRenderer;
 use crate::render_helpers::xray::XrayPos;
 use crate::render_helpers::RenderCtx;
 use crate::utils::transaction::TransactionBlocker;
@@ -70,7 +70,7 @@ pub struct FloatingSpace<W: LayoutElement> {
     options: Rc<Options>,
 }
 
-europa_render_elements! {
+tethum_render_elements! {
     FloatingSpaceRenderElement<R> => {
         Tile = TileRenderElement<R>,
         ClosingWindow = ClosingWindowRenderElement,
@@ -1065,7 +1065,7 @@ impl<W: LayoutElement> FloatingSpace<W> {
         true
     }
 
-    pub fn render<R: EuropaRenderer>(
+    pub fn render<R: TethumRenderer>(
         &self,
         mut ctx: RenderCtx<R>,
         xray_pos: XrayPos,
@@ -1409,7 +1409,7 @@ impl<W: LayoutElement> FloatingSpace<W> {
 }
 
 pub(super) fn compute_toplevel_bounds(
-    border_config: europa_config::Border,
+    border_config: tethum_config::Border,
     working_area_size: Size<f64, Logical>,
 ) -> Size<i32, Logical> {
     let mut border = 0.;

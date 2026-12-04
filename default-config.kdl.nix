@@ -7,7 +7,7 @@
 # - zero or more unordered properties, which are attrsets of scalars
 # - zero or more ordered children, which are nodes
 #
-# KDL also permits "type names", but europa does not use them.
+# KDL also permits "type names", but tethum does not use them.
 #
 # Scalars are strings, integers, floats, booleans, or null.
 #
@@ -34,9 +34,9 @@
 # - `kdl.leaf` for nodes with no children
 # - `kdl.flag` for nodes with no arguments or children
 #
-# With that out of the way, here's the nixfied default config for europa.
+# With that out of the way, here's the nixfied default config for tethum.
 
-inputs: # This is your flake inputs. It contains the `europa` flake (github:sodiboo/europa)
+inputs: # This is your flake inputs. It contains the `tethum` flake (github:sodiboo/tethum)
 
 # This is a home-manager module.
 {
@@ -45,9 +45,9 @@ inputs: # This is your flake inputs. It contains the `europa` flake (github:sodi
   lib,
   ...
 }: let
-  inherit (inputs.europa.lib.kdl) node plain leaf flag;
+  inherit (inputs.tethum.lib.kdl) node plain leaf flag;
 in {
-  programs.europa.config = [
+  programs.tethum.config = [
     (plain "input" [
       (plain "keyboard" [
         (plain "xkb" [
@@ -64,7 +64,7 @@ in {
         # (leaf "repeat-delay" 600)
         # (leaf "repeat-rate" 25)
 
-        # Europa can remember the keyboard layout globally (the default) or per-window.
+        # Tethum can remember the keyboard layout globally (the default) or per-window.
         # - "global" - layout change is global for all windows.
         # - "window" - layout is tracked for each window individually.
         # (leaf "track-layout" "global")
@@ -108,7 +108,7 @@ in {
         (leaf "map-to-output" "eDP-1")
       ])
 
-      # By default, europa will take over the power button to make it sleep
+      # By default, tethum will take over the power button to make it sleep
       # instead of power off.
       # Uncomment this if you would like to configure the power button elsewhere
       # (i.e. logind.conf).
@@ -116,7 +116,7 @@ in {
     ])
 
     # You can configure outputs by their name, which you can find
-    # by running `europa msg outputs` while inside a europa instance.
+    # by running `tethum msg outputs` while inside a tethum instance.
     # The built-in laptop monitor is usually called "eDP-1".
     (node "output" "eDP-1" [
       # Uncomment this line to disable this output.
@@ -131,10 +131,10 @@ in {
 
       # Resolution and, optionally, refresh rate of the output.
       # The format is "<width>x<height>" or "<width>x<height>@<refresh rate>".
-      # If the refresh rate is omitted, europa will pick the highest refresh rate
+      # If the refresh rate is omitted, tethum will pick the highest refresh rate
       # for the resolution.
-      # If the mode is omitted altogether or is invalid, europa will pick one automatically.
-      # Run `europa msg outputs` while inside a europa instance to list all outputs and their modes.
+      # If the mode is omitted altogether or is invalid, tethum will pick one automatically.
+      # Run `tethum msg outputs` while inside a tethum instance to list all outputs and their modes.
       (leaf "mode" "1920x1080@120.030")
 
       # Position of the output in the global coordinate space.
@@ -155,7 +155,7 @@ in {
       # This is because windows using client-side decorations can have an arbitrary shape.
       #
       # If you don't like that, you should uncomment `prefer-no-csd` below.
-      # Europa will draw focus ring and border *around* windows that agree to omit their
+      # Tethum will draw focus ring and border *around* windows that agree to omit their
       # client-side decorations.
 
       # You can change how the focus ring looks.
@@ -254,11 +254,11 @@ in {
     ])
 
     # Add lines like this to spawn processes at startup.
-    # Note that running europa as a session supports xdg-desktop-autostart,
+    # Note that running tethum as a session supports xdg-desktop-autostart,
     # which may be more convenient to use.
     # (leaf "spawn-at-startup" [ "alacritty" "-e" "fish" ])
 
-    # You can override environment variables for processes spawned by europa.
+    # You can override environment variables for processes spawned by tethum.
     (plain "environment" [
       # Set a variable like this:
       # (leaf "QT_QPA_PLATFORM" "wayland")
@@ -289,7 +289,7 @@ in {
 
     # Settings for the "Important Hotkeys" overlay.
     (plain "hotkey-overlay" [
-      # Uncomment this line if you don't want to see the hotkey help at europa startup.
+      # Uncomment this line if you don't want to see the hotkey help at tethum startup.
       # (flag "skip-at-startup")
     ])
 
@@ -305,7 +305,7 @@ in {
       # Available settings are the same for all of them.
       # - off disables the animation.
       #
-      # Europa supports two animation types: easing and spring.
+      # Tethum supports two animation types: easing and spring.
       # You can set properties for only ONE of them.
       #
       # Easing has the following settings:
@@ -436,7 +436,7 @@ in {
       # when running as a winit window.
       #
       # Most actions that you can bind here can also be invoked programmatically with
-      # `europa msg action do-something`.
+      # `tethum msg action do-something`.
 
       # Mod-Shift-/, which is usually the same as Mod-?,
       # shows a list of important hotkeys.
@@ -531,7 +531,7 @@ in {
       (plain "Mod+Shift+I"          [(flag "move-workspace-up")])
 
       # You can refer to workspaces by index. However, keep in mind that
-      # europa is a dynamic workspace system, so these commands are kind of
+      # tethum is a dynamic workspace system, so these commands are kind of
       # "best effort". Trying to refer to a workspace index bigger than
       # the current workspace count will instead refer to the bottommost
       # (empty) workspace.
@@ -591,7 +591,7 @@ in {
       # Note: if you uncomment these, make sure you do NOT have
       # a matching layout switch hotkey configured in xkb options above.
       # Having both at once on the same hotkey will break the switching,
-      # since it will switch twice upon pressing the hotkey (once by xkb, once by europa).
+      # since it will switch twice upon pressing the hotkey (once by xkb, once by tethum).
       # (plain "Mod+Space"       [(leaf "switch-layout" "next")])
       # (plain "Mod+Shift+Space" [(leaf "switch-layout" "prev")])
 
@@ -613,9 +613,9 @@ in {
     # Settings for debugging. Not meant for normal use.
     # These can change or stop working at any point with little notice.
     (plain "debug" [
-      # Make europa take over its DBus services even if it's not running as a session.
+      # Make tethum take over its DBus services even if it's not running as a session.
       # Useful for testing screen recording changes without having to relogin.
-      # The main europa instance will *not* currently take back the services; so you will
+      # The main tethum instance will *not* currently take back the services; so you will
       # need to relogin in the end.
       # (flag "dbus-interfaces-in-non-session-instances")
 
@@ -630,7 +630,7 @@ in {
       # The cursor will be rendered together with the rest of the frame.
       # (flag "disable-cursor-plane")
 
-      # Override the DRM device that europa will use for all rendering.
+      # Override the DRM device that tethum will use for all rendering.
       # (leaf "render-drm-device" "/dev/dri/renderD129")
 
       # Enable the color-transformations capability of the Smithay renderer.

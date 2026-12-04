@@ -1,8 +1,8 @@
 use std::cell::{Cell, OnceCell, RefCell};
 
-use europa_config::utils::Flag;
-use europa_config::workspace::WorkspaceName;
-use europa_config::{
+use tethum_config::utils::Flag;
+use tethum_config::workspace::WorkspaceName;
+use tethum_config::{
     CenterFocusedColumn, FloatOrInt, OutputName, Struts, TabIndicatorLength, TabIndicatorPosition,
     WorkspaceReference,
 };
@@ -415,8 +415,8 @@ fn arbitrary_spacing() -> impl Strategy<Value = f64> {
     prop_oneof![Just(0.), Just(4.), ((1.)..=65535.)]
 }
 
-fn arbitrary_layout_part() -> impl Strategy<Value = europa_config::LayoutPart> {
-    Just(europa_config::LayoutPart::default())
+fn arbitrary_layout_part() -> impl Strategy<Value = tethum_config::LayoutPart> {
+    Just(tethum_config::LayoutPart::default())
 }
 
 
@@ -428,8 +428,8 @@ prop_compose! {
     fn arbitrary_focus_ring()(
         off in any::<bool>(),
         width in prop::option::of(arbitrary_spacing().prop_map(FloatOrInt)),
-    ) -> europa_config::BorderRule {
-        europa_config::BorderRule {
+    ) -> tethum_config::BorderRule {
+        tethum_config::BorderRule {
             off,
             on: !off,
             width,
@@ -442,8 +442,8 @@ prop_compose! {
     fn arbitrary_border()(
         off in any::<bool>(),
         width in prop::option::of(arbitrary_spacing().prop_map(FloatOrInt)),
-    ) -> europa_config::BorderRule {
-        europa_config::BorderRule {
+    ) -> tethum_config::BorderRule {
+        tethum_config::BorderRule {
             off,
             on: !off,
             width,
@@ -462,7 +462,7 @@ enum Op {
         #[proptest(strategy = "arbitrary_scale()")]
         scale: f64,
         #[proptest(strategy = "proptest::option::of(arbitrary_layout_part().prop_map(Box::new))")]
-        layout_config: Option<Box<europa_config::LayoutPart>>,
+        layout_config: Option<Box<tethum_config::LayoutPart>>,
     },
     RemoveOutput(#[proptest(strategy = "1..=5usize")] usize),
     FocusOutput(#[proptest(strategy = "1..=5usize")] usize),
@@ -470,7 +470,7 @@ enum Op {
         #[proptest(strategy = "1..=5usize")]
         id: usize,
         #[proptest(strategy = "proptest::option::of(arbitrary_layout_part().prop_map(Box::new))")]
-        layout_config: Option<Box<europa_config::LayoutPart>>,
+        layout_config: Option<Box<tethum_config::LayoutPart>>,
     },
     AddWindow {
         params: TestWindowParams,
@@ -572,7 +572,7 @@ enum Op {
     },
 }
 
-fn add_output(layout: &mut Layout<TestWindow>, id: usize, scale: Option<f64>, layout_config: Option<europa_config::LayoutPart>) {
+fn add_output(layout: &mut Layout<TestWindow>, id: usize, scale: Option<f64>, layout_config: Option<tethum_config::LayoutPart>) {
     let name = format!("output{id}");
     if layout.outputs().any(|o| o.name() == name) {
         return;
@@ -1281,7 +1281,7 @@ fn locked_window_fits_the_padding_then_the_bar_then_the_screen() {
 fn locked_camera_centers_its_window_inside_the_layout_padding() {
     // 100 px of strut on top of the default gaps: the padded area sits lower than the view.
     let mut options = Options::default();
-    options.layout.struts.top = europa_config::FloatOrInt(100.);
+    options.layout.struts.top = tethum_config::FloatOrInt(100.);
     let gaps = options.layout.gaps;
 
     let mut layout = check_ops_with_options(
@@ -1307,11 +1307,11 @@ fn locked_camera_centers_its_window_inside_the_layout_padding() {
 /// Two windows far apart on one output, the first focused, and the output. Keyboard focus moves
 /// center the camera (`center-focused-column "always"`).
 fn two_windows_far_apart() -> (Layout<TestWindow>, Output) {
-    two_windows_far_apart_with(europa_config::CenterFocusedColumn::Always)
+    two_windows_far_apart_with(tethum_config::CenterFocusedColumn::Always)
 }
 
 fn two_windows_far_apart_with(
-    center: europa_config::CenterFocusedColumn,
+    center: tethum_config::CenterFocusedColumn,
 ) -> (Layout<TestWindow>, Output) {
     let mut options = Options::default();
     options.layout.center_focused_column = center;
@@ -1394,7 +1394,7 @@ fn window_on_output(
 
 #[test]
 fn keyboard_navigation_can_just_bring_the_window_into_view() {
-    use europa_config::CenterFocusedColumn;
+    use tethum_config::CenterFocusedColumn;
 
     let (mut layout, output) = two_windows_far_apart_with(CenterFocusedColumn::Never);
     let mon = layout.monitor_for_output(&output).unwrap();
@@ -1426,7 +1426,7 @@ fn keyboard_navigation_can_just_bring_the_window_into_view() {
 
 #[test]
 fn keyboard_navigation_on_overflow_centers_only_what_is_out_of_view() {
-    use europa_config::CenterFocusedColumn;
+    use tethum_config::CenterFocusedColumn;
 
     let (mut layout, output) = two_windows_far_apart_with(CenterFocusedColumn::OnOverflow);
 

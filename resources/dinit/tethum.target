@@ -1,0 +1,6 @@
+type           = internal
+restart        = false
+depends-on:    tethum
+waits-for.d:   $XDG_CONFIG_HOME/dinit.d/tethum.d/
+waits-for.d:   $HOME/.config/dinit.d/tethum.d/
+waits-for.d:   /etc/dinit.d/user/tethum.d/

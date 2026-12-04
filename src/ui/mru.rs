@@ -6,7 +6,7 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use anyhow::ensure;
-use europa_config::{
+use tethum_config::{
     Action, Bind, Color, Config, CornerRadius, GradientInterpolation, Key, Modifiers, MruDirection,
     MruFilter, MruScope, Trigger,
 };
@@ -26,14 +26,14 @@ use smithay::utils::{Logical, Point, Rectangle, Scale, Size, Transform};
 use crate::animation::{Animation, Clock};
 use crate::layout::focus_ring::{FocusRing, FocusRingRenderElement};
 use crate::layout::{Layout, LayoutElement as _, LayoutElementRenderElement};
-use crate::europa::Europa;
-use crate::europa_render_elements;
+use crate::tethum::Tethum;
+use crate::tethum_render_elements;
 use crate::render_helpers::border::BorderRenderElement;
 use crate::render_helpers::clipped_surface::ClippedSurfaceRenderElement;
 use crate::render_helpers::gradient_fade_texture::GradientFadeTextureRenderElement;
 use crate::render_helpers::offscreen::{OffscreenBuffer, OffscreenRenderElement};
 use crate::render_helpers::primary_gpu_texture::PrimaryGpuTextureRenderElement;
-use crate::render_helpers::renderer::EuropaRenderer;
+use crate::render_helpers::renderer::TethumRenderer;
 use crate::render_helpers::solid_color::{SolidColorBuffer, SolidColorRenderElement};
 use crate::render_helpers::texture::{TextureBuffer, TextureRenderElement};
 use crate::render_helpers::RenderCtx;
@@ -107,7 +107,7 @@ pub enum MruCloseRequest {
     Confirm,
 }
 
-europa_render_elements! {
+tethum_render_elements! {
     ThumbnailRenderElement<R> => {
         LayoutElement = LayoutElementRenderElement<R>,
         ClippedSurface = ClippedSurfaceRenderElement<R>,
@@ -115,7 +115,7 @@ europa_render_elements! {
     }
 }
 
-europa_render_elements! {
+tethum_render_elements! {
     WindowMruUiRenderElement<R> => {
         SolidColor = SolidColorRenderElement,
         TextureElement = PrimaryGpuTextureRenderElement,
@@ -221,7 +221,7 @@ struct Thumbnail {
     size: Size<i32, Logical>,
 
     clock: Clock,
-    config: europa_config::MruPreviews,
+    config: tethum_config::MruPreviews,
     open_animation: Option<Animation>,
     move_animation: Option<MoveAnimation>,
     title_texture: RefCell<TitleTexture>,
@@ -230,16 +230,16 @@ struct Thumbnail {
 }
 
 impl Thumbnail {
-    fn from_mapped(mapped: &Mapped, clock: Clock, config: europa_config::MruPreviews) -> Self {
+    fn from_mapped(mapped: &Mapped, clock: Clock, config: tethum_config::MruPreviews) -> Self {
         let app_id = with_toplevel_role(mapped.toplevel(), |role| role.app_id.clone());
 
-        let background = FocusRing::new(europa_config::FocusRing {
+        let background = FocusRing::new(tethum_config::FocusRing {
             off: false,
             width: 0.,
             active_gradient: None,
             ..Default::default()
         });
-        let border = FocusRing::new(europa_config::FocusRing {
+        let border = FocusRing::new(tethum_config::FocusRing {
             off: false,
             active_gradient: None,
             ..Default::default()
@@ -272,7 +272,7 @@ impl Thumbnail {
     }
 
     /// Animate thumbnail motion from given location.
-    fn animate_move_from_with_config(&mut self, from: f64, config: europa_config::Animation) {
+    fn animate_move_from_with_config(&mut self, from: f64, config: tethum_config::Animation) {
         let current_offset = self.render_offset();
 
         // Preserve the previous config if ongoing.
@@ -287,7 +287,7 @@ impl Thumbnail {
         });
     }
 
-    fn animate_open_with_config(&mut self, config: europa_config::Animation) {
+    fn animate_open_with_config(&mut self, config: tethum_config::Animation) {
         self.open_animation = Some(Animation::new(self.clock.clone(), 0., 1., 0., config));
     }
 
@@ -336,10 +336,10 @@ impl Thumbnail {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn render<R: EuropaRenderer>(
+    fn render<R: TethumRenderer>(
         &self,
         mut ctx: RenderCtx<R>,
-        config: &europa_config::RecentWindows,
+        config: &tethum_config::RecentWindows,
         mapped: &Mapped,
         preview_geo: Rectangle<f64, Logical>,
         scale: f64,
@@ -580,8 +580,8 @@ impl Thumbnail {
 }
 
 impl WindowMru {
-    pub fn new(europa: &Europa) -> Self {
-        let Some(output) = europa.layout.active_output() else {
+    pub fn new(tethum: &Tethum) -> Self {
+        let Some(output) = tethum.layout.active_output() else {
             return Self {
                 thumbnails: Vec::new(),
                 current_id: None,
@@ -590,13 +590,13 @@ impl WindowMru {
             };
         };
 
-        let config = europa.config.borrow().recent_windows.previews;
+        let config = tethum.config.borrow().recent_windows.previews;
         let mut thumbnails = Vec::new();
-        for (mon, mapped) in europa.layout.windows() {
+        for (mon, mapped) in tethum.layout.windows() {
             let on_current_output = mon.is_none_or(|mon| mon.output() == output);
             let on_current_workspace = on_current_output;
 
-            let mut thumbnail = Thumbnail::from_mapped(mapped, europa.clock.clone(), config);
+            let mut thumbnail = Thumbnail::from_mapped(mapped, tethum.clock.clone(), config);
             thumbnail.on_current_output = on_current_output;
             thumbnail.on_current_workspace = on_current_workspace;
             thumbnails.push(thumbnail);
@@ -885,7 +885,7 @@ impl ViewPos {
     fn animate_from_with_config(
         &mut self,
         from: f64,
-        config: europa_config::Animation,
+        config: tethum_config::Animation,
         clock: Clock,
     ) {
         // FIXME: also compute and use current velocity.
@@ -1101,9 +1101,9 @@ impl WindowMruUi {
         }
     }
 
-    pub fn render_output<R: EuropaRenderer>(
+    pub fn render_output<R: TethumRenderer>(
         &self,
-        europa: &Europa,
+        tethum: &Tethum,
         output: &Output,
         mut ctx: RenderCtx<R>,
         push: &mut dyn FnMut(WindowMruUiRenderElement<R>),
@@ -1146,7 +1146,7 @@ impl WindowMruUi {
             let mut ctx = ctx.as_gles();
 
             let mut elems = Vec::new();
-            inner.render(europa, ctx.r(), &mut |elem| elems.push(elem));
+            inner.render(tethum, ctx.r(), &mut |elem| elems.push(elem));
             elems.push(WindowMruUiRenderElement::SolidColor(render_backdrop(1.)));
 
             let scale = output.current_scale().fractional_scale();
@@ -1179,7 +1179,7 @@ impl WindowMruUi {
         // This is not used as fallback when offscreen fails to render because it looks better to
         // hide the previews immediately than to render them with alpha = 1. during a fade-out.
         if *output == inner.output && alpha == 1. {
-            inner.render(europa, ctx, &mut |elem| push(elem));
+            inner.render(tethum, ctx, &mut |elem| push(elem));
         }
 
         // This is used for both normal elems and for other outputs.
@@ -1558,9 +1558,9 @@ impl Inner {
         })
     }
 
-    fn render<R: EuropaRenderer>(
+    fn render<R: TethumRenderer>(
         &self,
-        europa: &Europa,
+        tethum: &Tethum,
         mut ctx: RenderCtx<R>,
         push: &mut dyn FnMut(WindowMruUiRenderElement<R>),
     ) {
@@ -1596,7 +1596,7 @@ impl Inner {
 
         for (thumbnail, geo) in self.thumbnails_in_view_render() {
             let id = thumbnail.id;
-            let Some((_, mapped)) = europa.layout.windows().find(|(_, m)| m.id() == id) else {
+            let Some((_, mapped)) = tethum.layout.windows().find(|(_, m)| m.id() == id) else {
                 error!("window in the MRU must be present in the layout");
                 continue;
             };

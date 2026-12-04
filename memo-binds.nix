@@ -1,5 +1,5 @@
 # This is a generated file.
-# It caches the output of `parse-binds.nix` for europa.
+# It caches the output of `parse-binds.nix` for tethum.
 # That script is slow and also now exceeds the default call depth limit.
 # So, we memoize it here. It doesn't change anyway.
 [

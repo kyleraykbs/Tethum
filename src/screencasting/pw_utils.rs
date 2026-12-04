@@ -54,7 +54,7 @@ use smithay::utils::{DeviceFd, Logical, Physical, Point, Scale, Size, Transform}
 use zbus::object_server::SignalEmitter;
 
 use crate::dbus::mutter_screen_cast::{self, CursorMode};
-use crate::europa::{CastTarget, State};
+use crate::tethum::{CastTarget, State};
 use crate::render_helpers::{
     clear_dmabuf, encompassing_geo, render_and_download, render_and_download_with_damage,
     render_to_dmabuf,
@@ -85,10 +85,10 @@ pub struct PipeWire {
     pub core: CoreRc,
     pub token: RegistrationToken,
     event_loop: LoopHandle<'static, State>,
-    to_europa: calloop::channel::Sender<PwToEuropa>,
+    to_tethum: calloop::channel::Sender<PwToTethum>,
 }
 
-pub enum PwToEuropa {
+pub enum PwToTethum {
     StopCast { session_id: CastSessionId },
     Redraw { stream_id: CastStreamId },
     FatalError,
@@ -353,13 +353,13 @@ macro_rules! make_params {
 impl PipeWire {
     pub fn new(
         event_loop: LoopHandle<'static, State>,
-        to_europa: calloop::channel::Sender<PwToEuropa>,
+        to_tethum: calloop::channel::Sender<PwToTethum>,
     ) -> anyhow::Result<Self> {
         let main_loop = MainLoopRc::new(None).context("error creating MainLoop")?;
         let context = ContextRc::new(&main_loop, None).context("error creating Context")?;
         let core = context.connect_rc(None).context("error creating Core")?;
 
-        let to_europa_ = to_europa.clone();
+        let to_tethum_ = to_tethum.clone();
         let listener = core
             .add_listener_local()
             .error(move |id, seq, res, message| {
@@ -367,8 +367,8 @@ impl PipeWire {
 
                 // Reset PipeWire on connection errors.
                 if id == PW_ID_CORE && res == -32 {
-                    if let Err(err) = to_europa_.send(PwToEuropa::FatalError) {
-                        warn!("error sending FatalError to europa: {err:?}");
+                    if let Err(err) = to_tethum_.send(PwToTethum::FatalError) {
+                        warn!("error sending FatalError to tethum: {err:?}");
                     }
                 }
             })
@@ -395,7 +395,7 @@ impl PipeWire {
             core,
             token,
             event_loop,
-            to_europa,
+            to_tethum,
         })
     }
 
@@ -415,23 +415,23 @@ impl PipeWire {
         let _span = tracy_client::span!("PipeWire::start_cast");
         let _span = debug_span!("start_cast", %session_id).entered();
 
-        let to_europa_ = self.to_europa.clone();
+        let to_tethum_ = self.to_tethum.clone();
         let stop_cast = move || {
-            if let Err(err) = to_europa_.send(PwToEuropa::StopCast { session_id }) {
-                warn!("error sending StopCast to europa: {err:?}");
+            if let Err(err) = to_tethum_.send(PwToTethum::StopCast { session_id }) {
+                warn!("error sending StopCast to tethum: {err:?}");
             }
         };
-        let to_europa_ = self.to_europa.clone();
+        let to_tethum_ = self.to_tethum.clone();
         let redraw = move || {
-            if let Err(err) = to_europa_.send(PwToEuropa::Redraw { stream_id }) {
-                warn!("error sending Redraw to europa: {err:?}");
+            if let Err(err) = to_tethum_.send(PwToTethum::Redraw { stream_id }) {
+                warn!("error sending Redraw to tethum: {err:?}");
             }
         };
         let redraw_ = redraw.clone();
 
         let stream = StreamRc::new(
             self.core.clone(),
-            "europa-screen-cast-src",
+            "tethum-screen-cast-src",
             PropertiesBox::new(),
         )
         .context("error creating Stream")?;
@@ -1131,8 +1131,8 @@ impl Cast {
             .event_loop
             .insert_source(timer, move |_, _, state| {
                 // Guard against output disconnecting before the timer has a chance to run.
-                if state.europa.output_state.contains_key(&output) {
-                    state.europa.queue_redraw(&output);
+                if state.tethum.output_state.contains_key(&output) {
+                    state.tethum.queue_redraw(&output);
                 }
 
                 TimeoutAction::Drop
@@ -1235,7 +1235,7 @@ impl Cast {
                 let source = Generic::new(sync_fd, Interest::READ, Mode::OneShot);
                 self.event_loop
                     .insert_source(source, move |_, _, state| {
-                        for cast in &mut state.europa.casting.casts {
+                        for cast in &mut state.tethum.casting.casts {
                             if cast.stream_id == stream_id {
                                 cast.queue_completed_buffers();
                             }
@@ -1739,7 +1739,7 @@ enum SharingBuf {
 fn allocate_shmbuf(size: Size<u32, Physical>) -> anyhow::Result<Shmbuf> {
     let layout = ShmLayout::new(size)?;
     let fd = memfd_create(
-        "europa-pw-stream-memfd",
+        "tethum-pw-stream-memfd",
         MemfdFlags::CLOEXEC | MemfdFlags::ALLOW_SEALING,
     )
     .context("error creating memfd")?;

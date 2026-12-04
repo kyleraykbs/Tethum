@@ -21,7 +21,7 @@ varying vec2 v_coords;
 uniform float tint;
 #endif
 
-uniform float europa_scale;
+uniform float tethum_scale;
 
 uniform vec2 geo_size;
 uniform vec4 corner_radius;
@@ -33,18 +33,18 @@ uniform float clip_bleed;
 uniform vec2 sharp_tex_size;
 uniform vec2 sharp_scale;
 
-float europa_one_pixel(vec2 coords);
-float europa_rounding_alpha(vec2 coords, vec2 size, vec4 corner_radius, float one_pixel);
-vec2 europa_sharp_coords(vec2 coords);
+float tethum_one_pixel(vec2 coords);
+float tethum_rounding_alpha(vec2 coords, vec2 size, vec4 corner_radius, float one_pixel);
+vec2 tethum_sharp_coords(vec2 coords);
 vec4 postprocess(vec4 color);
 
 void main() {
     vec3 coords_geo = input_to_geo * vec3(v_coords, 1.0);
     vec2 rounding_coords = coords_geo.xy * geo_size;
-    float rounding_px = europa_one_pixel(rounding_coords);
+    float rounding_px = tethum_one_pixel(rounding_coords);
 
     // Sample the texture.
-    vec4 color = texture2D(tex, europa_sharp_coords(v_coords));
+    vec4 color = texture2D(tex, tethum_sharp_coords(v_coords));
 #if defined(NO_ALPHA)
     color = vec4(color.rgb, 1.0);
 #endif
@@ -64,7 +64,7 @@ void main() {
         // Round inside geometry. Shifting the coordinates, growing the size and growing the radius
         // by the same amount inflates the rounded rectangle outward while its corner centers stay
         // exactly where the un-inflated rectangle had them.
-        color = color * europa_rounding_alpha(
+        color = color * tethum_rounding_alpha(
             rounding_coords + vec2(bleed),
             geo_size + vec2(bleed * 2.0),
             corner_radius + vec4(bleed),

@@ -3,7 +3,7 @@ use std::path::PathBuf;
 
 use clap::{Parser, Subcommand};
 use clap_complete::Shell;
-use europa_ipc::{Action, OutputAction};
+use tethum_ipc::{Action, OutputAction};
 
 use crate::utils::version;
 
@@ -13,19 +13,19 @@ use crate::utils::version;
 #[command(subcommand_value_name = "SUBCOMMAND")]
 #[command(subcommand_help_heading = "Subcommands")]
 pub struct Cli {
-    /// Path to config file (default: `$XDG_CONFIG_HOME/europa/config.kdl`).
+    /// Path to config file (default: `$XDG_CONFIG_HOME/tethum/config.kdl`).
     ///
-    /// This can also be set with the `EUROPA_CONFIG` environment variable. If both are set, the
+    /// This can also be set with the `TETHUM_CONFIG` environment variable. If both are set, the
     /// command line argument takes precedence.
     #[arg(short, long)]
     pub config: Option<PathBuf>,
     /// Import environment globally to systemd and D-Bus, run D-Bus services, and bring up the
     /// session targets.
     ///
-    /// Set this flag when running as your main compositor instance: through `europa-session`
-    /// from a display manager, or manually from a TTY. Unless europa is started as a systemd
-    /// service, it starts `europa-session.target` once it is up and tears the session services
-    /// down through `europa-shutdown.target` on exit. Do not set when running as a nested window,
+    /// Set this flag when running as your main compositor instance: through `tethum-session`
+    /// from a display manager, or manually from a TTY. Unless tethum is started as a systemd
+    /// service, it starts `tethum-session.target` once it is up and tears the session services
+    /// down through `tethum-shutdown.target` on exit. Do not set when running as a nested window,
     /// or on a TTY as your non-main compositor instance, to avoid messing up the global
     /// environment.
     #[arg(long)]
@@ -40,7 +40,7 @@ pub struct Cli {
 
 #[derive(Subcommand)]
 pub enum Sub {
-    /// Communicate with the running europa instance.
+    /// Communicate with the running tethum instance.
     Msg {
         #[command(subcommand)]
         msg: Msg,
@@ -53,9 +53,9 @@ pub enum Sub {
     },
     /// Validate the config file.
     Validate {
-        /// Path to config file (default: `$XDG_CONFIG_HOME/europa/config.kdl`).
+        /// Path to config file (default: `$XDG_CONFIG_HOME/tethum/config.kdl`).
         ///
-        /// This can also be set with the `EUROPA_CONFIG` environment variable. If both are set, the
+        /// This can also be set with the `TETHUM_CONFIG` environment variable. If both are set, the
         /// command line argument takes precedence.
         #[arg(short, long)]
         config: Option<PathBuf>,
@@ -99,7 +99,7 @@ pub enum Msg {
     Output {
         /// Output name.
         ///
-        /// Run `europa msg outputs` to see the output names.
+        /// Run `tethum msg outputs` to see the output names.
         #[arg()]
         output: String,
         /// Configuration to apply.
@@ -108,9 +108,9 @@ pub enum Msg {
     },
     /// Start continuously receiving events from the compositor.
     EventStream,
-    /// Print the version of the running europa instance.
+    /// Print the version of the running tethum instance.
     Version,
-    /// Request an error from the running europa instance.
+    /// Request an error from the running tethum instance.
     RequestError,
     /// Print the overview state.
     OverviewState,

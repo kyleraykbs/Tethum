@@ -13,15 +13,15 @@ use super::ocean::{Camera, Ocean};
 use super::tile::TileRenderElement;
 use super::{compute_overview_zoom, HitType, LayoutElement, Options};
 use crate::animation::{Animation, Clock};
-use crate::europa_render_elements;
-use crate::render_helpers::renderer::EuropaRenderer;
+use crate::tethum_render_elements;
+use crate::render_helpers::renderer::TethumRenderer;
 use crate::render_helpers::solid_color::SolidColorRenderElement;
 use crate::render_helpers::xray::XrayPos;
 use crate::render_helpers::RenderCtx;
 use crate::utils::transaction::Transaction;
 use crate::utils::{output_size, ResizeEdge};
 use crate::layout::workspace::compute_working_area;
-use europa_config::LayoutPart;
+use tethum_config::LayoutPart;
 
 /// Title box height above a screencast box, in output pixels.
 pub const CAST_TITLE_HEIGHT: f64 = 22.;
@@ -79,7 +79,7 @@ pub struct Monitor<W: LayoutElement> {
     /// Configurable properties of the layout.
     pub(super) options: Rc<Options>,
     /// Layout config overrides for this monitor.
-    layout_config: Option<europa_config::LayoutPart>,
+    layout_config: Option<tethum_config::LayoutPart>,
 }
 
 #[derive(Debug)]
@@ -88,7 +88,7 @@ pub(super) enum OverviewProgress {
     Value(f64),
 }
 
-europa_render_elements! {
+tethum_render_elements! {
     MonitorInnerRenderElement<R> => {
         FreeWindow = CropRenderElement<TileRenderElement<R>>,
         ClosingFreeWindow = ClosingWindowRenderElement,
@@ -100,7 +100,7 @@ pub type MonitorRenderElement<R> =
     RelocateRenderElement<RescaleRenderElement<MonitorInnerRenderElement<R>>>;
 
 /// What [`Monitor::render_free_windows`] hands out, front to back.
-pub enum FreeWindowRender<'a, W: LayoutElement, R: EuropaRenderer> {
+pub enum FreeWindowRender<'a, W: LayoutElement, R: TethumRenderer> {
     /// An element to draw.
     Element(MonitorRenderElement<R>),
     /// The place in a window's stack right behind its contents and in front of its background
@@ -214,7 +214,7 @@ impl<W: LayoutElement> Monitor<W> {
     pub fn update_layout_config(
         &mut self,
         _ocean: &mut Ocean<W>,
-        layout_config: Option<europa_config::LayoutPart>,
+        layout_config: Option<tethum_config::LayoutPart>,
     ) -> bool {
         if self.layout_config == layout_config {
             return false;
@@ -563,7 +563,7 @@ impl<W: LayoutElement> Monitor<W> {
     ///
     /// Free windows belong to no monitor: every camera that sees one draws it, each with its
     /// own zoom and scale.
-    pub fn render_free_windows<R: EuropaRenderer>(
+    pub fn render_free_windows<R: TethumRenderer>(
         &self,
         ocean: &Ocean<W>,
         free: &FreeSpace<W>,
@@ -768,7 +768,7 @@ impl<W: LayoutElement> Monitor<W> {
     }
 
     /// Free canvas: no insert hints exist; dropping stays where the pointer is.
-    pub fn render_insert_hint_between_workspaces<R: EuropaRenderer>(
+    pub fn render_insert_hint_between_workspaces<R: TethumRenderer>(
         &self,
         _renderer: &mut R,
         _push: &mut dyn FnMut(MonitorRenderElement<R>),
@@ -777,7 +777,7 @@ impl<W: LayoutElement> Monitor<W> {
 
     /// Free canvas: islands are gone, so this renders nothing. Kept for callers
     /// that still sequence island rendering before free windows.
-    pub fn render_workspaces<R: EuropaRenderer>(
+    pub fn render_workspaces<R: TethumRenderer>(
         &self,
         _ocean: &Ocean<W>,
         _ctx: RenderCtx<R>,
@@ -787,7 +787,7 @@ impl<W: LayoutElement> Monitor<W> {
     }
 
     /// Free canvas: no workspace shadows exist without islands.
-    pub fn render_workspace_shadows<R: EuropaRenderer>(
+    pub fn render_workspace_shadows<R: TethumRenderer>(
         &self,
         _ocean: &Ocean<W>,
         _renderer: &mut R,
@@ -811,7 +811,7 @@ impl<W: LayoutElement> Monitor<W> {
         self.working_area
     }
 
-    pub fn layout_config(&self) -> Option<&europa_config::LayoutPart> {
+    pub fn layout_config(&self) -> Option<&tethum_config::LayoutPart> {
         self.layout_config.as_ref()
     }
 

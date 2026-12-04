@@ -7,33 +7,33 @@ use smithay::backend::renderer::{
 use crate::backend::tty::{TtyFrame, TtyRenderer};
 
 /// Trait with our main renderer requirements to save on the typing.
-pub trait EuropaRenderer:
+pub trait TethumRenderer:
     ImportAll
     + ImportMem
     + ExportMem
     + Bind<Dmabuf>
     + Offscreen<GlesTexture>
-    + Renderer<TextureId = Self::EuropaTextureId, Error = Self::EuropaError>
+    + Renderer<TextureId = Self::TethumTextureId, Error = Self::TethumError>
     + AsGlesRenderer
 {
     // Associated types to work around the instability of associated type bounds.
-    type EuropaTextureId: Texture + Clone + Send + 'static;
-    type EuropaError: std::error::Error
+    type TethumTextureId: Texture + Clone + Send + 'static;
+    type TethumError: std::error::Error
         + Send
         + Sync
         + From<<GlesRenderer as RendererSuper>::Error>
         + 'static;
 }
 
-impl<R> EuropaRenderer for R
+impl<R> TethumRenderer for R
 where
     R: ImportAll + ImportMem + ExportMem + Bind<Dmabuf> + Offscreen<GlesTexture> + AsGlesRenderer,
     R::TextureId: Texture + Clone + Send + 'static,
     R::Error:
         std::error::Error + Send + Sync + From<<GlesRenderer as RendererSuper>::Error> + 'static,
 {
-    type EuropaTextureId = R::TextureId;
-    type EuropaError = R::Error;
+    type TethumTextureId = R::TextureId;
+    type TethumError = R::Error;
 }
 
 /// Trait for getting the underlying `GlesRenderer`.

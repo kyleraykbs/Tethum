@@ -18,7 +18,7 @@ use crate::utils::{CastSessionId, CastStreamId};
 #[derive(Clone)]
 pub struct ScreenCast {
     ipc_outputs: Arc<StdMutex<IpcOutputMap>>,
-    to_europa: calloop::channel::Sender<ScreenCastToEuropa>,
+    to_tethum: calloop::channel::Sender<ScreenCastToTethum>,
     #[allow(clippy::type_complexity)]
     sessions: Arc<Mutex<Vec<(Session, InterfaceRef<Session>)>>>,
 }
@@ -27,7 +27,7 @@ pub struct ScreenCast {
 pub struct Session {
     id: CastSessionId,
     ipc_outputs: Arc<StdMutex<IpcOutputMap>>,
-    to_europa: calloop::channel::Sender<ScreenCastToEuropa>,
+    to_tethum: calloop::channel::Sender<ScreenCastToTethum>,
     #[allow(clippy::type_complexity)]
     streams: Arc<Mutex<Vec<(Stream, InterfaceRef<Stream>)>>>,
     stopped: Arc<AtomicBool>,
@@ -86,13 +86,13 @@ pub struct Stream {
     target: StreamTarget,
     cursor_mode: CursorMode,
     was_started: Arc<AtomicBool>,
-    to_europa: calloop::channel::Sender<ScreenCastToEuropa>,
+    to_tethum: calloop::channel::Sender<ScreenCastToTethum>,
 }
 
 #[derive(Clone)]
 enum StreamTarget {
     // FIXME: update on scale changes and whatnot.
-    Output(europa_ipc::Output),
+    Output(tethum_ipc::Output),
     Window { id: u64 },
     Virtual {
         size: Option<(i32, i32)>,
@@ -119,7 +119,7 @@ struct StreamParameters {
     size: (i32, i32),
 }
 
-pub enum ScreenCastToEuropa {
+pub enum ScreenCastToTethum {
     StartCast {
         session_id: CastSessionId,
         stream_id: CastStreamId,
@@ -149,7 +149,7 @@ impl ScreenCast {
         let path = format!("/org/gnome/Mutter/ScreenCast/Session/u{}", session_id.get());
         let path = OwnedObjectPath::try_from(path).unwrap();
 
-        let session = Session::new(session_id, self.ipc_outputs.clone(), self.to_europa.clone());
+        let session = Session::new(session_id, self.ipc_outputs.clone(), self.to_tethum.clone());
         match server.at(&path, session.clone()).await {
             Ok(true) => {
                 let iface = server.interface(&path).await.unwrap();
@@ -196,10 +196,10 @@ impl Session {
 
         Session::closed(&ctxt).await.unwrap();
 
-        if let Err(err) = self.to_europa.send(ScreenCastToEuropa::StopCast {
+        if let Err(err) = self.to_tethum.send(ScreenCastToTethum::StopCast {
             session_id: self.id,
         }) {
-            warn!("error sending StopCast to europa: {err:?}");
+            warn!("error sending StopCast to tethum: {err:?}");
         }
 
         let streams = mem::take(&mut *self.streams.lock());
@@ -254,11 +254,11 @@ impl Session {
         .await
     }
 
-    /// Records a virtual source: in europa, a box on the ocean streamed at the requested size.
+    /// Records a virtual source: in tethum, a box on the ocean streamed at the requested size.
     ///
     /// Mutter creates a virtual monitor here; we instead create a cast box and stream exactly the
     /// requested resolution (`size`), fitting the box's rect into it. `size` and `frame-rate` are
-    /// europa extensions to mutter's property set — unset means `CAST_RESOLUTION` and the active
+    /// tethum extensions to mutter's property set — unset means `CAST_RESOLUTION` and the active
     /// monitor's refresh.
     async fn record_virtual(
         &mut self,
@@ -306,7 +306,7 @@ impl Stream {
                 }
             }
             StreamTarget::Virtual { size, .. } => {
-                // A virtual source in europa is a box; the consumer gets exactly the size that was
+                // A virtual source in tethum is a box; the consumer gets exactly the size that was
                 // asked for (mutter would create a virtual monitor instead).
                 let (width, height) = size.unwrap_or(CAST_RESOLUTION);
                 let size = clamp_cast_resolution(width, height);
@@ -322,11 +322,11 @@ impl Stream {
 impl ScreenCast {
     pub fn new(
         ipc_outputs: Arc<StdMutex<IpcOutputMap>>,
-        to_europa: calloop::channel::Sender<ScreenCastToEuropa>,
+        to_tethum: calloop::channel::Sender<ScreenCastToTethum>,
     ) -> Self {
         Self {
             ipc_outputs,
-            to_europa,
+            to_tethum,
             sessions: Arc::new(Mutex::new(vec![])),
         }
     }
@@ -347,13 +347,13 @@ impl Session {
     pub fn new(
         id: CastSessionId,
         ipc_outputs: Arc<StdMutex<IpcOutputMap>>,
-        to_europa: calloop::channel::Sender<ScreenCastToEuropa>,
+        to_tethum: calloop::channel::Sender<ScreenCastToTethum>,
     ) -> Self {
         Self {
             id,
             ipc_outputs,
             streams: Arc::new(Mutex::new(vec![])),
-            to_europa,
+            to_tethum,
             stopped: Arc::new(AtomicBool::new(false)),
         }
     }
@@ -374,7 +374,7 @@ impl Session {
             self.id,
             target,
             cursor_mode.unwrap_or_default(),
-            self.to_europa.clone(),
+            self.to_tethum.clone(),
         );
 
         match server.at(&path, stream.clone()).await {
@@ -396,7 +396,7 @@ impl Session {
 
 impl Drop for Session {
     fn drop(&mut self) {
-        let _ = self.to_europa.send(ScreenCastToEuropa::StopCast {
+        let _ = self.to_tethum.send(ScreenCastToTethum::StopCast {
             session_id: self.id,
         });
     }
@@ -408,7 +408,7 @@ impl Stream {
         session_id: CastSessionId,
         target: StreamTarget,
         cursor_mode: CursorMode,
-        to_europa: calloop::channel::Sender<ScreenCastToEuropa>,
+        to_tethum: calloop::channel::Sender<ScreenCastToTethum>,
     ) -> Self {
         Self {
             id,
@@ -416,7 +416,7 @@ impl Stream {
             target,
             cursor_mode,
             was_started: Arc::new(AtomicBool::new(false)),
-            to_europa,
+            to_tethum,
         }
     }
 
@@ -425,7 +425,7 @@ impl Stream {
             return;
         }
 
-        let msg = ScreenCastToEuropa::StartCast {
+        let msg = ScreenCastToTethum::StartCast {
             session_id: self.session_id,
             stream_id: self.id,
             target: self.target.make_id(),
@@ -433,8 +433,8 @@ impl Stream {
             signal_ctx: ctxt,
         };
 
-        if let Err(err) = self.to_europa.send(msg) {
-            warn!("error sending StartCast to europa: {err:?}");
+        if let Err(err) = self.to_tethum.send(msg) {
+            warn!("error sending StartCast to tethum: {err:?}");
         }
     }
 }

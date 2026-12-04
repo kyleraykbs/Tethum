@@ -1,9 +1,9 @@
 use core::f64;
 use std::rc::Rc;
 
-use europa_config::utils::MergeWith as _;
-use europa_config::{Color, CornerRadius, GradientInterpolation};
-use europa_ipc::WindowLayout;
+use tethum_config::utils::MergeWith as _;
+use tethum_config::{Color, CornerRadius, GradientInterpolation};
+use tethum_ipc::WindowLayout;
 use smithay::backend::renderer::element::{Element, Kind};
 use smithay::backend::renderer::gles::GlesRenderer;
 use smithay::utils::{Logical, Point, Rectangle, Scale, Size};
@@ -17,13 +17,13 @@ use super::{
 };
 use crate::animation::{Animation, Clock};
 use crate::layout::SizingMode;
-use crate::europa_render_elements;
+use crate::tethum_render_elements;
 use crate::render_helpers::background_effect::BackgroundEffectElement;
 use crate::render_helpers::border::BorderRenderElement;
 use crate::render_helpers::clipped_surface::{ClippedSurfaceRenderElement, RoundedCornerDamage};
 use crate::render_helpers::damage::ExtraDamage;
 use crate::render_helpers::offscreen::{OffscreenBuffer, OffscreenRenderElement};
-use crate::render_helpers::renderer::EuropaRenderer;
+use crate::render_helpers::renderer::TethumRenderer;
 use crate::render_helpers::sharp_bilinear::SharpBilinearRenderElement;
 use crate::render_helpers::resize::ResizeRenderElement;
 use crate::render_helpers::shadow::ShadowRenderElement;
@@ -121,7 +121,7 @@ pub struct Tile<W: LayoutElement> {
     pub(super) options: Rc<Options>,
 }
 
-europa_render_elements! {
+tethum_render_elements! {
     TileRenderElement<R> => {
         LayoutElement = LayoutElementRenderElement<R>,
         FocusRing = FocusRingRenderElement,
@@ -594,7 +594,7 @@ impl<W: LayoutElement> Tile<W> {
     pub fn animate_move_from_with_config(
         &mut self,
         from: Point<f64, Logical>,
-        config: europa_config::Animation,
+        config: tethum_config::Animation,
     ) {
         self.animate_move_x_from_with_config(from.x, config);
         self.animate_move_y_from_with_config(from.y, config);
@@ -604,7 +604,7 @@ impl<W: LayoutElement> Tile<W> {
         self.animate_move_x_from_with_config(from, self.options.animations.window_movement.0);
     }
 
-    pub fn animate_move_x_from_with_config(&mut self, from: f64, config: europa_config::Animation) {
+    pub fn animate_move_x_from_with_config(&mut self, from: f64, config: tethum_config::Animation) {
         let current_offset = self.render_offset().x;
 
         // Preserve the previous config if ongoing.
@@ -628,7 +628,7 @@ impl<W: LayoutElement> Tile<W> {
         self.animate_move_y_from_with_config(from, self.options.animations.window_movement.0);
     }
 
-    pub fn animate_move_y_from_with_config(&mut self, from: f64, config: europa_config::Animation) {
+    pub fn animate_move_y_from_with_config(&mut self, from: f64, config: tethum_config::Animation) {
         let current_offset = self.render_offset().y;
 
         // Preserve the previous config if ongoing.
@@ -670,7 +670,7 @@ impl<W: LayoutElement> Tile<W> {
         }
     }
 
-    pub fn animate_alpha(&mut self, from: f64, to: f64, config: europa_config::Animation) {
+    pub fn animate_alpha(&mut self, from: f64, to: f64, config: tethum_config::Animation) {
         let from = from.clamp(0., 1.);
         let to = to.clamp(0., 1.);
 
@@ -1060,7 +1060,7 @@ impl<W: LayoutElement> Tile<W> {
         Point::from((0., y))
     }
 
-    fn render_inner<R: EuropaRenderer>(
+    fn render_inner<R: TethumRenderer>(
         &self,
         mut ctx: RenderCtx<R>,
         location: Point<f64, Logical>,
@@ -1379,7 +1379,7 @@ impl<W: LayoutElement> Tile<W> {
         );
     }
 
-    pub fn render<R: EuropaRenderer>(
+    pub fn render<R: TethumRenderer>(
         &self,
         mut ctx: RenderCtx<R>,
         location: Point<f64, Logical>,

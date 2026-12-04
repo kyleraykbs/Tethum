@@ -1,14 +1,14 @@
 use futures_util::StreamExt;
-use europa_config::Xkb;
+use tethum_config::Xkb;
 use zbus::names::InterfaceName;
 use zbus::{fdo, zvariant};
 
-pub enum Locale1ToEuropa {
+pub enum Locale1ToTethum {
     XkbChanged(Xkb),
 }
 
 pub fn start(
-    to_europa: calloop::channel::Sender<Locale1ToEuropa>,
+    to_tethum: calloop::channel::Sender<Locale1ToTethum>,
 ) -> anyhow::Result<zbus::blocking::Connection> {
     let conn = zbus::blocking::Connection::system()?;
 
@@ -69,8 +69,8 @@ pub fn start(
         };
 
         // Send the initial properties.
-        if let Err(err) = to_europa.send(Locale1ToEuropa::XkbChanged(xkb.clone())) {
-            warn!("error sending message to europa: {err:?}");
+        if let Err(err) = to_tethum.send(Locale1ToTethum::XkbChanged(xkb.clone())) {
+            warn!("error sending message to tethum: {err:?}");
             return;
         };
 
@@ -127,8 +127,8 @@ pub fn start(
                 continue;
             }
 
-            if let Err(err) = to_europa.send(Locale1ToEuropa::XkbChanged(xkb.clone())) {
-                warn!("error sending message to europa: {err:?}");
+            if let Err(err) = to_tethum.send(Locale1ToTethum::XkbChanged(xkb.clone())) {
+                warn!("error sending message to tethum: {err:?}");
                 return;
             };
         }

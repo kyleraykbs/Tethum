@@ -1,7 +1,7 @@
 use std::fmt::{self, Write as _};
 
 use insta::assert_snapshot;
-use europa_config::Config;
+use tethum_config::Config;
 use rayon::iter::{IntoParallelIterator, ParallelIterator};
 
 use super::*;
@@ -222,20 +222,20 @@ window-rule {
     f.double_roundtrip(id);
 
     // The window is free on the ocean.
-    let europa = f.europa();
-    let layout = &europa.layout;
+    let tethum = f.tethum();
+    let layout = &tethum.layout;
     assert_eq!(layout.ocean().free().len(), 1);
     let pos = layout.ocean().free().tiles_with_positions().next().unwrap().1;
 
     // open-on-output anchors the open position to that camera's view.
     let anchor = match open_on_output {
         Some("2") => {
-            let out = europa.global_space.outputs().nth(1).unwrap();
+            let out = tethum.global_space.outputs().nth(1).unwrap();
             let mon = layout.monitor_for_output(&out).unwrap();
             mon.camera_home_ocean(layout.ocean()) + mon.camera.pan
         }
         _ => {
-            let out = europa.global_space.outputs().next().unwrap();
+            let out = tethum.global_space.outputs().next().unwrap();
             let mon = layout.monitor_for_output(&out).unwrap();
             mon.camera_home_ocean(layout.ocean()) + mon.camera.pan
         }
@@ -480,11 +480,11 @@ layout {
 
     // If the window ended up fullscreen, unfullscreen it and output the configure.
     let mut post_unfullscreen = String::new();
-    let mapped = f.europa().layout.windows().next().unwrap().1;
+    let mapped = f.tethum().layout.windows().next().unwrap().1;
     let is_fullscreen = mapped.sizing_mode().is_fullscreen();
     let win = mapped.window.clone();
     if is_fullscreen {
-        f.europa().layout.set_fullscreen(&win, false);
+        f.tethum().layout.set_fullscreen(&win, false);
         f.double_roundtrip(id);
 
         let window = f.client(id).window(&surface);
@@ -663,11 +663,11 @@ window-rule {
 
     // If the window ended up fullscreen, unfullscreen it and output the configure.
     let mut post_unfullscreen = String::new();
-    let mapped = f.europa().layout.windows().next().unwrap().1;
+    let mapped = f.tethum().layout.windows().next().unwrap().1;
     let is_fullscreen = mapped.sizing_mode().is_fullscreen();
     let win = mapped.window.clone();
     if is_fullscreen {
-        f.europa().layout.set_fullscreen(&win, false);
+        f.tethum().layout.set_fullscreen(&win, false);
         f.double_roundtrip(id);
 
         let window = f.client(id).window(&surface);
@@ -683,11 +683,11 @@ window-rule {
 
     // If the window ended up maximized, unmaximize it and output the configure.
     let mut post_unmaximize = String::new();
-    let mapped = f.europa().layout.windows().next().unwrap().1;
+    let mapped = f.tethum().layout.windows().next().unwrap().1;
     let is_maximized = mapped.sizing_mode().is_maximized();
     let win = mapped.window.clone();
     if is_maximized {
-        f.europa().layout.set_maximized(&win, false);
+        f.tethum().layout.set_maximized(&win, false);
         f.double_roundtrip(id);
 
         let window = f.client(id).window(&surface);

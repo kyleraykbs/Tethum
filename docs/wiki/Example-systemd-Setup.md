@@ -1,11 +1,11 @@
-When starting europa from a display manager like GDM, or otherwise as a session (through the `europa-session` binary, or `europa --session`), it brings up `graphical-session.target` and `xdg-desktop-autostart.target`.
+When starting tethum from a display manager like GDM, or otherwise as a session (through the `tethum-session` binary, or `tethum --session`), it brings up `graphical-session.target` and `xdg-desktop-autostart.target`.
 This provides the necessary systemd integration to run programs like `mako` and services like `xdg-desktop-portal` bound to the graphical session.
 
-Here's an example on how you might set up [`mako`](https://github.com/emersion/mako), [`waybar`](https://github.com/Alexays/Waybar), [`swaybg`](https://github.com/swaywm/swaybg) and [`swayidle`](https://github.com/swaywm/swayidle) to run as systemd services with europa.
+Here's an example on how you might set up [`mako`](https://github.com/emersion/mako), [`waybar`](https://github.com/Alexays/Waybar), [`swaybg`](https://github.com/swaywm/swaybg) and [`swayidle`](https://github.com/swaywm/swayidle) to run as systemd services with tethum.
 Unlike [`spawn-at-startup`](./Configuration:-Miscellaneous.md#spawn-at-startup), this lets you easily monitor their status and output, and restart or reload them.
 
 1. Install them, i.e. `sudo dnf install mako waybar swaybg swayidle`
-2. `mako` and `waybar` provide systemd units out of the box, so you can simply add them to the europa session:
+2. `mako` and `waybar` provide systemd units out of the box, so you can simply add them to the tethum session:
 
     ```
     systemctl --user add-wants graphical-session.target mako.service
@@ -34,7 +34,7 @@ Unlike [`spawn-at-startup`](./Configuration:-Miscellaneous.md#spawn-at-startup),
 
     After editing `swaybg.service`, run `systemctl --user daemon-reload` so systemd picks up the changes in the file.
 
-    Now, add it to the europa session:
+    Now, add it to the tethum session:
 
     ```
     systemctl --user add-wants graphical-session.target swaybg.service
@@ -50,26 +50,26 @@ Unlike [`spawn-at-startup`](./Configuration:-Miscellaneous.md#spawn-at-startup),
     Requisite=graphical-session.target
 
     [Service]
-    ExecStart=/usr/bin/swayidle -w timeout 601 'europa msg action power-off-monitors' timeout 600 'swaylock -f' before-sleep 'swaylock -f'
+    ExecStart=/usr/bin/swayidle -w timeout 601 'tethum msg action power-off-monitors' timeout 600 'swaylock -f' before-sleep 'swaylock -f'
     Restart=on-failure
     ```
 
-    Then, run `systemctl --user daemon-reload` and add it to the europa session:
+    Then, run `systemctl --user daemon-reload` and add it to the tethum session:
 
     ```
     systemctl --user add-wants graphical-session.target swayidle.service
     ```
 
 That's it!
-Now these three utilities will be started together with the europa session and stopped when it exits.
+Now these three utilities will be started together with the tethum session and stopped when it exits.
 You can also restart them with a command like `systemctl --user restart waybar.service`, for example after editing their config files.
 
-To remove a service from europa startup, remove its symbolic link from `~/.config/systemd/user/graphical-session.target.wants/`.
+To remove a service from tethum startup, remove its symbolic link from `~/.config/systemd/user/graphical-session.target.wants/`.
 Then, run `systemctl --user daemon-reload`.
 
 ### Running Programs Across Logout
 
-When running europa as a session, exiting it (logging out) will kill all programs that you've started within. However, sometimes you want a program, like `tmux`, `dtach` or similar, to persist in this case. To do this, run it in a transient systemd scope:
+When running tethum as a session, exiting it (logging out) will kill all programs that you've started within. However, sometimes you want a program, like `tmux`, `dtach` or similar, to persist in this case. To do this, run it in a transient systemd scope:
 
 ```
 systemd-run --user --scope tmux new-session

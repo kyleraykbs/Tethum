@@ -49,7 +49,7 @@ let
   serialize.value = v: serialize.${builtins.typeOf v} v;
 
   # this is not a complete list of valid identifiers
-  # but it is good enough for europa
+  # but it is good enough for tethum
   # if this rejects a valid ident, literally nothing bad happens
   # essentially, this regex boils down to any sequence of letters, numbers or +/-
   # but not something that looks like a number (e.g. 0, -4, +12)

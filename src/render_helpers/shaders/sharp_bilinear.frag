@@ -23,10 +23,10 @@ uniform float tint;
 uniform vec2 sharp_tex_size;
 uniform vec2 sharp_scale;
 
-vec2 europa_sharp_coords(vec2 coords);
+vec2 tethum_sharp_coords(vec2 coords);
 
 void main() {
-    vec4 color = texture2D(tex, europa_sharp_coords(v_coords));
+    vec4 color = texture2D(tex, tethum_sharp_coords(v_coords));
 
 #if defined(NO_ALPHA)
     color = vec4(color.rgb, 1.0);

@@ -6,7 +6,7 @@ use smithay::backend::renderer::gles::{
     UniformValue,
 };
 
-use super::renderer::EuropaRenderer;
+use super::renderer::TethumRenderer;
 use super::shader_element::ShaderProgram;
 use crate::render_helpers::blur::BlurProgram;
 
@@ -114,7 +114,7 @@ impl Shaders {
                     include_str!("sharp_sample.frag"),
                 ),
                 &[
-                    UniformName::new("europa_scale", UniformType::_1f),
+                    UniformName::new("tethum_scale", UniformType::_1f),
                     UniformName::new("geo_size", UniformType::_2f),
                     UniformName::new("corner_radius", UniformType::_4f),
                     UniformName::new("input_to_geo", UniformType::Matrix3x3),
@@ -137,7 +137,7 @@ impl Shaders {
                     include_str!("sharp_sample.frag"),
                 ),
                 &[
-                    UniformName::new("europa_scale", UniformType::_1f),
+                    UniformName::new("tethum_scale", UniformType::_1f),
                     UniformName::new("geo_size", UniformType::_2f),
                     UniformName::new("corner_radius", UniformType::_4f),
                     UniformName::new("input_to_geo", UniformType::Matrix3x3),
@@ -218,7 +218,7 @@ impl Shaders {
             .expect("shaders::init() must be called when creating the renderer")
     }
 
-    pub fn get(renderer: &mut impl EuropaRenderer) -> &Self {
+    pub fn get(renderer: &mut impl TethumRenderer) -> &Self {
         let renderer = renderer.as_gles_renderer();
         let data = renderer.egl_context().user_data();
         data.get()
@@ -283,18 +283,18 @@ fn compile_resize_program(
         renderer,
         &program,
         &[
-            UniformName::new("europa_input_to_curr_geo", UniformType::Matrix3x3),
-            UniformName::new("europa_curr_geo_to_prev_geo", UniformType::Matrix3x3),
-            UniformName::new("europa_curr_geo_to_next_geo", UniformType::Matrix3x3),
-            UniformName::new("europa_curr_geo_size", UniformType::_2f),
-            UniformName::new("europa_geo_to_tex_prev", UniformType::Matrix3x3),
-            UniformName::new("europa_geo_to_tex_next", UniformType::Matrix3x3),
-            UniformName::new("europa_progress", UniformType::_1f),
-            UniformName::new("europa_clamped_progress", UniformType::_1f),
-            UniformName::new("europa_corner_radius", UniformType::_4f),
-            UniformName::new("europa_clip_to_geometry", UniformType::_1f),
+            UniformName::new("tethum_input_to_curr_geo", UniformType::Matrix3x3),
+            UniformName::new("tethum_curr_geo_to_prev_geo", UniformType::Matrix3x3),
+            UniformName::new("tethum_curr_geo_to_next_geo", UniformType::Matrix3x3),
+            UniformName::new("tethum_curr_geo_size", UniformType::_2f),
+            UniformName::new("tethum_geo_to_tex_prev", UniformType::Matrix3x3),
+            UniformName::new("tethum_geo_to_tex_next", UniformType::Matrix3x3),
+            UniformName::new("tethum_progress", UniformType::_1f),
+            UniformName::new("tethum_clamped_progress", UniformType::_1f),
+            UniformName::new("tethum_corner_radius", UniformType::_4f),
+            UniformName::new("tethum_clip_to_geometry", UniformType::_1f),
         ],
-        &["europa_tex_prev", "europa_tex_next"],
+        &["tethum_tex_prev", "tethum_tex_next"],
     )
 }
 
@@ -330,14 +330,14 @@ fn compile_close_program(
         renderer,
         &program,
         &[
-            UniformName::new("europa_input_to_geo", UniformType::Matrix3x3),
-            UniformName::new("europa_geo_size", UniformType::_2f),
-            UniformName::new("europa_geo_to_tex", UniformType::Matrix3x3),
-            UniformName::new("europa_progress", UniformType::_1f),
-            UniformName::new("europa_clamped_progress", UniformType::_1f),
-            UniformName::new("europa_random_seed", UniformType::_1f),
+            UniformName::new("tethum_input_to_geo", UniformType::Matrix3x3),
+            UniformName::new("tethum_geo_size", UniformType::_2f),
+            UniformName::new("tethum_geo_to_tex", UniformType::Matrix3x3),
+            UniformName::new("tethum_progress", UniformType::_1f),
+            UniformName::new("tethum_clamped_progress", UniformType::_1f),
+            UniformName::new("tethum_random_seed", UniformType::_1f),
         ],
-        &["europa_tex"],
+        &["tethum_tex"],
     )
 }
 
@@ -373,14 +373,14 @@ fn compile_open_program(
         renderer,
         &program,
         &[
-            UniformName::new("europa_input_to_geo", UniformType::Matrix3x3),
-            UniformName::new("europa_geo_size", UniformType::_2f),
-            UniformName::new("europa_geo_to_tex", UniformType::Matrix3x3),
-            UniformName::new("europa_progress", UniformType::_1f),
-            UniformName::new("europa_clamped_progress", UniformType::_1f),
-            UniformName::new("europa_random_seed", UniformType::_1f),
+            UniformName::new("tethum_input_to_geo", UniformType::Matrix3x3),
+            UniformName::new("tethum_geo_size", UniformType::_2f),
+            UniformName::new("tethum_geo_to_tex", UniformType::Matrix3x3),
+            UniformName::new("tethum_progress", UniformType::_1f),
+            UniformName::new("tethum_clamped_progress", UniformType::_1f),
+            UniformName::new("tethum_random_seed", UniformType::_1f),
         ],
-        &["europa_tex"],
+        &["tethum_tex"],
     )
 }
 

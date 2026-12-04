@@ -1,6 +1,6 @@
 use std::cell::RefCell;
 
-use europa_config::CornerRadius;
+use tethum_config::CornerRadius;
 use glam::{Mat3, Vec2};
 use smithay::backend::allocator::Fourcc;
 use smithay::backend::renderer::element::{Element, Id, RenderElement};
@@ -123,7 +123,7 @@ impl FramebufferEffectElement {
         let clip_geo_size = (self.clip_geo.size.w as f32, self.clip_geo.size.h as f32);
 
         [
-            Uniform::new("europa_scale", self.scale),
+            Uniform::new("tethum_scale", self.scale),
             Uniform::new("geo_size", clip_geo_size),
             Uniform::new("corner_radius", <[f32; 4]>::from(self.corner_radius)),
             mat3_uniform("input_to_geo", input_to_clip_geo),

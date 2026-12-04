@@ -18,22 +18,22 @@ You can find documentation for various sections of the config on these wiki page
 
 ### Loading
 
-Europa will load configuration from `$XDG_CONFIG_HOME/europa/config.kdl` or `~/.config/europa/config.kdl`, falling back to `/etc/europa/config.kdl`.
-If both of these files are missing, europa will create `$XDG_CONFIG_HOME/europa/config.kdl` with the contents of [the default configuration file](https://github.com/niri-wm/niri/blob/main/resources/default-config.kdl), which are embedded into the europa binary at build time.
+Tethum will load configuration from `$XDG_CONFIG_HOME/tethum/config.kdl` or `~/.config/tethum/config.kdl`, falling back to `/etc/tethum/config.kdl`.
+If both of these files are missing, tethum will create `$XDG_CONFIG_HOME/tethum/config.kdl` with the contents of [the default configuration file](https://github.com/niri-wm/niri/blob/main/resources/default-config.kdl), which are embedded into the tethum binary at build time.
 Please use the default configuration file as the starting point for your custom configuration.
 
 The configuration is live-reloaded.
 Simply edit and save the config file, and your changes will be applied.
 This includes key bindings, output settings like mode, window rules, and everything else.
 
-You can run `europa validate` to parse the config and see any errors.
+You can run `tethum validate` to parse the config and see any errors.
 
-To use a different config file path, pass it in the `--config` or `-c` argument to `europa`.
+To use a different config file path, pass it in the `--config` or `-c` argument to `tethum`.
 
-You can also set `$EUROPA_CONFIG` to the path of the config file.
+You can also set `$TETHUM_CONFIG` to the path of the config file.
 `--config` always takes precedence.
-If `--config` or `$EUROPA_CONFIG` doesn't point to a real file, the config will not be loaded.
-If `$EUROPA_CONFIG` is set to an empty string, it is ignored and the default config location is used instead.
+If `--config` or `$TETHUM_CONFIG` doesn't point to a real file, the config will not be loaded.
+If `$TETHUM_CONFIG` is set to an empty string, it is ignored and the default config location is used instead.
 
 ### Syntax
 
@@ -56,7 +56,7 @@ Also, you can put `/-` in front of a section to comment out the entire section:
 
 #### Flags
 
-Toggle options in europa are commonly represented as flags.
+Toggle options in tethum are commonly represented as flags.
 Writing out the flag enables it, and omitting it or commenting it out disables it.
 For example:
 
@@ -137,15 +137,15 @@ A notable exception is [`binds {}`](./Configuration:-Key-Bindings.md): they do n
 
 ### Breaking Change Policy
 
-As a rule, europa updates should not break existing config files.
-(For example, the default config from europa v0.1.0 still parses fine on v25.02 as I'm writing this.)
+As a rule, tethum updates should not break existing config files.
+(For example, the default config from tethum v0.1.0 still parses fine on v25.02 as I'm writing this.)
 
 Exceptions can be made for parsing bugs.
-For example, europa used to accept multiple binds to the same key, but this was not intended and did not do anything (the first bind was always used).
-A patch release changed europa from silently accepting this to causing a parsing failure.
+For example, tethum used to accept multiple binds to the same key, but this was not intended and did not do anything (the first bind was always used).
+A patch release changed tethum from silently accepting this to causing a parsing failure.
 This is not a blanket rule, I will consider the potential impact of every breaking change like this before deciding to carry on with it.
 
-Keep in mind that the breaking change policy applies only to europa releases.
+Keep in mind that the breaking change policy applies only to tethum releases.
 Commits between releases can and do occasionally break the config as new features are ironed out.
 However, I do try to limit these, since several people are running git builds.
 

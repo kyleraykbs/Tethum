@@ -8,10 +8,10 @@ let
   inherit (lib) mkDefault mkIf;
 in
 {
-  options.stylix.targets.europa.enable = config.lib.stylix.mkEnableTarget "europa" true;
+  options.stylix.targets.tethum.enable = config.lib.stylix.mkEnableTarget "tethum" true;
 
-  config = mkIf (config.stylix.enable && config.stylix.targets.europa.enable) {
-    programs.europa.settings = {
+  config = mkIf (config.stylix.enable && config.stylix.targets.tethum.enable) {
+    programs.tethum.settings = {
       cursor = mkIf (config.stylix.cursor != null) {
         size = mkDefault config.stylix.cursor.size;
         theme = mkDefault config.stylix.cursor.name;

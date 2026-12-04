@@ -1,10 +1,10 @@
 use std::time::Duration;
 
 use calloop::EventLoop;
-use europa_config::Config;
+use tethum_config::Config;
 use smithay::reexports::wayland_server::Display;
 
-use crate::europa::State;
+use crate::tethum::State;
 
 pub struct Server {
     pub event_loop: EventLoop<'static, State>,

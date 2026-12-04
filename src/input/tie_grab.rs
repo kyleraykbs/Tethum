@@ -10,14 +10,14 @@ use smithay::input::pointer::{
 use smithay::input::SeatHandler;
 use smithay::utils::{Logical, Point};
 
-use crate::europa::State;
+use crate::tethum::State;
 
 /// `BTN_LEFT`.
 const BUTTON_LEFT: u32 = 0x110;
 
 /// Active between the tie action and the click that completes it.
 ///
-/// The window the tether starts from is `Europa::tie_source`; it is set right after the grab is,
+/// The window the tether starts from is `Tethum::tie_source`; it is set right after the grab is,
 /// and cleared when the grab ends, however it ends.
 pub struct TieGrab {
     start_data: PointerGrabStartData<State>,
@@ -29,13 +29,13 @@ impl TieGrab {
     }
 
     fn on_ungrab(&mut self, state: &mut State) {
-        state.europa.tie_source = None;
+        state.tethum.tie_source = None;
         state
-            .europa
+            .tethum
             .cursor_manager
             .set_cursor_image(CursorImageStatus::default_named());
         // Redraw to drop the tether and update the cursor.
-        state.europa.queue_redraw_all();
+        state.tethum.queue_redraw_all();
     }
 }
 
@@ -49,7 +49,7 @@ impl PointerGrab<State> for TieGrab {
     ) {
         handle.motion(data, None, event);
         // The tether is drawn on every output that sees it, not only the one with the pointer.
-        data.europa.queue_redraw_all();
+        data.tethum.queue_redraw_all();
     }
 
     fn relative_motion(
@@ -73,17 +73,17 @@ impl PointerGrab<State> for TieGrab {
         }
 
         // We're handling this press, don't send the release to the window.
-        data.europa.suppressed_buttons.insert(event.button);
+        data.tethum.suppressed_buttons.insert(event.button);
 
         // A left click on another window ties the two, or unties them. Any other press cancels.
         if event.button == BUTTON_LEFT {
             let target = data
-                .europa
+                .tethum
                 .window_under(handle.current_location())
                 .map(|mapped| mapped.window.clone());
 
-            if let (Some(source), Some(target)) = (data.europa.tie_source.take(), target) {
-                data.europa.layout.toggle_tie(&source, &target);
+            if let (Some(source), Some(target)) = (data.tethum.tie_source.take(), target) {
+                data.tethum.layout.toggle_tie(&source, &target);
             }
         }
 

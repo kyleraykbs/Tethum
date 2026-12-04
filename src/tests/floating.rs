@@ -1,7 +1,7 @@
 use client::ClientId;
 use insta::assert_snapshot;
-use europa_config::Config;
-use europa_ipc::SizeChange;
+use tethum_config::Config;
+use tethum_ipc::SizeChange;
 use smithay::utils::{Logical, Point, Size};
 use wayland_client::protocol::wl_surface::WlSurface;
 
@@ -39,14 +39,14 @@ fn set_up_with_config(config: Config) -> (Fixture, ClientId, WlSurface) {
 /// activates it is the active camera showing it, so pan that camera away.
 fn unfocus_free_window(f: &mut Fixture) {
     let output = f
-        .europa()
+        .tethum()
         .layout
         .active_monitor_ref()
         .unwrap()
         .output()
         .clone();
 
-    f.europa()
+    f.tethum()
         .layout
         .pan_camera(&output, Point::from((0., -1_000_000.)));
 }
@@ -54,7 +54,7 @@ fn unfocus_free_window(f: &mut Fixture) {
 /// Brings the Activated state back by panning the active camera onto the free window.
 fn refocus_free_window(f: &mut Fixture) {
     let (output, pan) = {
-        let layout = &f.europa().layout;
+        let layout = &f.tethum().layout;
         let mon = layout.active_monitor_ref().unwrap();
         let view = mon.ocean_view_rect(layout.ocean());
         let win_pos = layout
@@ -68,14 +68,14 @@ fn refocus_free_window(f: &mut Fixture) {
         (mon.output().clone(), win_pos - view.loc)
     };
 
-    f.europa().layout.pan_camera(&output, pan);
+    f.tethum().layout.pan_camera(&output, pan);
 }
 
 #[test]
 fn unfocus_preserves_current_size() {
     let (mut f, id, surface) = set_up();
 
-    f.europa().layout.toggle_window_floating(None);
+    f.tethum().layout.toggle_window_floating(None);
     f.roundtrip(id);
 
     // Change window size while it's floating.
@@ -108,7 +108,7 @@ fn unfocus_preserves_current_size() {
     // (Focusing an output or switching islands would not: free windows belong to no monitor,
     // so what activates them is the active camera showing them.)
     {
-        let layout = &f.europa().layout;
+        let layout = &f.tethum().layout;
         let mon = layout.active_monitor_ref().unwrap();
         let output = mon.output().clone();
         let view = mon.ocean_view_rect(layout.ocean());
@@ -120,7 +120,7 @@ fn unfocus_preserves_current_size() {
             .unwrap()
             .1;
 
-        f.europa().layout.pan_camera(&output, win_pos - view.loc);
+        f.tethum().layout.pan_camera(&output, win_pos - view.loc);
     }
 
     f.double_roundtrip(id);
@@ -142,8 +142,8 @@ fn resize_to_different_size() {
     f.client(id).window(&surface).ack_last_and_commit();
     f.double_roundtrip(id);
 
-    f.europa().layout.toggle_window_floating(None);
-    f.europa().layout.set_column_width(SizeChange::SetFixed(500));
+    f.tethum().layout.toggle_window_floating(None);
+    f.tethum().layout.set_column_width(SizeChange::SetFixed(500));
     f.double_roundtrip(id);
 
     // This should request the new size, 500 × 100.
@@ -199,7 +199,7 @@ fn resize_to_different_size() {
 fn set_window_width_uses_current_height() {
     let (mut f, id, surface) = set_up();
 
-    f.europa().layout.toggle_window_floating(None);
+    f.tethum().layout.toggle_window_floating(None);
     f.double_roundtrip(id);
     let _ = f.client(id).window(&surface).recent_configures();
 
@@ -210,7 +210,7 @@ fn set_window_width_uses_current_height() {
     f.roundtrip(id);
 
     // Request a width change.
-    f.europa().layout.set_column_width(SizeChange::SetFixed(500));
+    f.tethum().layout.set_column_width(SizeChange::SetFixed(500));
 
     f.double_roundtrip(id);
 
@@ -225,7 +225,7 @@ fn set_window_width_uses_current_height() {
 fn set_window_height_uses_current_width() {
     let (mut f, id, surface) = set_up();
 
-    f.europa().layout.toggle_window_floating(None);
+    f.tethum().layout.toggle_window_floating(None);
     f.double_roundtrip(id);
     let _ = f.client(id).window(&surface).recent_configures();
 
@@ -236,7 +236,7 @@ fn set_window_height_uses_current_width() {
     f.roundtrip(id);
 
     // Request a width change.
-    f.europa()
+    f.tethum()
         .layout
         .set_window_height(None, SizeChange::SetFixed(500));
 
@@ -253,7 +253,7 @@ fn set_window_height_uses_current_width() {
 fn resize_to_same_size() {
     let (mut f, id, surface) = set_up();
 
-    f.europa().layout.toggle_window_floating(None);
+    f.tethum().layout.toggle_window_floating(None);
     f.double_roundtrip(id);
     let _ = f.client(id).window(&surface).recent_configures();
 
@@ -264,7 +264,7 @@ fn resize_to_same_size() {
     f.roundtrip(id);
 
     // Request a size change to the same size.
-    f.europa().layout.set_column_width(SizeChange::SetFixed(200));
+    f.tethum().layout.set_column_width(SizeChange::SetFixed(200));
 
     f.double_roundtrip(id);
 
@@ -272,7 +272,7 @@ fn resize_to_same_size() {
     // server state matches the requested size.
     //
     // FIXME: However, currently it will request the size anyway because the code checks the
-    // current server state, and the last size europa requested of the window was 100×100 (even if
+    // current server state, and the last size tethum requested of the window was 100×100 (even if
     // the window already acked and committed in response).
     assert_snapshot!(
         f.client(id).window(&surface).format_recent_configures(),
@@ -284,7 +284,7 @@ fn resize_to_same_size() {
 fn resize_to_different_then_same() {
     let (mut f, id, surface) = set_up();
 
-    f.europa().layout.toggle_window_floating(None);
+    f.tethum().layout.toggle_window_floating(None);
     f.double_roundtrip(id);
     let _ = f.client(id).window(&surface).recent_configures();
 
@@ -294,7 +294,7 @@ fn resize_to_different_then_same() {
     f.roundtrip(id);
 
     // Request a size change to a different size.
-    f.europa().layout.set_column_width(SizeChange::SetFixed(500));
+    f.tethum().layout.set_column_width(SizeChange::SetFixed(500));
 
     f.double_roundtrip(id);
 
@@ -305,7 +305,7 @@ fn resize_to_different_then_same() {
     );
 
     // Before the window has a chance to respond, request a size change to the same, new size.
-    f.europa().layout.set_column_width(SizeChange::SetFixed(500));
+    f.tethum().layout.set_column_width(SizeChange::SetFixed(500));
 
     // And also drop the Activated state to have some pending change.
     unfocus_free_window(&mut f);
@@ -342,7 +342,7 @@ fn resize_to_different_then_same() {
 fn restore_floating_size() {
     let (mut f, id, surface) = set_up();
 
-    f.europa().layout.toggle_window_floating(None);
+    f.tethum().layout.toggle_window_floating(None);
     f.double_roundtrip(id);
 
     // Change size while we're floating and commit in response to the floating configure.
@@ -354,7 +354,7 @@ fn restore_floating_size() {
     let _ = f.client(id).window(&surface).recent_configures();
 
     // Change back to tiling.
-    f.europa().layout.toggle_window_floating(None);
+    f.tethum().layout.toggle_window_floating(None);
     f.double_roundtrip(id);
 
     // Free canvas: no tiling strip exists, and the size already settled at 200 × 200,
@@ -372,7 +372,7 @@ fn restore_floating_size() {
     f.roundtrip(id);
 
     // Change back to floating.
-    f.europa().layout.toggle_window_floating(None);
+    f.tethum().layout.toggle_window_floating(None);
     f.double_roundtrip(id);
 
     // Free canvas: the size never left 200 × 200, so there is nothing new to request.
@@ -386,7 +386,7 @@ fn restore_floating_size() {
 fn moving_across_workspaces_doesnt_cancel_resize() {
     let (mut f, id, surface) = set_up();
 
-    f.europa().layout.toggle_window_floating(None);
+    f.tethum().layout.toggle_window_floating(None);
     f.double_roundtrip(id);
 
     // Change size while we're floating and commit in response to the floating configure.
@@ -398,7 +398,7 @@ fn moving_across_workspaces_doesnt_cancel_resize() {
     let _ = f.client(id).window(&surface).recent_configures();
 
     // Request a size change to a different size.
-    f.europa().layout.set_column_width(SizeChange::SetFixed(500));
+    f.tethum().layout.set_column_width(SizeChange::SetFixed(500));
     f.double_roundtrip(id);
 
     // This should request the new size.
@@ -441,7 +441,7 @@ fn moving_to_floating_doesnt_cancel_resize() {
     let _ = f.client(id).window(&surface).recent_configures();
 
     // Request a size change to a different size. Free canvas: the window is 100 × 100.
-    f.europa().layout.set_column_width(SizeChange::SetFixed(500));
+    f.tethum().layout.set_column_width(SizeChange::SetFixed(500));
     f.double_roundtrip(id);
 
     // This should request the new size (500 × 100).
@@ -452,7 +452,7 @@ fn moving_to_floating_doesnt_cancel_resize() {
 
     // Before the window has a chance to respond, toggle. Free canvas: the window is
     // already free, and the uncommitted resize is still pending.
-    f.europa().layout.toggle_window_floating(None);
+    f.tethum().layout.toggle_window_floating(None);
     f.double_roundtrip(id);
 
     // The toggle must not cancel the outstanding resize: committing to it sticks.
@@ -466,7 +466,7 @@ fn moving_to_floating_doesnt_cancel_resize() {
         @""
     );
     assert_eq!(
-        f.europa().layout.focus().map(|w| w.size()),
+        f.tethum().layout.focus().map(|w| w.size()),
         Some(Size::<i32, Logical>::from((500, 100)))
     );
 }
@@ -475,7 +475,7 @@ fn moving_to_floating_doesnt_cancel_resize() {
 fn interactive_move_keeps_fullscreen_and_floating_size_is_restored_after() {
     let (mut f, id, surface) = set_up();
 
-    f.europa().layout.toggle_window_floating(None);
+    f.tethum().layout.toggle_window_floating(None);
     f.double_roundtrip(id);
 
     // Change size while we're floating and commit.
@@ -486,10 +486,10 @@ fn interactive_move_keeps_fullscreen_and_floating_size_is_restored_after() {
 
     let _ = f.client(id).window(&surface).recent_configures();
 
-    let europa = f.europa();
-    let mapped = europa.layout.windows().next().unwrap().1;
+    let tethum = f.tethum();
+    let mapped = tethum.layout.windows().next().unwrap().1;
     let window = mapped.window.clone();
-    europa.layout.set_fullscreen(&window, true);
+    tethum.layout.set_fullscreen(&window, true);
     f.double_roundtrip(id);
 
     // This should request a fullscreen size.
@@ -499,13 +499,13 @@ fn interactive_move_keeps_fullscreen_and_floating_size_is_restored_after() {
     );
 
     // An interactive move carries the window as it is: it stays fullscreen.
-    let output = f.europa_output(1);
-    let europa = f.europa();
-    let mapped = europa.layout.windows().next().unwrap().1;
+    let output = f.tethum_output(1);
+    let tethum = f.tethum();
+    let mapped = tethum.layout.windows().next().unwrap().1;
     let window = mapped.window.clone();
-    europa.layout
+    tethum.layout
         .interactive_move_begin(window.clone(), &output, Point::default());
-    europa.layout.interactive_move_update(
+    tethum.layout.interactive_move_update(
         &window,
         Point::from((1000., 0.)),
         output,
@@ -516,9 +516,9 @@ fn interactive_move_keeps_fullscreen_and_floating_size_is_restored_after() {
     assert_eq!(f.client(id).window(&surface).format_recent_configures(), "");
 
     // Leaving fullscreen afterwards requests the size it had before (200 × 200).
-    let europa = f.europa();
-    europa.layout.interactive_move_end(&window);
-    europa.layout.set_fullscreen(&window, false);
+    let tethum = f.tethum();
+    tethum.layout.interactive_move_end(&window);
+    tethum.layout.set_fullscreen(&window, false);
     f.double_roundtrip(id);
 
     assert_snapshot!(
@@ -531,7 +531,7 @@ fn interactive_move_keeps_fullscreen_and_floating_size_is_restored_after() {
 fn interactive_move_keeps_maximized_and_floating_size_is_restored_after() {
     let (mut f, id, surface) = set_up();
 
-    f.europa().layout.toggle_window_floating(None);
+    f.tethum().layout.toggle_window_floating(None);
     f.double_roundtrip(id);
 
     // Change size while we're floating and commit.
@@ -542,10 +542,10 @@ fn interactive_move_keeps_maximized_and_floating_size_is_restored_after() {
 
     let _ = f.client(id).window(&surface).recent_configures();
 
-    let europa = f.europa();
-    let mapped = europa.layout.windows().next().unwrap().1;
+    let tethum = f.tethum();
+    let mapped = tethum.layout.windows().next().unwrap().1;
     let window = mapped.window.clone();
-    europa.layout.set_maximized(&window, true);
+    tethum.layout.set_maximized(&window, true);
     f.double_roundtrip(id);
 
     // This should request a maximized size.
@@ -555,13 +555,13 @@ fn interactive_move_keeps_maximized_and_floating_size_is_restored_after() {
     );
 
     // An interactive move carries the window as it is: it stays maximized.
-    let output = f.europa_output(1);
-    let europa = f.europa();
-    let mapped = europa.layout.windows().next().unwrap().1;
+    let output = f.tethum_output(1);
+    let tethum = f.tethum();
+    let mapped = tethum.layout.windows().next().unwrap().1;
     let window = mapped.window.clone();
-    europa.layout
+    tethum.layout
         .interactive_move_begin(window.clone(), &output, Point::default());
-    europa.layout.interactive_move_update(
+    tethum.layout.interactive_move_update(
         &window,
         Point::from((1000., 0.)),
         output,
@@ -572,9 +572,9 @@ fn interactive_move_keeps_maximized_and_floating_size_is_restored_after() {
     assert_eq!(f.client(id).window(&surface).format_recent_configures(), "");
 
     // Unmaximizing afterwards requests the size it had before (200 × 200).
-    let europa = f.europa();
-    europa.layout.interactive_move_end(&window);
-    europa.layout.set_maximized(&window, false);
+    let tethum = f.tethum();
+    tethum.layout.interactive_move_end(&window);
+    tethum.layout.set_maximized(&window, false);
     f.double_roundtrip(id);
 
     assert_snapshot!(
@@ -587,7 +587,7 @@ fn interactive_move_keeps_maximized_and_floating_size_is_restored_after() {
 fn resize_during_interactive_move_propagates_to_floating() {
     let (mut f, id, surface) = set_up();
 
-    f.europa().layout.toggle_window_floating(None);
+    f.tethum().layout.toggle_window_floating(None);
     f.double_roundtrip(id);
 
     // Change size while we're floating and commit.
@@ -599,13 +599,13 @@ fn resize_during_interactive_move_propagates_to_floating() {
     let _ = f.client(id).window(&surface).recent_configures();
 
     // Start an interactive move.
-    let output = f.europa_output(1);
-    let europa = f.europa();
-    let mapped = europa.layout.windows().next().unwrap().1;
+    let output = f.tethum_output(1);
+    let tethum = f.tethum();
+    let mapped = tethum.layout.windows().next().unwrap().1;
     let window_id = mapped.window.clone();
-    europa.layout
+    tethum.layout
         .interactive_move_begin(window_id.clone(), &output, Point::default());
-    europa.layout.interactive_move_update(
+    tethum.layout.interactive_move_update(
         &window_id,
         Point::from((1000., 0.)),
         output,
@@ -633,7 +633,7 @@ fn resize_during_interactive_move_propagates_to_floating() {
 
     // End the interactive move. Free canvas: no islands exist to join, so the window
     // stays free at the client-chosen 300 × 300 with nothing new requested.
-    f.europa().layout.interactive_move_end(&window_id);
+    f.tethum().layout.interactive_move_end(&window_id);
     f.double_roundtrip(id);
 
     assert_snapshot!(
@@ -646,7 +646,7 @@ fn resize_during_interactive_move_propagates_to_floating() {
 fn resize_in_steps() {
     let (mut f, id, surface) = set_up();
 
-    f.europa().layout.toggle_window_floating(None);
+    f.tethum().layout.toggle_window_floating(None);
     f.double_roundtrip(id);
     let _ = f.client(id).window(&surface).recent_configures();
 
@@ -655,8 +655,8 @@ fn resize_in_steps() {
     f.double_roundtrip(id);
 
     // Request a size change to a different size in two steps.
-    f.europa().layout.set_column_width(SizeChange::SetFixed(500));
-    f.europa()
+    f.tethum().layout.set_column_width(SizeChange::SetFixed(500));
+    f.tethum()
         .layout
         .set_window_height(None, SizeChange::SetFixed(500));
     f.double_roundtrip(id);
@@ -671,7 +671,7 @@ fn resize_in_steps() {
     let serial = window.configures_received.last().unwrap().0;
 
     // Request a size change now that the previous one is pending-but-not-acked.
-    f.europa().layout.set_column_width(SizeChange::SetFixed(600));
+    f.tethum().layout.set_column_width(SizeChange::SetFixed(600));
     // Drop Activated to work around resize throttling.
     unfocus_free_window(&mut f);
     f.double_roundtrip(id);
@@ -697,10 +697,10 @@ fn resize_in_steps() {
     );
 
     // Request a height change now that the first one is committed-to, but the second isn't.
-    let europa = f.europa();
-    let mapped = europa.layout.windows().next().unwrap().1;
+    let tethum = f.tethum();
+    let mapped = tethum.layout.windows().next().unwrap().1;
     let window = mapped.window.clone();
-    f.europa()
+    f.tethum()
         .layout
         .set_window_height(Some(&window), SizeChange::SetFixed(600));
     // Add Activated to work around resize throttling.
@@ -718,7 +718,7 @@ fn resize_in_steps() {
 fn state_change_doesnt_break_use_window_size() {
     let (mut f, id, surface) = set_up();
 
-    f.europa().layout.toggle_window_floating(None);
+    f.tethum().layout.toggle_window_floating(None);
     f.double_roundtrip(id);
     let _ = f.client(id).window(&surface).recent_configures();
 
@@ -727,7 +727,7 @@ fn state_change_doesnt_break_use_window_size() {
     f.roundtrip(id);
 
     // Request a size change to a different size.
-    f.europa().layout.set_column_width(SizeChange::SetFixed(500));
+    f.tethum().layout.set_column_width(SizeChange::SetFixed(500));
     f.double_roundtrip(id);
 
     // This should request the new size (500 × 100).
@@ -764,10 +764,10 @@ fn state_change_doesnt_break_use_window_size() {
     );
 
     // Request a height change now that the first one is committed-to, but the second isn't.
-    let europa = f.europa();
-    let mapped = europa.layout.windows().next().unwrap().1;
+    let tethum = f.tethum();
+    let mapped = tethum.layout.windows().next().unwrap().1;
     let window = mapped.window.clone();
-    f.europa()
+    f.tethum()
         .layout
         .set_window_height(Some(&window), SizeChange::SetFixed(600));
     // Add Activated state to force a configure.
@@ -786,10 +786,10 @@ fn state_change_doesnt_break_use_window_size() {
 fn interactive_move_restores_floating_size_when_set_to_floating() {
     let (mut f, id, surface) = set_up();
 
-    f.europa().layout.toggle_window_floating(None);
+    f.tethum().layout.toggle_window_floating(None);
     f.double_roundtrip(id);
 
-    // Change size while we're floating and commit to make europa remember it.
+    // Change size while we're floating and commit to make tethum remember it.
     let window = f.client(id).window(&surface);
     window.set_size(200, 200);
     window.ack_last_and_commit();
@@ -798,7 +798,7 @@ fn interactive_move_restores_floating_size_when_set_to_floating() {
     let _ = f.client(id).window(&surface).recent_configures();
 
     // Change back to tiling.
-    f.europa().layout.toggle_window_floating(None);
+    f.tethum().layout.toggle_window_floating(None);
     f.double_roundtrip(id);
 
     // Free canvas: no tiling exists and the size settled at 200 × 200, so nothing new.
@@ -814,13 +814,13 @@ fn interactive_move_restores_floating_size_when_set_to_floating() {
     f.roundtrip(id);
 
     // Start an interactive move.
-    let output = f.europa_output(1);
-    let europa = f.europa();
-    let mapped = europa.layout.windows().next().unwrap().1;
+    let output = f.tethum_output(1);
+    let tethum = f.tethum();
+    let mapped = tethum.layout.windows().next().unwrap().1;
     let window_id = mapped.window.clone();
-    europa.layout
+    tethum.layout
         .interactive_move_begin(window_id.clone(), &output, Point::default());
-    europa.layout.interactive_move_update(
+    tethum.layout.interactive_move_update(
         &window_id,
         Point::from((1000., 0.)),
         output,
@@ -835,7 +835,7 @@ fn interactive_move_restores_floating_size_when_set_to_floating() {
     );
 
     // Change interactive move to target floating.
-    f.europa().layout.toggle_window_floating(None);
+    f.tethum().layout.toggle_window_floating(None);
     f.double_roundtrip(id);
 
     // Free canvas: the size stayed 200 × 200 throughout, so nothing new is requested.
@@ -845,7 +845,7 @@ fn interactive_move_restores_floating_size_when_set_to_floating() {
     );
 
     // End the interactive move, placing the window into floating.
-    f.europa().layout.interactive_move_end(&window_id);
+    f.tethum().layout.interactive_move_end(&window_id);
     f.double_roundtrip(id);
 
     // This should keep the floating window size (200 × 200).
@@ -878,7 +878,7 @@ fn floating_doesnt_store_fullscreen_size() {
     let _ = f.client(id).window(&surface).recent_configures();
 
     // Make it floating.
-    f.europa().layout.toggle_window_floating(None);
+    f.tethum().layout.toggle_window_floating(None);
     f.double_roundtrip(id);
 
     // This should request 0 × 0 to unfullscreen.
@@ -889,7 +889,7 @@ fn floating_doesnt_store_fullscreen_size() {
 
     // Without committing, toggle again. Free canvas: no tiling exists, and the size
     // never left its commit, so there is nothing new to request.
-    f.europa().layout.toggle_window_floating(None);
+    f.tethum().layout.toggle_window_floating(None);
     f.double_roundtrip(id);
 
     // This should request nothing.
@@ -905,7 +905,7 @@ fn floating_doesnt_store_fullscreen_size() {
     f.roundtrip(id);
 
     // Make the window floating again.
-    f.europa().layout.toggle_window_floating(None);
+    f.tethum().layout.toggle_window_floating(None);
     f.double_roundtrip(id);
 
     // Free canvas: the size settled at 100 × 100, so nothing new is requested —
@@ -939,7 +939,7 @@ fn floating_doesnt_store_maximized_size() {
     let _ = f.client(id).window(&surface).recent_configures();
 
     // Make it floating.
-    f.europa().layout.toggle_window_floating(None);
+    f.tethum().layout.toggle_window_floating(None);
     f.double_roundtrip(id);
 
     // This should request 0 × 0 to unmaximize.
@@ -950,7 +950,7 @@ fn floating_doesnt_store_maximized_size() {
 
     // Without committing, toggle again. Free canvas: no tiling exists, and the size
     // never left its commit, so there is nothing new to request.
-    f.europa().layout.toggle_window_floating(None);
+    f.tethum().layout.toggle_window_floating(None);
     f.double_roundtrip(id);
 
     // This should request nothing.
@@ -966,7 +966,7 @@ fn floating_doesnt_store_maximized_size() {
     f.roundtrip(id);
 
     // Make the window floating again.
-    f.europa().layout.toggle_window_floating(None);
+    f.tethum().layout.toggle_window_floating(None);
     f.double_roundtrip(id);
 
     // Free canvas: the size settled at 100 × 100, so nothing new is requested —
@@ -995,7 +995,7 @@ window-rule {
     let _ = f.client(id).window(&surface).recent_configures();
 
     // Make it floating.
-    f.europa().layout.toggle_window_floating(None);
+    f.tethum().layout.toggle_window_floating(None);
     f.double_roundtrip(id);
 
     // This should clamp to min-width and request 200 × 100.
@@ -1011,7 +1011,7 @@ window-rule {
     f.roundtrip(id);
 
     // Make it tiling.
-    f.europa().layout.toggle_window_floating(None);
+    f.tethum().layout.toggle_window_floating(None);
     f.double_roundtrip(id);
 
     let _ = f.client(id).window(&surface).recent_configures();
@@ -1020,7 +1020,7 @@ window-rule {
     f.roundtrip(id);
 
     // Make it floating.
-    f.europa().layout.toggle_window_floating(None);
+    f.tethum().layout.toggle_window_floating(None);
     f.double_roundtrip(id);
 
     // Free canvas: the window already committed 400 × 100 and the toggle keeps its
@@ -1036,7 +1036,7 @@ window-rule {
 fn unmap_from_floating() {
     let (mut f, id, surface) = set_up();
 
-    f.europa().layout.toggle_window_floating(None);
+    f.tethum().layout.toggle_window_floating(None);
     f.double_roundtrip(id);
     let _ = f.client(id).window(&surface).recent_configures();
 
@@ -1054,7 +1054,7 @@ fn unfullscreen_to_floating_doesnt_send_extra_configure() {
     let (mut f, id, surface) = set_up();
 
     // Make it floating.
-    f.europa().layout.toggle_window_floating(None);
+    f.tethum().layout.toggle_window_floating(None);
     f.roundtrip(id);
 
     // Fullscreen.
@@ -1082,7 +1082,7 @@ fn unmaximize_to_floating_doesnt_send_extra_configure() {
     let (mut f, id, surface) = set_up();
 
     // Make it floating.
-    f.europa().layout.toggle_window_floating(None);
+    f.tethum().layout.toggle_window_floating(None);
     f.roundtrip(id);
 
     // Maximize.
@@ -1110,10 +1110,10 @@ fn unfullscreen_to_same_size_floating() {
     let (mut f, id, surface) = set_up();
 
     // Make it floating.
-    f.europa().layout.toggle_window_floating(None);
+    f.tethum().layout.toggle_window_floating(None);
     f.double_roundtrip(id);
 
-    // Change size to the same as fullscreen, make europa remember it.
+    // Change size to the same as fullscreen, make tethum remember it.
     let window = f.client(id).window(&surface);
     window.set_size(1920, 1080);
     window.ack_last_and_commit();
@@ -1150,10 +1150,10 @@ fn unmaximize_to_same_size_floating() {
     let (mut f, id, surface) = set_up();
 
     // Make it floating.
-    f.europa().layout.toggle_window_floating(None);
+    f.tethum().layout.toggle_window_floating(None);
     f.double_roundtrip(id);
 
-    // Change size to the same as maximized, make europa remember it.
+    // Change size to the same as maximized, make tethum remember it.
     let window = f.client(id).window(&surface);
     window.set_size(1920, 1080);
     window.ack_last_and_commit();
@@ -1189,14 +1189,14 @@ fn unmaximize_to_same_size_floating() {
 fn unfullscreen_to_same_size_windowed_fullscreen_floating() {
     let (mut f, id, surface) = set_up();
 
-    let mapped = f.europa().layout.windows().next().unwrap().1;
+    let mapped = f.tethum().layout.windows().next().unwrap().1;
     let window_id = mapped.window.clone();
 
     // Make it floating.
-    f.europa().layout.toggle_window_floating(None);
+    f.tethum().layout.toggle_window_floating(None);
     f.double_roundtrip(id);
 
-    // Change size to the same as fullscreen, make europa remember it.
+    // Change size to the same as fullscreen, make tethum remember it.
     let window = f.client(id).window(&surface);
     window.set_size(1920, 1080);
     window.ack_last_and_commit();
@@ -1216,7 +1216,7 @@ fn unfullscreen_to_same_size_windowed_fullscreen_floating() {
     );
 
     // Unfullscreen into windowed-fullscreen floating.
-    f.europa().layout.toggle_windowed_fullscreen(&window_id);
+    f.tethum().layout.toggle_windowed_fullscreen(&window_id);
     f.double_roundtrip(id);
 
     // Should send configure because the bounds have changed.
@@ -1230,14 +1230,14 @@ fn unfullscreen_to_same_size_windowed_fullscreen_floating() {
 fn unmaximize_to_same_size_windowed_fullscreen_floating() {
     let (mut f, id, surface) = set_up();
 
-    let mapped = f.europa().layout.windows().next().unwrap().1;
+    let mapped = f.tethum().layout.windows().next().unwrap().1;
     let window_id = mapped.window.clone();
 
     // Make it floating.
-    f.europa().layout.toggle_window_floating(None);
+    f.tethum().layout.toggle_window_floating(None);
     f.double_roundtrip(id);
 
-    // Change size to the same as maximized, make europa remember it.
+    // Change size to the same as maximized, make tethum remember it.
     let window = f.client(id).window(&surface);
     window.set_size(1920, 1080);
     window.ack_last_and_commit();
@@ -1257,7 +1257,7 @@ fn unmaximize_to_same_size_windowed_fullscreen_floating() {
     );
 
     // Enable windowed-fullscreen.
-    f.europa().layout.toggle_windowed_fullscreen(&window_id);
+    f.tethum().layout.toggle_windowed_fullscreen(&window_id);
     f.double_roundtrip(id);
     // The windowed-fullscreen configure.
     assert_snapshot!(
@@ -1266,7 +1266,7 @@ fn unmaximize_to_same_size_windowed_fullscreen_floating() {
     );
 
     // Disable windowed-fullscreen.
-    f.europa().layout.toggle_windowed_fullscreen(&window_id);
+    f.tethum().layout.toggle_windowed_fullscreen(&window_id);
     f.double_roundtrip(id);
 
     // Should send configure dropping the Fullscreen state. It goes back to Maximized, which is
@@ -1289,10 +1289,10 @@ layout {
     let (mut f, id, surface) = set_up_with_config(config);
 
     // Make it floating.
-    f.europa().layout.toggle_window_floating(None);
+    f.tethum().layout.toggle_window_floating(None);
     f.double_roundtrip(id);
 
-    // Change size to the same as fullscreen, make europa remember it.
+    // Change size to the same as fullscreen, make tethum remember it.
     let window = f.client(id).window(&surface);
     window.set_size(1920, 1080);
     window.ack_last_and_commit();
@@ -1335,10 +1335,10 @@ layout {
     let (mut f, id, surface) = set_up_with_config(config);
 
     // Make it floating.
-    f.europa().layout.toggle_window_floating(None);
+    f.tethum().layout.toggle_window_floating(None);
     f.double_roundtrip(id);
 
-    // Change size to the same as fullscreen, make europa remember it.
+    // Change size to the same as fullscreen, make tethum remember it.
     let window = f.client(id).window(&surface);
     window.set_size(1920, 1080);
     window.ack_last_and_commit();
@@ -1376,7 +1376,7 @@ fn repeated_size_request() {
     let _ = f.client(id).window(&surface).recent_configures();
 
     // Make it floating.
-    f.europa().layout.toggle_window_floating(None);
+    f.tethum().layout.toggle_window_floating(None);
     f.double_roundtrip(id);
 
     // Free canvas: the size already settled at 100 × 100, so the toggle requests nothing.
@@ -1386,10 +1386,10 @@ fn repeated_size_request() {
     );
 
     // Request a different width (200x100).
-    f.europa()
+    f.tethum()
         .layout
         .set_window_width(None, SizeChange::SetFixed(200));
-    f.europa()
+    f.tethum()
         .layout
         .set_window_height(None, SizeChange::SetFixed(100));
     f.double_roundtrip(id);
@@ -1401,7 +1401,7 @@ fn repeated_size_request() {
     );
 
     // Request a size change to the same size as we have just requested.
-    f.europa().layout.set_column_width(SizeChange::SetFixed(200));
+    f.tethum().layout.set_column_width(SizeChange::SetFixed(200));
     f.double_roundtrip(id);
 
     // Should request nothing as this is a repeated same-size request in floating and the surface
@@ -1417,7 +1417,7 @@ fn repeated_size_request() {
     f.double_roundtrip(id);
 
     // Request a size change to the same size as we have just requested.
-    f.europa().layout.set_column_width(SizeChange::SetFixed(200));
+    f.tethum().layout.set_column_width(SizeChange::SetFixed(200));
     f.double_roundtrip(id);
 
     // Should request nothing as this is a repeated same-size request in floating and the surface
@@ -1433,7 +1433,7 @@ fn repeated_size_request() {
     f.double_roundtrip(id);
 
     // Request the size change again.
-    f.europa().layout.set_column_width(SizeChange::SetFixed(200));
+    f.tethum().layout.set_column_width(SizeChange::SetFixed(200));
     f.double_roundtrip(id);
 
     // This should send a new configure since the window had committed.
@@ -1451,64 +1451,64 @@ fn repeated_size_request() {
 #[test]
 fn interactive_move_tracks_the_pointer_at_any_zoom() {
     let (mut f, id, surface) = set_up();
-    let output = f.europa_output(1);
-    let europa = f.europa();
-    let mapped = europa.layout.windows().next().unwrap().1;
+    let output = f.tethum_output(1);
+    let tethum = f.tethum();
+    let mapped = tethum.layout.windows().next().unwrap().1;
     let window = mapped.window.clone();
 
     let start_pos = Point::from((500., 500.));
-    let before = europa.layout.ocean().free().position(&window).unwrap();
+    let before = tethum.layout.ocean().free().position(&window).unwrap();
 
     // Plain camera: 200, 100 output pixels move the window 200, 100 ocean units.
-    europa
+    tethum
         .layout
         .interactive_move_begin(window.clone(), &output, start_pos);
-    europa.layout.interactive_move_update(
+    tethum.layout.interactive_move_update(
         &window,
         Point::default(),
         output.clone(),
         start_pos + Point::from((200., 100.)),
     );
-    let after = europa.layout.ocean().free().position(&window).unwrap();
+    let after = tethum.layout.ocean().free().position(&window).unwrap();
     assert_eq!(after - before, Point::from((200., 100.)));
-    europa.layout.interactive_move_end(&window);
+    tethum.layout.interactive_move_end(&window);
 
     // Zoomed in 2x: the same screen movement is half the ocean distance.
-    let europa = f.europa();
-    europa.layout.reset_camera(&output);
-    let window = europa.layout.windows().next().unwrap().1.window.clone();
-    assert!(europa.layout.zoom_camera(&output, 2., None));
-    let before = europa.layout.ocean().free().position(&window).unwrap();
-    europa
+    let tethum = f.tethum();
+    tethum.layout.reset_camera(&output);
+    let window = tethum.layout.windows().next().unwrap().1.window.clone();
+    assert!(tethum.layout.zoom_camera(&output, 2., None));
+    let before = tethum.layout.ocean().free().position(&window).unwrap();
+    tethum
         .layout
         .interactive_move_begin(window.clone(), &output, start_pos);
-    europa.layout.interactive_move_update(
+    tethum.layout.interactive_move_update(
         &window,
         Point::default(),
         output.clone(),
         start_pos + Point::from((200., 100.)),
     );
-    let after = europa.layout.ocean().free().position(&window).unwrap();
+    let after = tethum.layout.ocean().free().position(&window).unwrap();
     assert_eq!(after - before, Point::from((100., 50.)));
 
     // Zoomed out: the same screen movement is twice the ocean distance.
-    let europa = f.europa();
-    europa.layout.reset_camera(&output);
-    let window = europa.layout.windows().next().unwrap().1.window.clone();
-    assert!(europa.layout.zoom_camera(&output, 0.5, None));
-    let before = europa.layout.ocean().free().position(&window).unwrap();
-    europa
+    let tethum = f.tethum();
+    tethum.layout.reset_camera(&output);
+    let window = tethum.layout.windows().next().unwrap().1.window.clone();
+    assert!(tethum.layout.zoom_camera(&output, 0.5, None));
+    let before = tethum.layout.ocean().free().position(&window).unwrap();
+    tethum
         .layout
         .interactive_move_begin(window.clone(), &output, start_pos);
-    europa.layout.interactive_move_update(
+    tethum.layout.interactive_move_update(
         &window,
         Point::default(),
         output.clone(),
         start_pos + Point::from((200., 100.)),
     );
-    let after = europa.layout.ocean().free().position(&window).unwrap();
+    let after = tethum.layout.ocean().free().position(&window).unwrap();
     assert_eq!(after - before, Point::from((400., 200.)));
-    europa.layout.interactive_move_end(&window);
+    tethum.layout.interactive_move_end(&window);
 
     f.double_roundtrip(id);
     let _ = f.client(id).window(&surface);
@@ -1527,16 +1527,16 @@ fn hits_match_the_rendered_window_at_any_zoom() {
     )
     .unwrap();
     let (mut f, _id, _surface) = set_up_with_config(config);
-    let output = f.europa_output(1);
+    let output = f.tethum_output(1);
 
     for zoom in [1., 2., 0.5] {
-        let europa = f.europa();
-        europa.layout.reset_camera(&output);
-        assert!(europa.layout.zoom_camera(&output, zoom, None));
+        let tethum = f.tethum();
+        tethum.layout.reset_camera(&output);
+        assert!(tethum.layout.zoom_camera(&output, zoom, None));
 
         let (pos, tile_size, size) = {
-            let free = europa.layout.ocean().free();
-            let mapped = europa.layout.windows().next().unwrap().1;
+            let free = tethum.layout.ocean().free();
+            let mapped = tethum.layout.windows().next().unwrap().1;
             let tile = free.tile(&mapped.window).unwrap();
             (
                 free.position(&mapped.window).unwrap(),
@@ -1545,13 +1545,13 @@ fn hits_match_the_rendered_window_at_any_zoom() {
             )
         };
         // The window's rendered centre on screen (the window is centred within its tile).
-        let mon = europa.layout.monitor_for_output(&output).unwrap();
-        let geo = mon.free_window_output_geo(europa.layout.ocean(), pos, tile_size);
+        let mon = tethum.layout.monitor_for_output(&output).unwrap();
+        let geo = mon.free_window_output_geo(tethum.layout.ocean(), pos, tile_size);
         let centre = geo.loc + geo.size.to_point().downscale(2.);
         let view_zoom = mon.view_zoom();
 
         let (window, hit) = mon
-            .window_under(europa.layout.ocean(), centre)
+            .window_under(tethum.layout.ocean(), centre)
             .expect("window under its own rendered centre");
         let HitType::Input { win_pos } = hit else {
             panic!("zoom {zoom}: centre hit is not an input hit");

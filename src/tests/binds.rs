@@ -1,7 +1,7 @@
 use std::fmt::Write as _;
 
 use insta::assert_snapshot;
-use europa_config::{Action, Config};
+use tethum_config::{Action, Config};
 use smithay::backend::input::{InputEvent, InputTime, KeyState, Keycode};
 use smithay::input::keyboard::xkb::Keymap;
 use wayland_client::protocol::wl_surface::WlSurface;
@@ -62,8 +62,8 @@ fn set_up(config: &str) -> (Fixture, ClientId, WlSurface) {
 }
 
 fn run_f(f: &mut Fixture, id: ClientId, surface: &WlSurface, input: &str) -> String {
-    let state = f.europa_state();
-    let keyboard = state.europa.seat.get_keyboard().unwrap();
+    let state = f.tethum_state();
+    let keyboard = state.tethum.seat.get_keyboard().unwrap();
     let ops = keyboard.with_xkb_state(state, |xkb| {
         let xkb = xkb.xkb().lock().unwrap();
         let keymap = unsafe { xkb.keymap() };
@@ -78,8 +78,8 @@ fn run_f(f: &mut Fixture, id: ClientId, surface: &WlSurface, input: &str) -> Str
             Op::Release(code) => (code, KeyState::Released),
         };
 
-        let state = f.europa_state();
-        let keyboard = state.europa.seat.get_keyboard().unwrap();
+        let state = f.tethum_state();
+        let keyboard = state.tethum.seat.get_keyboard().unwrap();
         keyboard.with_xkb_state(state, |xkb| {
             let xkb = xkb.xkb().lock().unwrap();
             let xkb_state = unsafe { xkb.state() };
@@ -96,20 +96,20 @@ fn run_f(f: &mut Fixture, id: ClientId, surface: &WlSurface, input: &str) -> Str
             let _ = writeln!(&mut rv, "{c}{name} {:>3} {keysym:?}", code.raw());
         });
 
-        let prev = state.europa.test_action_count;
+        let prev = state.tethum.test_action_count;
 
         state.process_input_event(InputEvent::<TestInputBackend>::Keyboard {
             event: TestKeyboardKeyEvent {
                 time: InputTime::from_micros(0),
                 code,
                 state: key_state,
-                count: 1, // europa doesn't use this
+                count: 1, // tethum doesn't use this
             },
         });
 
-        let diff = f.europa().test_action_count - prev;
+        let diff = f.tethum().test_action_count - prev;
         for _ in 0..diff {
-            let _ = writeln!(&mut rv, "    europa test-action");
+            let _ = writeln!(&mut rv, "    tethum test-action");
         }
 
         f.roundtrip(id);
@@ -146,7 +146,7 @@ fn combos() {
         surface modifiers: depressed=68, latched=0, locked=0, group=0
         surface key pressed: 29
     +AD01  24 XK_q
-        europa test-action
+        tethum test-action
     -AD01  24 XK_q
     -LCTL  37 XK_Control_L
         surface modifiers: depressed=64, latched=0, locked=0, group=0
@@ -168,9 +168,9 @@ fn combos() {
         surface modifiers: depressed=68, latched=0, locked=0, group=0
         surface key pressed: 29
     +AD01  24 XK_q
-        europa test-action
+        tethum test-action
     +AD02  25 XK_w
-        europa test-action
+        tethum test-action
     -AD01  24 XK_q
     -AD02  25 XK_w
     -LCTL  37 XK_Control_L
@@ -245,7 +245,7 @@ fn combos() {
         surface modifiers: depressed=68, latched=0, locked=0, group=0
         surface key pressed: 29
     +AD01  24 XK_q
-        europa test-action
+        tethum test-action
     +AC01  38 XK_a
         surface key pressed: 30
     -AD01  24 XK_q
@@ -273,7 +273,7 @@ fn combos() {
     +AC01  38 XK_a
         surface key pressed: 30
     +AD01  24 XK_q
-        europa test-action
+        tethum test-action
     -AC01  38 XK_a
         surface key released: 30
     -AD01  24 XK_q
@@ -297,7 +297,7 @@ fn combos() {
         surface modifiers: depressed=68, latched=0, locked=0, group=0
         surface key pressed: 29
     +AD01  24 XK_q
-        europa test-action
+        tethum test-action
     -LCTL  37 XK_Control_L
         surface modifiers: depressed=64, latched=0, locked=0, group=0
         surface key released: 29
@@ -362,7 +362,7 @@ fn inhibiting() {
         run_f(&mut f, id, &surface, "+LatU -LatU"),
         @"
     +AD07  30 XK_u
-        europa test-action
+        tethum test-action
     -AD07  30 XK_u
     "
     );
@@ -393,7 +393,7 @@ fn inhibiting() {
         run_f(&mut f, id, &surface, "+LatQ"),
         @"
     +AD01  24 XK_q
-        europa test-action
+        tethum test-action
     "
     );
 
@@ -432,19 +432,19 @@ fn inhibiting_by_rule() {
     );
 
     // The toggle action turns the rule's inhibit off.
-    f.europa_state()
+    f.tethum_state()
         .do_action(Action::ToggleKeyboardShortcutsInhibit, true);
     assert_snapshot!(
         run_f(&mut f, id, &surface, "+LatQ -LatQ"),
         @"
     +AD01  24 XK_q
-        europa test-action
+        tethum test-action
     -AD01  24 XK_q
     "
     );
 
     // Toggling again re-enables it.
-    f.europa_state()
+    f.tethum_state()
         .do_action(Action::ToggleKeyboardShortcutsInhibit, true);
     assert_snapshot!(
         run_f(&mut f, id, &surface, "+LatQ -LatQ"),
@@ -479,13 +479,13 @@ fn inhibiting_by_rule_off_overrides_protocol_inhibitor() {
         run_f(&mut f, id, &surface, "+LatQ -LatQ"),
         @"
     +AD01  24 XK_q
-        europa test-action
+        tethum test-action
     -AD01  24 XK_q
     "
     );
 
     // The toggle still lets the user hand shortcuts back to the window.
-    f.europa_state()
+    f.tethum_state()
         .do_action(Action::ToggleKeyboardShortcutsInhibit, true);
     assert_snapshot!(
         run_f(&mut f, id, &surface, "+LatQ -LatQ"),
@@ -513,13 +513,13 @@ fn inhibiting_by_toggle() {
         run_f(&mut f, id, &surface, "+LatQ -LatQ"),
         @"
     +AD01  24 XK_q
-        europa test-action
+        tethum test-action
     -AD01  24 XK_q
     "
     );
 
     // The toggle action inhibits shortcuts for the focused window.
-    f.europa_state()
+    f.tethum_state()
         .do_action(Action::ToggleKeyboardShortcutsInhibit, true);
     assert_snapshot!(
         run_f(&mut f, id, &surface, "+LatQ -LatQ"),
@@ -532,13 +532,13 @@ fn inhibiting_by_toggle() {
     );
 
     // Toggling again turns it off.
-    f.europa_state()
+    f.tethum_state()
         .do_action(Action::ToggleKeyboardShortcutsInhibit, true);
     assert_snapshot!(
         run_f(&mut f, id, &surface, "+LatQ -LatQ"),
         @"
     +AD01  24 XK_q
-        europa test-action
+        tethum test-action
     -AD01  24 XK_q
     "
     );
@@ -572,7 +572,7 @@ fn layouts() {
     -LALT  64 XK_ISO_Next_Group
         surface key released: 56
     +AD01  24 XK_Cyrillic_shorti
-        europa test-action
+        tethum test-action
     -AD01  24 XK_Cyrillic_shorti
     "
     );
@@ -592,7 +592,7 @@ fn layouts() {
         surface modifiers: depressed=1, latched=0, locked=0, group=0
         surface key pressed: 42
     +AB10  61 XK_question
-        europa test-action
+        tethum test-action
     -AB10  61 XK_question
     -LFSH  50 XK_Shift_L
         surface modifiers: depressed=0, latched=0, locked=0, group=0
@@ -616,7 +616,7 @@ fn layouts() {
     );
 
     // In ru, / is on the \ / key (so, Shift + \). So, arguably, it would make sense for Shift + /
-    // to trigger it, but it currently doesn't (europa requires an unshifted trigger key, despite
+    // to trigger it, but it currently doesn't (tethum requires an unshifted trigger key, despite
     // working fine with capital case alphabetic keys).
     assert_snapshot!(
         run(c, "+LALT -LALT +LFSH +BKSL -BKSL -LFSH"),
@@ -651,7 +651,7 @@ fn inhibiting_by_toggle_resets_on_refocus() {
     );
 
     // The toggle hands the focused window the keys.
-    f.europa_state()
+    f.tethum_state()
         .do_action(Action::ToggleKeyboardShortcutsInhibit, true);
     assert_snapshot!(
         run_f(&mut f, id, &surface, "+LatQ -LatQ"),
@@ -665,11 +665,11 @@ fn inhibiting_by_toggle_resets_on_refocus() {
 
     // Focus away (the overview takes keyboard focus) and back. The hand-off must end with the
     // focus change; otherwise one Mod+Escape latches the window into stealing every bind.
-    f.europa().layout.toggle_overview();
-    f.europa_state().update_keyboard_focus();
+    f.tethum().layout.toggle_overview();
+    f.tethum_state().update_keyboard_focus();
     f.roundtrip(id);
-    f.europa().layout.toggle_overview();
-    f.europa_state().update_keyboard_focus();
+    f.tethum().layout.toggle_overview();
+    f.tethum_state().update_keyboard_focus();
     f.roundtrip(id);
 
     // Drop the focus-change keyboard events so the snapshot only covers the key press.
@@ -679,7 +679,7 @@ fn inhibiting_by_toggle_resets_on_refocus() {
         run_f(&mut f, id, &surface, "+LatQ -LatQ"),
         @"
     +AD01  24 XK_q
-        europa test-action
+        tethum test-action
     -AD01  24 XK_q
     "
     );

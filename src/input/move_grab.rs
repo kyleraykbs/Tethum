@@ -19,7 +19,7 @@ use smithay::output::Output;
 use smithay::utils::{IsAlive, Logical, Point, SERIAL_COUNTER};
 
 use crate::input::AnyStartData;
-use crate::europa::State;
+use crate::tethum::State;
 
 pub struct MoveGrab {
     start_data: AnyStartData<State>,
@@ -53,7 +53,7 @@ impl MoveGrab {
         move_icon: Option<CursorIcon>,
     ) -> Option<Self> {
         let location = start_data.location();
-        let (output, pos_within_output) = state.europa.output_under(location)?;
+        let (output, pos_within_output) = state.tethum.output_under(location)?;
 
         Some(Self {
             last_location: location,
@@ -80,7 +80,7 @@ impl MoveGrab {
     }
 
     fn on_ungrab(&mut self, data: &mut State) {
-        let layout = &mut data.europa.layout;
+        let layout = &mut data.tethum.layout;
         match self.gesture {
             GestureState::Recognizing => {
                 // Activate the window on release. This is most prominent in the overview where
@@ -107,17 +107,17 @@ impl MoveGrab {
         }
 
         if !self.start_data.is_touch() {
-            data.europa
+            data.tethum
                 .cursor_manager
                 .set_cursor_image(CursorImageStatus::default_named());
         }
 
         // FIXME: only redraw the window output.
-        data.europa.queue_redraw_all();
+        data.tethum.queue_redraw_all();
     }
 
     fn begin_move(&mut self, data: &mut State) -> bool {
-        if !data.europa.layout.interactive_move_begin(
+        if !data.tethum.layout.interactive_move_begin(
             self.window.clone(),
             &self.start_output,
             self.start_pos_within_output,
@@ -129,7 +129,7 @@ impl MoveGrab {
         self.gesture = GestureState::Move;
 
         if !self.start_data.is_touch() {
-            data.europa
+            data.tethum
                 .cursor_manager
                 .set_cursor_image(CursorImageStatus::Named(self.move_icon));
         }
@@ -138,7 +138,7 @@ impl MoveGrab {
     }
 
     fn begin_view_offset(&mut self, data: &mut State) -> bool {
-        let layout = &mut data.europa.layout;
+        let layout = &mut data.tethum.layout;
         let Some(ws_idx) = layout.workspaces().find_map(|(mon, ws_idx, ws)| {
             let ws_idx = ws
                 .windows()
@@ -162,7 +162,7 @@ impl MoveGrab {
         self.gesture = GestureState::ViewOffset;
 
         if !self.start_data.is_touch() {
-            data.europa
+            data.tethum
                 .cursor_manager
                 .set_cursor_image(CursorImageStatus::Named(CursorIcon::AllScroll));
         }
@@ -189,9 +189,9 @@ impl MoveGrab {
             // Check if the gesture moved far enough to decide.
             let c = self.new_location - self.start_data.location();
             if c.x * c.x + c.y * c.y >= 8. * 8. {
-                let is_floating = data.europa.layout.is_window_free(&self.window)
+                let is_floating = data.tethum.layout.is_window_free(&self.window)
                     || data
-                        .europa
+                        .tethum
                         .layout
                         .workspaces()
                         .find_map(|(_, _, ws)| {
@@ -222,7 +222,7 @@ impl MoveGrab {
         match self.gesture {
             GestureState::Recognizing => return true,
             GestureState::Move => {
-                let Some((output, pos_within_output)) = data.europa.output_under(self.last_location)
+                let Some((output, pos_within_output)) = data.tethum.output_under(self.last_location)
                 else {
                     return true;
                 };
@@ -230,7 +230,7 @@ impl MoveGrab {
 
                 // Interactive move always uses absolute delta since the window must remain pinned
                 // to the cursor even when it's clamped to monitor bounds.
-                let ongoing = data.europa.layout.interactive_move_update(
+                let ongoing = data.tethum.layout.interactive_move_update(
                     &self.window,
                     delta,
                     output,
@@ -238,19 +238,19 @@ impl MoveGrab {
                 );
                 if ongoing {
                     // FIXME: only redraw the previous and the new output.
-                    data.europa.queue_redraw_all();
+                    data.tethum.queue_redraw_all();
                     return true;
                 }
             }
             GestureState::ViewOffset => {
-                let res = data.europa.layout.view_offset_gesture_update(
+                let res = data.tethum.layout.view_offset_gesture_update(
                     -relative_delta.x,
                     timestamp,
                     false,
                 );
                 if let Some(output) = res {
                     if let Some(output) = output {
-                        data.europa.queue_redraw(&output);
+                        data.tethum.queue_redraw(&output);
                     }
                     return true;
                 }
@@ -267,7 +267,7 @@ impl MoveGrab {
 
         // Start move if still recognizing.
         if self.gesture == GestureState::Recognizing {
-            let Some((output, pos_within_output)) = data.europa.output_under(self.last_location)
+            let Some((output, pos_within_output)) = data.tethum.output_under(self.last_location)
             else {
                 return false;
             };
@@ -278,7 +278,7 @@ impl MoveGrab {
             }
 
             // Apply the delta accumulated during recognizing.
-            let ongoing = data.europa.layout.interactive_move_update(
+            let ongoing = data.tethum.layout.interactive_move_update(
                 &self.window,
                 self.last_location - self.start_data.location(),
                 output,
@@ -289,8 +289,8 @@ impl MoveGrab {
             }
         }
 
-        data.europa.layout.toggle_window_floating(Some(&self.window));
-        data.europa.queue_redraw_all();
+        data.tethum.layout.toggle_window_floating(Some(&self.window));
+        data.tethum.queue_redraw_all();
 
         true
     }

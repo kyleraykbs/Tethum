@@ -7,15 +7,15 @@ use zbus::{fdo, interface};
 use super::{request_name, Start};
 
 pub struct Introspect {
-    to_europa: calloop::channel::Sender<IntrospectToEuropa>,
-    from_europa: async_channel::Receiver<EuropaToIntrospect>,
+    to_tethum: calloop::channel::Sender<IntrospectToTethum>,
+    from_tethum: async_channel::Receiver<TethumToIntrospect>,
 }
 
-pub enum IntrospectToEuropa {
+pub enum IntrospectToTethum {
     GetWindows,
 }
 
-pub enum EuropaToIntrospect {
+pub enum TethumToIntrospect {
     Windows(HashMap<u64, WindowProperties>),
 }
 
@@ -36,15 +36,15 @@ pub struct WindowProperties {
 #[interface(name = "org.gnome.Shell.Introspect")]
 impl Introspect {
     async fn get_windows(&self) -> fdo::Result<HashMap<u64, WindowProperties>> {
-        if let Err(err) = self.to_europa.send(IntrospectToEuropa::GetWindows) {
-            warn!("error sending message to europa: {err:?}");
+        if let Err(err) = self.to_tethum.send(IntrospectToTethum::GetWindows) {
+            warn!("error sending message to tethum: {err:?}");
             return Err(fdo::Error::Failed("internal error".to_owned()));
         }
 
-        match self.from_europa.recv().await {
-            Ok(EuropaToIntrospect::Windows(windows)) => Ok(windows),
+        match self.from_tethum.recv().await {
+            Ok(TethumToIntrospect::Windows(windows)) => Ok(windows),
             Err(err) => {
-                warn!("error receiving message from europa: {err:?}");
+                warn!("error receiving message from tethum: {err:?}");
                 Err(fdo::Error::Failed("internal error".to_owned()))
             }
         }
@@ -58,10 +58,10 @@ impl Introspect {
 
 impl Introspect {
     pub fn new(
-        to_europa: calloop::channel::Sender<IntrospectToEuropa>,
-        from_europa: async_channel::Receiver<EuropaToIntrospect>,
+        to_tethum: calloop::channel::Sender<IntrospectToTethum>,
+        from_tethum: async_channel::Receiver<TethumToIntrospect>,
     ) -> Self {
-        Self { to_europa, from_europa }
+        Self { to_tethum, from_tethum }
     }
 }
 

@@ -15,9 +15,9 @@ use calloop::io::Async;
 use directories::BaseDirs;
 use futures_util::io::{AsyncReadExt, BufReader};
 use futures_util::{select_biased, AsyncBufReadExt, AsyncWrite, AsyncWriteExt, FutureExt as _};
-use europa_config::OutputName;
-use europa_ipc::state::{EventStreamState, EventStreamStatePart as _};
-use europa_ipc::{
+use tethum_config::OutputName;
+use tethum_ipc::state::{EventStreamState, EventStreamStatePart as _};
+use tethum_ipc::{
     Action, Event, KeyboardLayouts, OutputConfigChanged, Overview, Reply, Request, Response,
     Timestamp, WindowLayout, Workspace,
 };
@@ -36,7 +36,7 @@ use crate::backend::IpcOutputMap;
 use crate::handlers::image_copy_capture;
 use crate::input::pick_window_grab::PickWindowGrab;
 use crate::layout::workspace::WorkspaceId;
-use crate::europa::State;
+use crate::tethum::State;
 use crate::utils::{get_monotonic_time, version, with_toplevel_role};
 use crate::window::Mapped;
 
@@ -93,7 +93,7 @@ impl IpcServer {
 
         let socket_path = if let Some(wayland_socket_name) = wayland_socket_name {
             let wayland_socket_name = wayland_socket_name.to_string_lossy();
-            let socket_name = format!("europa.{wayland_socket_name}.{}.sock", process::id());
+            let socket_name = format!("tethum.{wayland_socket_name}.{}.sock", process::id());
             let mut socket_path = socket_dir();
             socket_path.push(socket_name);
 
@@ -173,7 +173,7 @@ fn on_new_ipc_client(state: &mut State, stream: UnixStream) {
     let _span = tracy_client::span!("on_new_ipc_client");
     trace!("new IPC client connected");
 
-    let stream = match state.europa.event_loop.adapt_io(stream) {
+    let stream = match state.tethum.event_loop.adapt_io(stream) {
         Ok(stream) => stream,
         Err(err) => {
             warn!("error making IPC stream async: {err:?}");
@@ -181,11 +181,11 @@ fn on_new_ipc_client(state: &mut State, stream: UnixStream) {
         }
     };
 
-    let ipc_server = state.europa.ipc_server.as_ref().unwrap();
+    let ipc_server = state.tethum.ipc_server.as_ref().unwrap();
 
     let ctx = ClientCtx {
-        event_loop: state.europa.event_loop.clone(),
-        scheduler: state.europa.scheduler.clone(),
+        event_loop: state.tethum.event_loop.clone(),
+        scheduler: state.tethum.scheduler.clone(),
         ipc_outputs: state.backend.ipc_outputs(),
         event_streams: ipc_server.event_streams.clone(),
         event_stream_state: ipc_server.event_stream_state.clone(),
@@ -196,7 +196,7 @@ fn on_new_ipc_client(state: &mut State, stream: UnixStream) {
             warn!("error handling IPC client: {err:?}");
         }
     };
-    if let Err(err) = state.europa.scheduler.schedule(future) {
+    if let Err(err) = state.tethum.scheduler.schedule(future) {
         warn!("error scheduling IPC stream future: {err:?}");
     }
 }
@@ -308,29 +308,29 @@ async fn process(ctx: &ClientCtx, request: Request) -> Reply {
             let (tx, rx) = async_channel::bounded(1);
             ctx.event_loop.insert_idle(move |state| {
                 let mut layers = Vec::new();
-                for output in state.europa.global_space.outputs() {
+                for output in state.tethum.global_space.outputs() {
                     let name = output.name();
                     for surface in layer_map_for_output(output).layers() {
                         let layer = match surface.layer() {
-                            Layer::Background => europa_ipc::Layer::Background,
-                            Layer::Bottom => europa_ipc::Layer::Bottom,
-                            Layer::Top => europa_ipc::Layer::Top,
-                            Layer::Overlay => europa_ipc::Layer::Overlay,
+                            Layer::Background => tethum_ipc::Layer::Background,
+                            Layer::Bottom => tethum_ipc::Layer::Bottom,
+                            Layer::Top => tethum_ipc::Layer::Top,
+                            Layer::Overlay => tethum_ipc::Layer::Overlay,
                         };
                         let keyboard_interactivity =
                             match surface.cached_state().keyboard_interactivity {
                                 KeyboardInteractivity::None => {
-                                    europa_ipc::LayerSurfaceKeyboardInteractivity::None
+                                    tethum_ipc::LayerSurfaceKeyboardInteractivity::None
                                 }
                                 KeyboardInteractivity::Exclusive => {
-                                    europa_ipc::LayerSurfaceKeyboardInteractivity::Exclusive
+                                    tethum_ipc::LayerSurfaceKeyboardInteractivity::Exclusive
                                 }
                                 KeyboardInteractivity::OnDemand => {
-                                    europa_ipc::LayerSurfaceKeyboardInteractivity::OnDemand
+                                    tethum_ipc::LayerSurfaceKeyboardInteractivity::OnDemand
                                 }
                             };
 
-                        layers.push(europa_ipc::LayerSurface {
+                        layers.push(tethum_ipc::LayerSurface {
                             namespace: surface.namespace().to_owned(),
                             output: name.clone(),
                             layer,
@@ -360,7 +360,7 @@ async fn process(ctx: &ClientCtx, request: Request) -> Reply {
         Request::PickWindow => {
             let (tx, rx) = async_channel::bounded(1);
             ctx.event_loop.insert_idle(move |state| {
-                let pointer = state.europa.seat.get_pointer().unwrap();
+                let pointer = state.tethum.seat.get_pointer().unwrap();
                 let start_data = PointerGrabStartData {
                     focus: None,
                     button: 0,
@@ -370,13 +370,13 @@ async fn process(ctx: &ClientCtx, request: Request) -> Reply {
                 // The `WindowPickGrab` ungrab handler will cancel the previous ongoing pick, if
                 // any.
                 pointer.set_grab(state, grab, SERIAL_COUNTER.next_serial(), Focus::Clear);
-                state.europa.pick_window = Some(tx);
+                state.tethum.pick_window = Some(tx);
                 state
-                    .europa
+                    .tethum
                     .cursor_manager
                     .set_cursor_image(CursorImageStatus::Named(CursorIcon::Crosshair));
                 // Redraw to update the cursor.
-                state.europa.queue_redraw_all();
+                state.tethum.queue_redraw_all();
             });
             let result = rx.recv().await;
             let id = result.map_err(|_| String::from("error getting picked window info"))?;
@@ -400,11 +400,11 @@ async fn process(ctx: &ClientCtx, request: Request) -> Reply {
 
             let (tx, rx) = async_channel::bounded(1);
 
-            let action = europa_config::Action::from(action);
+            let action = tethum_config::Action::from(action);
             ctx.event_loop.insert_idle(move |state| {
                 // Make sure some logic like workspace clean-up has a chance to run before doing
                 // actions.
-                state.europa.advance_animations();
+                state.tethum.advance_animations();
                 state.do_action(action, false);
                 let _ = tx.send_blocking(());
             });
@@ -439,7 +439,7 @@ async fn process(ctx: &ClientCtx, request: Request) -> Reply {
             let (tx, rx) = async_channel::bounded(1);
             ctx.event_loop.insert_idle(move |state| {
                 let active_output = state
-                    .europa
+                    .tethum
                     .layout
                     .active_output()
                     .map(|output| output.name());
@@ -476,7 +476,7 @@ async fn process(ctx: &ClientCtx, request: Request) -> Reply {
             let (tx, rx) = async_channel::bounded(1);
             ctx.event_loop.insert_idle(move |state| {
                 let ties: Vec<[u64; 2]> = state
-                    .europa
+                    .tethum
                     .layout
                     .tie_segments()
                     .map(|(a, b, _, _)| [a.id().get(), b.id().get()])
@@ -499,7 +499,7 @@ fn validate_action(action: &Action) -> Result<(), String> {
     | Action::LoadConfigFile { path } = action
     {
         if let Some(path) = path {
-            // Relative paths are resolved against the europa compositor's working directory, which
+            // Relative paths are resolved against the tethum compositor's working directory, which
             // is almost certainly not what you want.
             if !Path::new(path).is_absolute() {
                 return Err(format!("path must be absolute: {path}"));
@@ -548,8 +548,8 @@ fn make_ipc_window(
     mapped: &Mapped,
     workspace_id: Option<WorkspaceId>,
     layout: WindowLayout,
-) -> europa_ipc::Window {
-    with_toplevel_role(mapped.toplevel(), |role| europa_ipc::Window {
+) -> tethum_ipc::Window {
+    with_toplevel_role(mapped.toplevel(), |role| tethum_ipc::Window {
         id: mapped.id().get(),
         title: role.title.clone(),
         app_id: role.app_id.clone(),
@@ -565,7 +565,7 @@ fn make_ipc_window(
 
 impl State {
     pub fn ipc_keyboard_layouts_changed(&mut self) {
-        let keyboard = self.europa.seat.get_keyboard().unwrap();
+        let keyboard = self.tethum.seat.get_keyboard().unwrap();
         let keyboard_layouts = keyboard.with_xkb_state(self, |context| {
             let xkb = context.xkb().lock().unwrap();
             let layouts = xkb.layouts();
@@ -577,7 +577,7 @@ impl State {
             }
         });
 
-        let Some(server) = &self.europa.ipc_server else {
+        let Some(server) = &self.tethum.ipc_server else {
             return;
         };
 
@@ -590,13 +590,13 @@ impl State {
     }
 
     pub fn ipc_refresh_keyboard_layout_index(&mut self) {
-        let keyboard = self.europa.seat.get_keyboard().unwrap();
+        let keyboard = self.tethum.seat.get_keyboard().unwrap();
         let idx = keyboard.with_xkb_state(self, |context| {
             let xkb = context.xkb().lock().unwrap();
             xkb.active_layout().0 as u8
         });
 
-        let Some(server) = &self.europa.ipc_server else {
+        let Some(server) = &self.tethum.ipc_server else {
             return;
         };
 
@@ -619,7 +619,7 @@ impl State {
     }
 
     fn ipc_refresh_workspaces(&mut self) {
-        let Some(server) = &self.europa.ipc_server else {
+        let Some(server) = &self.tethum.ipc_server else {
             return;
         };
 
@@ -629,7 +629,7 @@ impl State {
         let state = &mut state.workspaces;
 
         let mut events = Vec::new();
-        let layout = &self.europa.layout;
+        let layout = &self.tethum.layout;
         let focused_ws_id = layout.active_workspace().map(|ws| ws.id().get());
 
         // Check for workspace changes.
@@ -718,7 +718,7 @@ impl State {
     }
 
     fn ipc_refresh_windows(&mut self) {
-        let Some(server) = &self.europa.ipc_server else {
+        let Some(server) = &self.tethum.ipc_server else {
             return;
         };
 
@@ -728,7 +728,7 @@ impl State {
         let state = &mut state.windows;
 
         let mut events = Vec::new();
-        let layout = &self.europa.layout;
+        let layout = &self.tethum.layout;
 
         let mut batch_change_layouts: Vec<(u64, WindowLayout)> = Vec::new();
 
@@ -843,15 +843,15 @@ impl State {
         // again: a timer sends where they ended up.
         if let Some(wait) = flush_in {
             let timer = Timer::from_duration(wait);
-            let inserted = self.europa.event_loop.insert_source(timer, |_, _, state| {
-                if let Some(server) = &state.europa.ipc_server {
+            let inserted = self.tethum.event_loop.insert_source(timer, |_, _, state| {
+                if let Some(server) = &state.tethum.ipc_server {
                     server.layouts_flush_scheduled.set(false);
                 }
                 state.ipc_refresh_layout();
                 TimeoutAction::Drop
             });
             if inserted.is_err() {
-                if let Some(server) = &self.europa.ipc_server {
+                if let Some(server) = &self.tethum.ipc_server {
                     server.layouts_flush_scheduled.set(false);
                 }
             }
@@ -859,13 +859,13 @@ impl State {
     }
 
     pub fn ipc_refresh_overview(&mut self) {
-        let Some(server) = &self.europa.ipc_server else {
+        let Some(server) = &self.tethum.ipc_server else {
             return;
         };
 
         let mut state = server.event_stream_state.borrow_mut();
         let state = &mut state.overview;
-        let is_open = self.europa.layout.is_overview_open();
+        let is_open = self.tethum.layout.is_overview_open();
 
         if state.is_open == is_open {
             return;
@@ -877,7 +877,7 @@ impl State {
     }
 
     pub fn ipc_refresh_casts(&mut self) {
-        let Some(server) = &self.europa.ipc_server else {
+        let Some(server) = &self.tethum.ipc_server else {
             return;
         };
 
@@ -893,18 +893,18 @@ impl State {
         #[cfg(feature = "xdp-gnome-screencast")]
         {
             // Check pending dynamic casts.
-            for pending in &self.europa.casting.pending_dynamic_casts {
+            for pending in &self.tethum.casting.pending_dynamic_casts {
                 let stream_id = pending.stream_id.get();
                 seen.insert(stream_id);
 
                 // Pending dynamic casts don't change any properties, so we only need to check if
                 // it's missing from the state.
                 if !state.casts.contains_key(&stream_id) {
-                    let cast = europa_ipc::Cast {
+                    let cast = tethum_ipc::Cast {
                         session_id: pending.session_id.get(),
                         stream_id,
-                        kind: europa_ipc::CastKind::PipeWire,
-                        target: europa_ipc::CastTarget::Nothing {},
+                        kind: tethum_ipc::CastKind::PipeWire,
+                        target: tethum_ipc::CastTarget::Nothing {},
                         is_dynamic_target: true,
                         is_active: false,
                         pid: None,
@@ -915,7 +915,7 @@ impl State {
             }
 
             // Check active casts.
-            for cast in &self.europa.casting.casts {
+            for cast in &self.tethum.casting.casts {
                 let stream_id = cast.stream_id.get();
                 seen.insert(stream_id);
 
@@ -926,10 +926,10 @@ impl State {
                         || !cast.target.matches(&existing.target)
                         || existing.pw_node_id != pw_node_id
                 }) {
-                    let cast = europa_ipc::Cast {
+                    let cast = tethum_ipc::Cast {
                         session_id: cast.session_id.get(),
                         stream_id,
-                        kind: europa_ipc::CastKind::PipeWire,
+                        kind: tethum_ipc::CastKind::PipeWire,
                         target: cast.target.make_ipc(),
                         is_dynamic_target: cast.dynamic_target,
                         is_active: cast.is_active(),
@@ -945,9 +945,9 @@ impl State {
         //
         // First, clear expired casts. Ideally we'd have a deadline timer, but our 1 second frame
         // callback timer calls refresh regularly, so that's fine as is.
-        self.europa.screencopy_state.clear_expired_casts();
+        self.tethum.screencopy_state.clear_expired_casts();
 
-        for queue in self.europa.screencopy_state.queues() {
+        for queue in self.tethum.screencopy_state.queues() {
             if let Some(cast_info) = queue.cast() {
                 let stream_id = cast_info.stream_id.get();
                 seen.insert(stream_id);
@@ -955,15 +955,15 @@ impl State {
                 if state.casts.get(&stream_id).is_none_or(|existing| {
                     // Only this property can change.
                     match &existing.target {
-                        europa_ipc::CastTarget::Output { name } => *name != cast_info.output_name,
+                        tethum_ipc::CastTarget::Output { name } => *name != cast_info.output_name,
                         _ => true,
                     }
                 }) {
-                    let cast = europa_ipc::Cast {
+                    let cast = tethum_ipc::Cast {
                         session_id: cast_info.session_id.get(),
                         stream_id,
-                        kind: europa_ipc::CastKind::WlrScreencopy,
-                        target: europa_ipc::CastTarget::Output {
+                        kind: tethum_ipc::CastKind::WlrScreencopy,
+                        target: tethum_ipc::CastTarget::Output {
                             name: cast_info.output_name.clone(),
                         },
                         is_dynamic_target: false,
@@ -982,12 +982,12 @@ impl State {
         // the cast lifetime is tied to it. Dead sessions are already dropped by
         // refresh_image_copy_capture(), which runs before this.
         let output_sessions = self
-            .europa
+            .tethum
             .image_copy_sessions
             .iter()
             .map(|s| (s.session_id, s.stream_id, s.session.source(), s.credentials));
         let cursor_sessions = self
-            .europa
+            .tethum
             .image_copy_cursor_sessions
             .iter()
             .map(|s| (s.session_id, s.stream_id, s.session.source(), s.credentials));
@@ -1000,11 +1000,11 @@ impl State {
             seen.insert(stream_id);
 
             if !state.casts.contains_key(&stream_id) {
-                let cast = europa_ipc::Cast {
+                let cast = tethum_ipc::Cast {
                     session_id: session_id.get(),
                     stream_id,
-                    kind: europa_ipc::CastKind::ExtImageCopyCapture,
-                    target: europa_ipc::CastTarget::Output {
+                    kind: tethum_ipc::CastKind::ExtImageCopyCapture,
+                    target: tethum_ipc::CastTarget::Output {
                         name: output.name(),
                     },
                     is_dynamic_target: false,
@@ -1032,7 +1032,7 @@ impl State {
     }
 
     pub fn ipc_config_loaded(&mut self, failed: bool) {
-        let Some(server) = &self.europa.ipc_server else {
+        let Some(server) = &self.tethum.ipc_server else {
             return;
         };
         let mut state = server.event_stream_state.borrow_mut();
@@ -1043,7 +1043,7 @@ impl State {
     }
 
     pub fn ipc_screenshot_taken(&mut self, path: Option<String>) {
-        let Some(server) = &self.europa.ipc_server else {
+        let Some(server) = &self.tethum.ipc_server else {
             return;
         };
         let mut state = server.event_stream_state.borrow_mut();

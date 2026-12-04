@@ -1,13 +1,13 @@
 # Decision Log
 
-## [2026-10-07] Full rename niri -> europa
-- Decision: complete sweep of identifiers, crates, binary, IPC socket, session/desktop files, config path (~/.config/europa), snapshots; upstream URLs preserved (niri-wm org, wiki, matrix, copr, niri-flake links)
+## [2026-10-07] Full rename niri -> tethum
+- Decision: complete sweep of identifiers, crates, binary, IPC socket, session/desktop files, config path (~/.config/tethum), snapshots; upstream URLs preserved (niri-wm org, wiki, matrix, copr, niri-flake links)
 - Why: user chose "Full rename" over partial options; get identity over with while tree is pristine
 - Reversible: yes (git revert cbd96b9)
 
-## [2026-10-07] Europa builds from its own source, not upstream inputs
-- Decision: dropped niri-stable/niri-unstable/nixpkgs-stable inputs; packages = { europa (self), xwayland-satellite-stable, xwayland-satellite-unstable }; nixos-stable check removed
-- Why: niri-flake packaged upstream niri from separate inputs; europa IS this repo. nixos-25.11 only ships libdisplay-info 0.2, europa needs 0.3 -> cannot build on stable nixpkgs at all (real constraint, not convenience)
+## [2026-10-07] Tethum builds from its own source, not upstream inputs
+- Decision: dropped niri-stable/niri-unstable/nixpkgs-stable inputs; packages = { tethum (self), xwayland-satellite-stable, xwayland-satellite-unstable }; nixos-stable check removed
+- Why: niri-flake packaged upstream niri from separate inputs; tethum IS this repo. nixos-25.11 only ships libdisplay-info 0.2, tethum needs 0.3 -> cannot build on stable nixpkgs at all (real constraint, not convenience)
 - Reversible: yes
 
 ## [2026-10-07] Zoom rendering: nearest-neighbor, not smoothed
@@ -15,9 +15,9 @@
 - Why: user explicitly rejected soft scaling ("pixels are pixels"); integer/nearest steps keep texels honest
 - Reversible: yes (texture filter is a renderer knob)
 
-## [2026-10-07] niri-flake merged inline, renamed europa-flake
-- Decision: kdl.nix/settings.nix/docs modules/justfile/post-commit copied into repo root, namespaced as europa (programs.europa, overlays.europa, nixosModules.europa, homeModules.europa); cachix option kept but scoped to xwayland-satellite only
-- Why: user asked to integrate niri-flake "directly into" the project, renamed to europa; cachix (niri.cachix.org) only caches upstream xwayland-satellite builds, europa builds from self
+## [2026-10-07] niri-flake merged inline, renamed tethum-flake
+- Decision: kdl.nix/settings.nix/docs modules/justfile/post-commit copied into repo root, namespaced as tethum (programs.tethum, overlays.tethum, nixosModules.tethum, homeModules.tethum); cachix option kept but scoped to xwayland-satellite only
+- Why: user asked to integrate niri-flake "directly into" the project, renamed to tethum; cachix (niri.cachix.org) only caches upstream xwayland-satellite builds, tethum builds from self
 - Reversible: yes
 
 ## [2026-10-07] Ocean placement: snap, don't block
@@ -197,7 +197,7 @@
 - Sequencing (user): finish P9's red tests first, then build this, then the rest of P10.
 - Implementation sketch: casts live in `src/casts.rs` (`CastTarget` = output or window); a
   cast-camera needs a `Camera` (reuse `ocean::Camera`), a render path that renders the ocean through
-  that camera instead of a monitor's (`Europa::render` is already camera-based — a virtual camera
+  that camera instead of a monitor's (`Tethum::render` is already camera-based — a virtual camera
   needs a `Monitor`-shaped render target or a parameterised render), a title-bar element on the
   ocean that hit-tests as a drag handle, and pointer forwarding from the box into the cast camera's
   ocean coordinates.
@@ -209,15 +209,15 @@
   The grab starts on Mod+Middle press *after* the bind lookup, so a config can still bind Mod+MouseMiddle.
 - Math: per-frame motion is divided by the camera's zoom and negated before `pan_camera`, so the ocean
   tracks the pointer at any zoom (`view_to_output` maps `pos - pan` scaled by `zoom`).
-- The user's binds live in the mycelion system flake (`config/tags/programs/desktopEnvironments/europa.nix`
+- The user's binds live in the mycelion system flake (`config/tags/programs/desktopEnvironments/tethum.nix`
   + the `kyle` user module), not in the shipped default config.
 - Reversible: yes
 
-## [2026-10-13] mycelion integration: europa as a tag
-- Decision: europa enters the user's system as `tags.europa` (nixos module imports `europa.nixosModules.europa`
-  + the overlay; home module enables `programs.europa` with monitors from `mycelib.getCurrentSystem`),
+## [2026-10-13] mycelion integration: tethum as a tag
+- Decision: tethum enters the user's system as `tags.tethum` (nixos module imports `tethum.nixosModules.tethum`
+  + the overlay; home module enables `programs.tethum` with monitors from `mycelib.getCurrentSystem`),
   enabled in the `kyle` user. The nixos module sets `services.displayManager.sessionPackages`, which is what
-  puts "europa" in ly's session list. Input is `path:/home/kyle/projects/europa` until the repo is pushed.
+  puts "tethum" in ly's session list. Input is `path:/home/kyle/projects/tethum` until the repo is pushed.
 - Why: mirrors the existing `niri` tag exactly, so both compositors coexist as sessions.
 - Reversible: yes
 
@@ -278,14 +278,14 @@
 - Extended the toggle action with a compositor-side fallback: when the focused window has
   neither a protocol inhibitor nor the rule, the action toggles membership in
   `inhibit_shortcuts_toggled` — sticky for the window's lifetime. This makes the action (and
-  `europa msg action toggle-keyboard-shortcuts-inhibit`) work on any focused window instead of
+  `tethum msg action toggle-keyboard-shortcuts-inhibit`) work on any focused window instead of
   silently no-oping like upstream.
 - Tests: `src/tests/binds.rs` `inhibiting_by_rule`, `inhibiting_by_toggle`; docs in the wiki
   (Window-Rules `inhibit-shortcuts`, Key-Bindings toggle section).
 - Reversible: yes — drop the fallback branch to return to upstream semantics.
 
 ## [2026-10-18] Free-window commits repaint every camera that shows the window
-- Decision: `Europa::queue_redraw_for_window(window)` queues a redraw on every monitor whose
+- Decision: `Tethum::queue_redraw_for_window(window)` queues a redraw on every monitor whose
   `ocean_view_rect` overlaps the window's `render_rectangle` (plus the MRU output). The commit
   paths (mapped, unmapped, subtree, popup) fall back to it when `find_window_and_output` /
   `output_for_popup` return no output; `State::queue_redraw_for_popup` resolves a popup's root
@@ -338,7 +338,7 @@
 - Texture sampling: magnifying (`camera.zoom > 1`) uses nearest-neighbour (kept blocky), while
   minifying keeps the linear filter so zooming out supersamples instead of aliasing. The
   unfiltered `zoom != 1` blanket from the camera-polish pass is gone.
-- The session exports `NIRI_SOCKET` alongside `EUROPA_SOCKET` (same socket, same protocol). Niri
+- The session exports `NIRI_SOCKET` alongside `TETHUM_SOCKET` (same socket, same protocol). Niri
   aware tools detect a live `NIRI_SOCKET` and work: quickshell/DMS resolves the compositor as
   niri and its logout sends `{"Action":{"Quit":{"skip_confirmation":true}}}` — which is why
   "log out" did nothing before (DMS fell through to a Hyprland call).
@@ -377,7 +377,7 @@
 - Reversible: yes
 
 ## [2026-10-19] NIRI_SOCKET in the session env; zoomed drag and hit-alignment tests
-- The session now imports `NIRI_SOCKET` into systemd/dbus alongside `EUROPA_SOCKET`. Bars and
+- The session now imports `NIRI_SOCKET` into systemd/dbus alongside `TETHUM_SOCKET`. Bars and
   shells started by systemd (DMS) resolve the compositor from it, and their logout/keybind
   integration speaks the niri IPC that we share. Verified the exact DMS payload
   `{"Action":{"Quit":{"skip_confirmation":true}}}` quits a running instance cleanly (exit 0).
@@ -418,7 +418,7 @@
 - Prerequisite uncovered while diagnosing OBS: the session currently runs the real
   xdg-desktop-portal-gnome as the ScreenCast backend, so the fork's own picker never appears and
   its portal was not serving ScreenCast at all. The Box tab requires the fork's backend to be the
-  active ScreenCast backend (`resources/europa-portals.conf` + not running the gnome portal).
+  active ScreenCast backend (`resources/tethum-portals.conf` + not running the gnome portal).
 - Reversible: yes
 
 - Implemented (2026-10-19): `casts { color }` config + stylix target (`base0E`) + settings.nix
@@ -426,14 +426,14 @@
   `set_cast_rect`, `remove_cast`, `moved_rect`/`resized_rect` with a 64px minimum); boxes seeded
   from the cast target (output camera view / window rect) on start and retarget, dropped on stop;
   per-monitor render of outline + filled title box + "screencast N" text (cairo/pango textures
-  cached per (stream, scale) in `Europa::cast_text_cache`) + SE arrow; `CastBoxGrab` (title or
+  cached per (stream, scale) in `Tethum::cast_text_cache`) + SE arrow; `CastBoxGrab` (title or
   outline drags the viewport, arrow resizes, deltas in view units, cumulative from the press);
   press hook before the window branches with no modifier; `render_box_casts` renders the ocean
   through the box rect (crop of the free-window tiles, stream size = box size, once per frame
   from the first sorted output) and the per-output cast paths skip box casts. Tests:
   `cast_box_moves_and_resizes`, `cast_box_hits_follow_the_camera` (title/outline/arrow at zoom
   1/2/0.5, interior pass-through).
-- Portal note: the picker is xdg-desktop-portal-gnome's own UI (europa provides the
+- Portal note: the picker is xdg-desktop-portal-gnome's own UI (tethum provides the
   `org.gnome.Mutter.ScreenCast` stream side), so a custom "Box" tab is not reachable from this
   repo. Every display/window cast gets a box instead, whose size is the stream resolution —
   resizing on the ocean is the resolution control.
@@ -497,7 +497,7 @@
 ## [2026-10-19] `casts { band-color }`, defaulting to the backdrop colour
 - Decision: the band around a box cast's fitted content is `casts { band-color }`; unset means
   `overview.backdrop-color`. Config field is `Casts.band_color: Option<Color>` (knuffel child
-  `band-color`, merged with `merge_clone_opt`), exposed as `programs.europa.settings.casts.band-color`.
+  `band-color`, merged with `merge_clone_opt`), exposed as `programs.tethum.settings.casts.band-color`.
 - Why: the user wants a dedicated knob, but the common case is "same as the compositor background";
   an `Option` keeps the fallback live (a `Casts::default()` constant would ignore a custom
   `overview { backdrop-color }`).
@@ -520,15 +520,15 @@
 - Reversible: yes
 
 ## [2026-10-19] The picker is our own portal backend (Box | Window | Display)
-- Decision (user): europa ships `europa-portal-picker`, a portal ScreenCast backend + GTK4 picker,
+- Decision (user): tethum ships `tethum-portal-picker`, a portal ScreenCast backend + GTK4 picker,
   with a Box tab (default, resolution + frame rate) next to Window and Display. Box is the portal's
-  *virtual* source type, implemented as `RecordVirtual` on europa's Mutter interface with `size`
+  *virtual* source type, implemented as `RecordVirtual` on tethum's Mutter interface with `size`
   and `frame-rate` extension properties; the box seeds from the active monitor's view (user's
   choice) and streams exactly the requested resolution.
 - Why not patch xdg-desktop-portal-gnome: its dialog is compiled into that package (no UI files),
   so adding a tab means patching upstream C on a moving target, and the box plumbing would still
   have to be invented. Our own backend is ~800 lines and follows the same protocol.
-- Consequences: the session must route ScreenCast to us (`europa-portals.conf` /
+- Consequences: the session must route ScreenCast to us (`tethum-portals.conf` /
   `xdg.portal.config`) and install our `.portal` + service file; gnome's portal keeps the other
   interfaces. Window/Display show no live previews yet, and "Remember this selection" persistence
   is not implemented (every request shows the picker).
@@ -608,8 +608,8 @@
 - Reversible: yes (re-revert)
 
 ## [2026-10-21] Corner anti-aliasing width comes from screen-space derivatives
-- Decision: `europa_rounding_alpha` now takes a per-fragment width computed as the screen-space
-  derivative of the interpolated coordinates (`europa_one_pixel`) instead of deriving the band from
+- Decision: `tethum_rounding_alpha` now takes a per-fragment width computed as the screen-space
+  derivative of the interpolated coordinates (`tethum_one_pixel`) instead of deriving the band from
   a scale uniform. The shaders that use it enable `GL_OES_standard_derivatives`.
 - Why: the camera zoom is applied by wrapping render elements in a `RescaleRenderElement` at draw
   time, so an element's own scale is the *layout* scale and the band came out `zoom` pixels wide —
@@ -643,21 +643,21 @@
 - Reversible: yes
 
 ## [2026-10-21] The compositor is the logind session process; the unit is optional
-- Decision: `resources/europa-session` no longer starts `europa.service`. It imports the login
-  manager environment and `exec europa --session`. In session mode and only when not running as
-  a systemd service, europa starts the new `europa-session.target` (after sockets + env import)
-  and starts `europa-shutdown.target` and unsets the imported variables on exit.
-  `europa.service` / `europa-shutdown.target` remain for external session management, and the
+- Decision: `resources/tethum-session` no longer starts `tethum.service`. It imports the login
+  manager environment and `exec tethum --session`. In session mode and only when not running as
+  a systemd service, tethum starts the new `tethum-session.target` (after sockets + env import)
+  and starts `tethum-shutdown.target` and unsets the imported variables on exit.
+  `tethum.service` / `tethum-shutdown.target` remain for external session management, and the
   dinit branch of the script is untouched.
 - Why: naming the compositor as a unit gave the logind session and the unit independent
   lifetimes. A unit restart (NixOS activation) closed the PAM session while systemd started the
   compositor again, leaving a `State=closing` seat; WirePlumber's seat-gated BlueZ monitor then
   stayed off, BlueZ removed its A2DP SDP records, and every device connect failed instantly with
   `br-connection-unknown`. Full chain in NOTES.md.
-- Consequences: a new europa build is picked up on the next login, not by restarting a unit
+- Consequences: a new tethum build is picked up on the next login, not by restarting a unit
   (which can no longer restart the session's compositor). This diverges from niri's
   `niri-session` + `niri.service` model; the script keeps that path only for dinit.
-- Reversible: yes — restore the `systemctl --user --wait start europa.service` branch and let the
+- Reversible: yes — restore the `systemctl --user --wait start tethum.service` branch and let the
   unit drive the targets again.
 
 ## [2026-10-21] New windows open centred on the cursor
@@ -672,7 +672,7 @@
 - Reversible: yes (pass `None`)
 
 ## [2026-10-21] The mask ends the border on every side, including the straight ones
-- Decision: `europa_rounding_alpha`'s middle branch (the rect's own edges, away from the corners) is
+- Decision: `tethum_rounding_alpha`'s middle branch (the rect's own edges, away from the corners) is
   an anti-aliased inside/outside step biased outward, instead of a flat 1.0; the ring's parts grow
   outward as well as inward (`out = 2`, integral) so their own edges are never what the border ends
   on. `grow` is rounded up to an integer for the same reason.
@@ -772,7 +772,7 @@
 - Reversible: yes (a059f55)
 
 ## [2026-10-28] Straight border edges anti-alias like the arcs
-- Decision: `europa_rounding_alpha`'s straight-edge branch uses the same centred transition as the
+- Decision: `tethum_rounding_alpha`'s straight-edge branch uses the same centred transition as the
   corner arcs (`clamp(d / one_pixel + 0.5)`), instead of being opaque up to the boundary and
   fading only outside it.
 - Why: the outward bias made flat edges half a pixel wider than the arcs, so the outer border edge
@@ -815,7 +815,7 @@
 - Why: nearest at fractional zoom gives uneven texel sizes (pixel wobble); the user asked for the
   rsn8887/themaister sharp-bilinear look — hard pixel edges with ~1px softness — and described it
   as "supersample 2-3x then bilinear down".
-- Reversible: yes (drop the wrapper and restore the Nearest branch in `Europa::render`)
+- Reversible: yes (drop the wrapper and restore the Nearest branch in `Tethum::render`)
 
 ## [2026-11-14] A rule's inhibit-shortcuts false beats the app's own inhibitor
 - Decision: in `State::is_inhibiting_shortcuts`, a focused window whose resolved
@@ -827,7 +827,7 @@
 - Why: Discord/Electron (`globalShortcut`), browsers and games request the protocol inhibitor and
   silently disabled every compositor bind while focused, including Mod+R. Kyle wants the
   compositor's mod key to always respond; his config opts every window out with one catch-all
-  rule, while the nested-compositor `app-id ^europa$` rule sets it back to true afterwards.
+  rule, while the nested-compositor `app-id ^tethum$` rule sets it back to true afterwards.
 - The compositor-side toggle is cleared when the window regains focus (`8f0b524`): one Mod+Escape
   must not latch a window into taking every bind. The option docs already promised this reset;
   the code now matches. Rule=true windows keep the same reset through `rule_inhibit_disabled`.
@@ -909,7 +909,7 @@
 
 ## [2026-12-03] Ties between windows, with physics
 - Decision: new action `toggle-window-tie` (the user binds it to Mod+W). It starts a pick
-  (`TieGrab`, `Europa.tie_source`): a tether is drawn from the window under the pointer (the
+  (`TieGrab`, `Tethum.tie_source`): a tether is drawn from the window under the pointer (the
   focused one if there is none) to the pointer, and a left click on another window ties the two,
   or unties them if they are tied. Escape, any other click, or the action again cancels.
 - Why: user: "create ties between windows by pressing mod + w which will create an updating line
@@ -934,7 +934,7 @@
 - Decision: a dragged or resized window does not snap to the windows it is tied to. They follow
   it, so snapping to them held the dragged window back.
 - Decision: tie lines are one shader element each (`render_helpers/line.rs`, `line.frag`), kept
-  between frames in `Europa.tie_lines` so a tie that did not move causes no damage. They draw
+  between frames in `Tethum.tie_lines` so a tie that did not move causes no damage. They draw
   under the windows (visible in the gaps), and over them, with the tether, while a tie is being
   picked. Color is the border's active color (the focus ring's if the border is off).
   Rejected: rows of solid-color dots, which need hundreds of elements for a long tie.
@@ -1020,7 +1020,7 @@
   windows report their position, so a moving window is an event per frame; with the tie physics
   moving several, the shell (DMS) fell behind, hit the 64-event buffer and was disconnected as
   too slow. On reconnecting it gets the initial state, which includes `ConfigLoaded`, and shows
-  that as a toast. Not confirmed from europa's log (its stderr goes to the tty); it follows from
+  that as a toast. Not confirmed from tethum's log (its stderr goes to the tty); it follows from
   the code on both sides.
 - Reversible: yes
 
@@ -1057,9 +1057,19 @@
 
 ## [2026-12-03] Ties are in IPC: `Request::Ties`
 - Decision: `Request::Ties` → `Response::Ties(Vec<[u64; 2]>)`, each tie as its two window ids;
-  `europa msg ties` prints them. Read on the event loop (`insert_idle` + async `recv`, the
+  `tethum msg ties` prints them. Read on the event loop (`insert_idle` + async `recv`, the
   `Layers` pattern, not the `recv_blocking` that deadlocked P10). Not in the event stream.
   Supersedes "not in IPC state" in the ties entry.
 - Why: Hexum (the launcher, ../Hexum) lists the windows chained to the focused one. Pairs, not
   groups, so a client can walk the chain itself and see its shape.
 - Reversible: yes
+
+## [2026-12-03] Full rename europa -> Tethum
+- Decision: same sweep as the niri -> europa rename: identifiers (`europa`/`Europa`/`EUROPA` ->
+  `tethum`/`Tethum`/`TETHUM`), crates (`tethum-ipc`, `tethum-config`, ...), binary, IPC socket
+  (`$TETHUM_SOCKET`, `tethum.<display>.<pid>.sock`; `NIRI_SOCKET` still exported), session and
+  desktop files, config path (`~/.config/tethum`), flake outputs (`programs.tethum`,
+  `nixosModules.tethum`, ...), snapshots. The checkout moved to `TidePool/Tethum`. Earlier log
+  entries were swept too, so they read "tethum" for what was then europa.
+- Why: user: "feel free to rename it to tethum too (including the folders)", "Capital T".
+- Reversible: yes (git revert)

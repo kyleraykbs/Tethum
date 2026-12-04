@@ -1,0 +1,6 @@
+[Desktop Entry]
+Name=Tethum
+Comment=A scrollable-tiling Wayland compositor
+Exec=tethum-session
+Type=Application
+DesktopNames=tethum

@@ -14,7 +14,7 @@ use crate::utils::is_laptop_panel;
 use crate::utils::scale::supported_scales;
 
 pub struct DisplayConfig {
-    to_europa: calloop::channel::Sender<HashMap<String, Option<europa_config::Output>>>,
+    to_tethum: calloop::channel::Sender<HashMap<String, Option<tethum_config::Output>>>,
     ipc_outputs: Arc<Mutex<IpcOutputMap>>,
 }
 
@@ -92,7 +92,7 @@ impl DisplayConfig {
                 .modes
                 .iter()
                 .map(|m| {
-                    let europa_ipc::Mode {
+                    let tethum_ipc::Mode {
                         width,
                         height,
                         refresh_rate,
@@ -134,14 +134,14 @@ impl DisplayConfig {
 
             if let Some(logical) = output.logical.as_ref() {
                 let transform = match logical.transform {
-                    europa_ipc::Transform::Normal => 0,
-                    europa_ipc::Transform::_90 => 1,
-                    europa_ipc::Transform::_180 => 2,
-                    europa_ipc::Transform::_270 => 3,
-                    europa_ipc::Transform::Flipped => 4,
-                    europa_ipc::Transform::Flipped90 => 5,
-                    europa_ipc::Transform::Flipped180 => 6,
-                    europa_ipc::Transform::Flipped270 => 7,
+                    tethum_ipc::Transform::Normal => 0,
+                    tethum_ipc::Transform::_90 => 1,
+                    tethum_ipc::Transform::_180 => 2,
+                    tethum_ipc::Transform::_270 => 3,
+                    tethum_ipc::Transform::Flipped => 4,
+                    tethum_ipc::Transform::Flipped90 => 5,
+                    tethum_ipc::Transform::Flipped180 => 6,
+                    tethum_ipc::Transform::Flipped270 => 7,
                 };
 
                 logical_monitors.push(LogicalMonitor {
@@ -193,32 +193,32 @@ impl DisplayConfig {
                 }
                 new_conf.insert(
                     connector.clone(),
-                    Some(europa_config::Output {
+                    Some(tethum_config::Output {
                         off: false,
                         name: connector,
-                        scale: Some(europa_config::FloatOrInt(requested_config.scale)),
+                        scale: Some(tethum_config::FloatOrInt(requested_config.scale)),
                         transform: match requested_config.transform {
-                            0 => europa_ipc::Transform::Normal,
-                            1 => europa_ipc::Transform::_90,
-                            2 => europa_ipc::Transform::_180,
-                            3 => europa_ipc::Transform::_270,
-                            4 => europa_ipc::Transform::Flipped,
-                            5 => europa_ipc::Transform::Flipped90,
-                            6 => europa_ipc::Transform::Flipped180,
-                            7 => europa_ipc::Transform::Flipped270,
+                            0 => tethum_ipc::Transform::Normal,
+                            1 => tethum_ipc::Transform::_90,
+                            2 => tethum_ipc::Transform::_180,
+                            3 => tethum_ipc::Transform::_270,
+                            4 => tethum_ipc::Transform::Flipped,
+                            5 => tethum_ipc::Transform::Flipped90,
+                            6 => tethum_ipc::Transform::Flipped180,
+                            7 => tethum_ipc::Transform::Flipped270,
                             x => {
                                 return Err(zbus::fdo::Error::Failed(format!(
                                     "Unknown transform {x}",
                                 )))
                             }
                         },
-                        position: Some(europa_config::Position {
+                        position: Some(tethum_config::Position {
                             x: requested_config.x,
                             y: requested_config.y,
                         }),
-                        mode: Some(europa_config::output::Mode {
+                        mode: Some(tethum_config::output::Mode {
                             custom: false,
-                            mode: europa_ipc::ConfiguredMode::from_str(&mode).map_err(|e| {
+                            mode: tethum_ipc::ConfiguredMode::from_str(&mode).map_err(|e| {
                                 zbus::fdo::Error::Failed(format!(
                                     "Could not parse mode '{mode}': {e}"
                                 ))
@@ -244,8 +244,8 @@ impl DisplayConfig {
             // 0 means "verify", so don't actually apply here
             return Ok(());
         }
-        if let Err(err) = self.to_europa.send(new_conf) {
-            warn!("error sending message to europa: {err:?}");
+        if let Err(err) = self.to_tethum.send(new_conf) {
+            warn!("error sending message to tethum: {err:?}");
             return Err(fdo::Error::Failed("internal error".to_owned()));
         }
         Ok(())
@@ -282,11 +282,11 @@ impl DisplayConfig {
 
 impl DisplayConfig {
     pub fn new(
-        to_europa: calloop::channel::Sender<HashMap<String, Option<europa_config::Output>>>,
+        to_tethum: calloop::channel::Sender<HashMap<String, Option<tethum_config::Output>>>,
         ipc_outputs: Arc<Mutex<IpcOutputMap>>,
     ) -> Self {
         Self {
-            to_europa,
+            to_tethum,
             ipc_outputs,
         }
     }
@@ -304,7 +304,7 @@ impl Start for DisplayConfig {
 }
 
 // Adapted from Mutter.
-fn make_display_name(output: &europa_ipc::Output, is_laptop_panel: bool) -> String {
+fn make_display_name(output: &tethum_ipc::Output, is_laptop_panel: bool) -> String {
     if is_laptop_panel {
         return String::from("Built-in display");
     }

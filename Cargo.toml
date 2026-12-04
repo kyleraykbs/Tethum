@@ -1,9 +1,9 @@
 [workspace]
 members = [
-    "europa-config",
-    "europa-ipc",
-    "europa-portal-picker",
-    "europa-visual-tests",
+    "tethum-config",
+    "tethum-ipc",
+    "tethum-portal-picker",
+    "tethum-visual-tests",
 ]
 
 [workspace.package]
@@ -39,7 +39,7 @@ rev = "79bbed5e1199090d787115614847a79c76607181"
 # path = "../smithay/smithay-drm-extras"
 
 [package]
-name = "europa"
+name = "tethum"
 version.workspace = true
 description.workspace = true
 authors.workspace = true
@@ -77,8 +77,8 @@ libc = "0.2.189"
 libdisplay-info = "0.3.0"
 parking_lot = "0.12.4"
 log = { version = "0.4", features = ["max_level_trace", "release_max_level_debug"] }
-europa-config = { version = "26.4.0", path = "europa-config" }
-europa-ipc = { version = "26.4.0", path = "europa-ipc", features = ["clap"] }
+tethum-config = { version = "26.4.0", path = "tethum-config" }
+tethum-ipc = { version = "26.4.0", path = "tethum-ipc", features = ["clap"] }
 ordered-float = "5"
 pango = { version = "0.21.5", features = ["v1_44"] }
 pangocairo = "0.21.5"
@@ -156,7 +156,7 @@ debug = "line-tables-only"
 overflow-checks = true
 lto = "thin"
 
-[profile.release.package.europa-config]
+[profile.release.package.tethum-config]
 # knuffel with chomsky generates a metric ton of debuginfo.
 debug = false
 
@@ -168,16 +168,16 @@ png.opt-level = 3
 [package.metadata.generate-rpm]
 version = "26.04"
 assets = [
-    { source = "target/release/europa", dest = "/usr/bin/", mode = "755" },
-    { source = "resources/europa-session", dest = "/usr/bin/", mode = "755" },
-    { source = "resources/europa.desktop", dest = "/usr/share/wayland-sessions/", mode = "644" },
-    { source = "resources/europa-portals.conf", dest = "/usr/share/xdg-desktop-portal/", mode = "644" },
-    { source = "resources/europa.portal", dest = "/usr/share/xdg-desktop-portal/portals/", mode = "644" },
-    { source = "resources/org.freedesktop.impl.portal.desktop.europa.service", dest = "/usr/share/dbus-1/services/", mode = "644" },
-    { source = "target/release/europa-portal-picker", dest = "/usr/bin/", mode = "755" },
-    { source = "resources/europa.service", dest = "/usr/lib/systemd/user/", mode = "644" },
-    { source = "resources/europa-session.target", dest = "/usr/lib/systemd/user/", mode = "644" },
-    { source = "resources/europa-shutdown.target", dest = "/usr/lib/systemd/user/", mode = "644" },
+    { source = "target/release/tethum", dest = "/usr/bin/", mode = "755" },
+    { source = "resources/tethum-session", dest = "/usr/bin/", mode = "755" },
+    { source = "resources/tethum.desktop", dest = "/usr/share/wayland-sessions/", mode = "644" },
+    { source = "resources/tethum-portals.conf", dest = "/usr/share/xdg-desktop-portal/", mode = "644" },
+    { source = "resources/tethum.portal", dest = "/usr/share/xdg-desktop-portal/portals/", mode = "644" },
+    { source = "resources/org.freedesktop.impl.portal.desktop.tethum.service", dest = "/usr/share/dbus-1/services/", mode = "644" },
+    { source = "target/release/tethum-portal-picker", dest = "/usr/bin/", mode = "755" },
+    { source = "resources/tethum.service", dest = "/usr/lib/systemd/user/", mode = "644" },
+    { source = "resources/tethum-session.target", dest = "/usr/lib/systemd/user/", mode = "644" },
+    { source = "resources/tethum-shutdown.target", dest = "/usr/lib/systemd/user/", mode = "644" },
 ]
 [package.metadata.generate-rpm.requires]
 alacritty = "*"
@@ -186,14 +186,14 @@ fuzzel = "*"
 [package.metadata.deb]
 depends = "alacritty, fuzzel"
 assets = [
-    ["target/release/europa", "usr/bin/", "755"],
-    ["resources/europa-session", "usr/bin/", "755"],
-    ["resources/europa.desktop", "/usr/share/wayland-sessions/", "644"],
-    ["resources/europa-portals.conf", "/usr/share/xdg-desktop-portal/", "644"],
-    ["resources/europa.portal", "/usr/share/xdg-desktop-portal/portals/", "644"],
-    ["resources/org.freedesktop.impl.portal.desktop.europa.service", "/usr/share/dbus-1/services/", "644"],
-    ["target/release/europa-portal-picker", "/usr/bin/", "755"],
-    ["resources/europa.service", "/usr/lib/systemd/user/", "644"],
-    ["resources/europa-session.target", "/usr/lib/systemd/user/", "644"],
-    ["resources/europa-shutdown.target", "/usr/lib/systemd/user/", "644"],
+    ["target/release/tethum", "usr/bin/", "755"],
+    ["resources/tethum-session", "usr/bin/", "755"],
+    ["resources/tethum.desktop", "/usr/share/wayland-sessions/", "644"],
+    ["resources/tethum-portals.conf", "/usr/share/xdg-desktop-portal/", "644"],
+    ["resources/tethum.portal", "/usr/share/xdg-desktop-portal/portals/", "644"],
+    ["resources/org.freedesktop.impl.portal.desktop.tethum.service", "/usr/share/dbus-1/services/", "644"],
+    ["target/release/tethum-portal-picker", "/usr/bin/", "755"],
+    ["resources/tethum.service", "/usr/lib/systemd/user/", "644"],
+    ["resources/tethum-session.target", "/usr/lib/systemd/user/", "644"],
+    ["resources/tethum-shutdown.target", "/usr/lib/systemd/user/", "644"],
 ]

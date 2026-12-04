@@ -1,23 +1,23 @@
 use std::collections::HashMap;
 use std::path::PathBuf;
 
-use europa_ipc::PickedColor;
+use tethum_ipc::PickedColor;
 use zbus::zvariant::OwnedValue;
 use zbus::{fdo, interface, zvariant};
 
 use super::{request_name, Start};
 
 pub struct Screenshot {
-    to_europa: calloop::channel::Sender<ScreenshotToEuropa>,
-    from_europa: async_channel::Receiver<EuropaToScreenshot>,
+    to_tethum: calloop::channel::Sender<ScreenshotToTethum>,
+    from_tethum: async_channel::Receiver<TethumToScreenshot>,
 }
 
-pub enum ScreenshotToEuropa {
+pub enum ScreenshotToTethum {
     TakeScreenshot { include_cursor: bool },
     PickColor(async_channel::Sender<Option<PickedColor>>),
 }
 
-pub enum EuropaToScreenshot {
+pub enum TethumToScreenshot {
     ScreenshotResult(Option<PathBuf>),
 }
 
@@ -30,20 +30,20 @@ impl Screenshot {
         _filename: PathBuf,
     ) -> fdo::Result<(bool, PathBuf)> {
         if let Err(err) = self
-            .to_europa
-            .send(ScreenshotToEuropa::TakeScreenshot { include_cursor })
+            .to_tethum
+            .send(ScreenshotToTethum::TakeScreenshot { include_cursor })
         {
-            warn!("error sending message to europa: {err:?}");
+            warn!("error sending message to tethum: {err:?}");
             return Err(fdo::Error::Failed("internal error".to_owned()));
         }
 
-        let filename = match self.from_europa.recv().await {
-            Ok(EuropaToScreenshot::ScreenshotResult(Some(filename))) => filename,
-            Ok(EuropaToScreenshot::ScreenshotResult(None)) => {
+        let filename = match self.from_tethum.recv().await {
+            Ok(TethumToScreenshot::ScreenshotResult(Some(filename))) => filename,
+            Ok(TethumToScreenshot::ScreenshotResult(None)) => {
                 return Err(fdo::Error::Failed("internal error".to_owned()));
             }
             Err(err) => {
-                warn!("error receiving message from europa: {err:?}");
+                warn!("error receiving message from tethum: {err:?}");
                 return Err(fdo::Error::Failed("internal error".to_owned()));
             }
         };
@@ -53,8 +53,8 @@ impl Screenshot {
 
     async fn pick_color(&self) -> fdo::Result<HashMap<String, OwnedValue>> {
         let (tx, rx) = async_channel::bounded(1);
-        if let Err(err) = self.to_europa.send(ScreenshotToEuropa::PickColor(tx)) {
-            warn!("error sending pick color message to europa: {err:?}");
+        if let Err(err) = self.to_tethum.send(ScreenshotToTethum::PickColor(tx)) {
+            warn!("error sending pick color message to tethum: {err:?}");
             return Err(fdo::Error::Failed("internal error".to_owned()));
         }
 
@@ -64,7 +64,7 @@ impl Screenshot {
                 return Err(fdo::Error::Failed("no color picked".to_owned()));
             }
             Err(err) => {
-                warn!("error receiving message from europa: {err:?}");
+                warn!("error receiving message from tethum: {err:?}");
                 return Err(fdo::Error::Failed("internal error".to_owned()));
             }
         };
@@ -82,10 +82,10 @@ impl Screenshot {
 
 impl Screenshot {
     pub fn new(
-        to_europa: calloop::channel::Sender<ScreenshotToEuropa>,
-        from_europa: async_channel::Receiver<EuropaToScreenshot>,
+        to_tethum: calloop::channel::Sender<ScreenshotToTethum>,
+        from_tethum: async_channel::Receiver<TethumToScreenshot>,
     ) -> Self {
-        Self { to_europa, from_europa }
+        Self { to_tethum, from_tethum }
     }
 }
 

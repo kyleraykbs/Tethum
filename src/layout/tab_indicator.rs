@@ -1,15 +1,15 @@
 use std::iter::zip;
 use std::mem;
 
-use europa_config::{CornerRadius, Gradient, GradientRelativeTo, TabIndicatorPosition};
+use tethum_config::{CornerRadius, Gradient, GradientRelativeTo, TabIndicatorPosition};
 use smithay::utils::{Logical, Point, Rectangle, Size};
 
 use super::tile::Tile;
 use super::LayoutElement;
 use crate::animation::{Animation, Clock};
-use crate::europa_render_elements;
+use crate::tethum_render_elements;
 use crate::render_helpers::border::BorderRenderElement;
-use crate::render_helpers::renderer::EuropaRenderer;
+use crate::render_helpers::renderer::TethumRenderer;
 use crate::utils::{
     floor_logical_in_physical_max1, round_logical_in_physical, round_logical_in_physical_max1,
 };
@@ -19,7 +19,7 @@ pub struct TabIndicator {
     shader_locs: Vec<Point<f64, Logical>>,
     shaders: Vec<BorderRenderElement>,
     open_anim: Option<Animation>,
-    config: europa_config::TabIndicator,
+    config: tethum_config::TabIndicator,
 }
 
 #[derive(Debug)]
@@ -30,14 +30,14 @@ pub struct TabInfo {
     pub geometry: Rectangle<f64, Logical>,
 }
 
-europa_render_elements! {
+tethum_render_elements! {
     TabIndicatorRenderElement => {
         Gradient = BorderRenderElement,
     }
 }
 
 impl TabIndicator {
-    pub fn new(config: europa_config::TabIndicator) -> Self {
+    pub fn new(config: tethum_config::TabIndicator) -> Self {
         Self {
             shader_locs: Vec::new(),
             shaders: Vec::new(),
@@ -46,7 +46,7 @@ impl TabIndicator {
         }
     }
 
-    pub fn update_config(&mut self, config: europa_config::TabIndicator) {
+    pub fn update_config(&mut self, config: tethum_config::TabIndicator) {
         self.config = config;
     }
 
@@ -68,7 +68,7 @@ impl TabIndicator {
         self.open_anim.is_some()
     }
 
-    pub fn start_open_animation(&mut self, clock: Clock, config: europa_config::Animation) {
+    pub fn start_open_animation(&mut self, clock: Clock, config: tethum_config::Animation) {
         self.open_anim = Some(Animation::new(clock, 0., 1., 0., config));
     }
 
@@ -293,7 +293,7 @@ impl TabIndicator {
 
     pub fn render(
         &self,
-        renderer: &mut impl EuropaRenderer,
+        renderer: &mut impl TethumRenderer,
         pos: Point<f64, Logical>,
         push: &mut dyn FnMut(TabIndicatorRenderElement),
     ) {
@@ -341,7 +341,7 @@ impl TabIndicator {
         }
     }
 
-    pub fn config(&self) -> europa_config::TabIndicator {
+    pub fn config(&self) -> tethum_config::TabIndicator {
         self.config
     }
 }
@@ -352,7 +352,7 @@ impl TabInfo {
         position: Point<f64, Logical>,
         is_active: bool,
         is_urgent: bool,
-        config: &europa_config::TabIndicator,
+        config: &tethum_config::TabIndicator,
     ) -> Self {
         let rules = tile.window().rules();
         let rule = rules.tab_indicator;

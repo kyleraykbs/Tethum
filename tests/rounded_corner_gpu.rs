@@ -14,16 +14,16 @@
 //!
 //! Requires a GL context; skips when one cannot be created.
 
-use europa::europa_render_elements;
-use europa::layout::focus_ring::{FocusRing, FocusRingRenderElement};
-use europa::layout::shadow::Shadow;
-use europa::render_helpers::shadow::ShadowRenderElement;
-use europa::render_helpers::border::BorderRenderElement;
-use europa::render_helpers::shaders::Shaders;
-use europa::render_helpers::solid_color::{SolidColorBuffer, SolidColorRenderElement};
-use europa::render_helpers::{render_and_download, resources, shaders};
-use europa_config::utils::FloatOrInt;
-use europa_config::{
+use tethum::tethum_render_elements;
+use tethum::layout::focus_ring::{FocusRing, FocusRingRenderElement};
+use tethum::layout::shadow::Shadow;
+use tethum::render_helpers::shadow::ShadowRenderElement;
+use tethum::render_helpers::border::BorderRenderElement;
+use tethum::render_helpers::shaders::Shaders;
+use tethum::render_helpers::solid_color::{SolidColorBuffer, SolidColorRenderElement};
+use tethum::render_helpers::{render_and_download, resources, shaders};
+use tethum_config::utils::FloatOrInt;
+use tethum_config::{
     Color, CornerRadius, FocusRing as FocusRingConfig, GradientInterpolation, ShadowOffset,
 };
 use smithay::backend::allocator::Fourcc;
@@ -49,7 +49,7 @@ const OVERSCAN: f64 = 1.;
 /// covered that pixel.
 const BACKDROP: [u8; 3] = [0, 0, 255];
 
-europa_render_elements! {
+tethum_render_elements! {
     TestElement => {
         Backdrop = SolidColorRenderElement,
         Content = BorderRenderElement,
@@ -146,7 +146,7 @@ fn corner_band(renderer: &mut GlesRenderer, zoom: f64) -> f64 {
     };
 
     // Only the corner regions: the straight edges are anti-aliased too (the mask decides them, see
-    // `europa_rounding_alpha`), and counting them would swamp the arcs this measures.
+    // `tethum_rounding_alpha`), and counting them would swamp the arcs this measures.
     let radius_px = f64::from(RADIUS) * zoom + 2.;
     let mut partial = 0;
     for y in 0..size.h {
@@ -509,7 +509,7 @@ fn shadow_has_no_holes_around_the_window() {
         (Point::<f64, Logical>::from((0.75, 0.75)), 6.),
     ] {
         // The shadow is laid out for the tile, with the radius grown by the border width.
-        let mut shadow = Shadow::new(europa_config::Shadow {
+        let mut shadow = Shadow::new(tethum_config::Shadow {
             on: true,
             offset: ShadowOffset {
                 x: FloatOrInt(0.),

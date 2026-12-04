@@ -3,14 +3,14 @@
 precision highp float;
 
 #if defined(DEBUG_FLAGS)
-uniform float europa_tint;
+uniform float tethum_tint;
 #endif
 
-uniform float europa_alpha;
-uniform float europa_scale;
+uniform float tethum_alpha;
+uniform float tethum_scale;
 
-uniform vec2 europa_size;
-varying vec2 europa_v_coords;
+uniform vec2 tethum_size;
+varying vec2 tethum_v_coords;
 
 uniform vec4 shadow_color;
 uniform float sigma;
@@ -74,20 +74,20 @@ float roundedBoxShadow(vec2 lower, vec2 upper, vec2 point, float sigma, float co
   return value;
 }
 
-float europa_one_pixel(vec2 coords);
-float europa_rounding_alpha(vec2 coords, vec2 size, vec4 corner_radius, float one_pixel);
+float tethum_one_pixel(vec2 coords);
+float tethum_rounding_alpha(vec2 coords, vec2 size, vec4 corner_radius, float one_pixel);
 
 void main() {
-    vec3 coords_geo = input_to_geo * vec3(europa_v_coords, 1.0);
-    vec3 coords_window_geo = window_input_to_geo * vec3(europa_v_coords, 1.0);
-    float coords_px = europa_one_pixel(coords_geo.xy);
+    vec3 coords_geo = input_to_geo * vec3(tethum_v_coords, 1.0);
+    vec3 coords_window_geo = window_input_to_geo * vec3(tethum_v_coords, 1.0);
+    float coords_px = tethum_one_pixel(coords_geo.xy);
 
     vec4 color = shadow_color;
 
     float shadow_value;
     if (sigma < 0.1) {
         // With low enough sigma just draw a rounded rectangle.
-        shadow_value = europa_rounding_alpha(coords_geo.xy, geo_size, corner_radius, coords_px);
+        shadow_value = tethum_rounding_alpha(coords_geo.xy, geo_size, corner_radius, coords_px);
     } else {
         shadow_value = roundedBoxShadow(
             vec2(0.0, 0.0),
@@ -105,18 +105,18 @@ void main() {
 
     // Cut out the inside of the window geometry if requested.
     if (window_geo_size != vec2(0.0, 0.0)) {
-        float window_px = europa_one_pixel(coords_window_geo.xy);
+        float window_px = tethum_one_pixel(coords_window_geo.xy);
         if (0.0 <= coords_window_geo.x && coords_window_geo.x <= window_geo_size.x
                 && 0.0 <= coords_window_geo.y && coords_window_geo.y <= window_geo_size.y) {
-            float alpha = europa_rounding_alpha(coords_window_geo.xy, window_geo_size, window_corner_radius, window_px);
+            float alpha = tethum_rounding_alpha(coords_window_geo.xy, window_geo_size, window_corner_radius, window_px);
             color = color * (1.0 - alpha);
         }
     }
 
-    color = color * europa_alpha;
+    color = color * tethum_alpha;
 
 #if defined(DEBUG_FLAGS)
-    if (europa_tint == 1.0)
+    if (tethum_tint == 1.0)
         color = vec4(0.0, 0.2, 0.0, 0.2) + color * 0.8;
 #endif
 

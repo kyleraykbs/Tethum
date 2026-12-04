@@ -7,10 +7,10 @@ use accesskit::{
 };
 use accesskit_unix::Adapter;
 use calloop::LoopHandle;
-use europa_config::MruScope;
+use tethum_config::MruScope;
 
 use crate::layout::workspace::WorkspaceId;
-use crate::europa::{KeyboardFocus, Europa, State};
+use crate::tethum::{KeyboardFocus, Tethum, State};
 use crate::utils::with_toplevel_role;
 use crate::window::mapped::MappedId;
 
@@ -79,7 +79,7 @@ impl A11y {
 
         self.event_loop
             .insert_source(rx, |e, _, state| match e {
-                calloop::channel::Event::Msg(msg) => state.europa.on_a11y_msg(msg),
+                calloop::channel::Event::Msg(msg) => state.tethum.on_a11y_msg(msg),
                 calloop::channel::Event::Closed => (),
             })
             .unwrap();
@@ -108,7 +108,7 @@ impl A11y {
     }
 }
 
-impl Europa {
+impl Tethum {
     pub fn refresh_a11y(&mut self) {
         if self.a11y.to_accesskit.is_none() {
             return;
@@ -322,7 +322,7 @@ impl Europa {
 
         let tree = TreeInfo {
             root: ID_ROOT,
-            toolkit_name: Some(String::from("europa")),
+            toolkit_name: Some(String::from("tethum")),
             toolkit_version: None,
         };
 

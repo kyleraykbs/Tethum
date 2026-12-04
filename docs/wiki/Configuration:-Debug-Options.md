@@ -1,6 +1,6 @@
 ### Overview
 
-Europa has several options that are only useful for debugging, or are experimental and have known issues.
+Tethum has several options that are only useful for debugging, or are experimental and have known issues.
 They are not meant for normal use.
 
 > [!CAUTION]
@@ -46,7 +46,7 @@ binds {
 
 ### `preview-render`
 
-Make europa render the monitors the same way as for a screencast or a screen capture.
+Make tethum render the monitors the same way as for a screencast or a screen capture.
 
 Useful for previewing the `block-out-from` window rule.
 
@@ -111,10 +111,10 @@ debug {
 
 <sup>Since: 26.04</sup>
 
-Force-disables all outputs upon resuming europa (TTY switch or waking up from suspend).
+Force-disables all outputs upon resuming tethum (TTY switch or waking up from suspend).
 This causes a modeset/screen blank on all outputs.
 
-If europa rendering is corrupted, or monitors don't light up after a TTY switch, you can try this flag.
+If tethum rendering is corrupted, or monitors don't light up after a TTY switch, you can try this flag.
 
 ```kdl
 debug {
@@ -124,9 +124,9 @@ debug {
 
 ### `render-drm-device`
 
-Override the DRM device that europa will use for all rendering.
+Override the DRM device that tethum will use for all rendering.
 
-You can set this to make europa use a different primary GPU than the default one.
+You can set this to make tethum use a different primary GPU than the default one.
 
 ```kdl
 debug {
@@ -138,8 +138,8 @@ debug {
 
 <sup>Since: 25.11</sup>
 
-List DRM devices that europa will ignore.
-Useful for GPU passthrough when you don't want europa to open a certain device.
+List DRM devices that tethum will ignore.
+Useful for GPU passthrough when you don't want tethum to open a certain device.
 
 ```kdl
 debug {
@@ -178,12 +178,12 @@ debug {
 
 ### `dbus-interfaces-in-non-session-instances`
 
-Make europa create its D-Bus interfaces even if it's not running as a `--session`.
+Make tethum create its D-Bus interfaces even if it's not running as a `--session`.
 
 Useful for testing screencasting changes without having to relogin.
 
 <sup>Since: next release</sup>
-The main europa instance will automatically take back the interfaces once the new instance quits.
+The main tethum instance will automatically take back the interfaces once the new instance quits.
 
 ```kdl
 debug {
@@ -207,7 +207,7 @@ debug {
 
 Emulate zero (unknown) presentation time returned from DRM.
 
-This is a thing on NVIDIA proprietary drivers, so this flag can be used to test that europa doesn't break too hard on those systems.
+This is a thing on NVIDIA proprietary drivers, so this flag can be used to test that tethum doesn't break too hard on those systems.
 
 ```kdl
 debug {
@@ -241,7 +241,7 @@ Disable transactions (resize and close).
 By default, windows which must resize together, do resize together.
 For example, all windows in a column must resize at the same time to maintain the combined column height equal to the screen height, and to maintain the same window width.
 
-Transactions make europa wait until all windows finish resizing before showing them all on screen in one, synchronized frame.
+Transactions make tethum wait until all windows finish resizing before showing them all on screen in one, synchronized frame.
 For them to work properly, resize throttling shouldn't be disabled (with the previous debug flag).
 
 ```kdl
@@ -254,7 +254,7 @@ debug {
 
 <sup>Since: 0.1.10</sup>
 
-By default, europa will disable the internal laptop monitor when the laptop lid is closed.
+By default, tethum will disable the internal laptop monitor when the laptop lid is closed.
 This flag turns off this behavior and will leave the internal laptop monitor on.
 
 ```kdl
@@ -267,7 +267,7 @@ debug {
 
 <sup>Since: 0.1.10</sup>
 
-Disables the make/model/serial monitor names, as if europa fails to read them from the EDID.
+Disables the make/model/serial monitor names, as if tethum fails to read them from the EDID.
 
 Use this flag to work around a crash present in 0.1.9 and 0.1.10 when connecting two monitors with matching make/model/serial.
 
@@ -297,10 +297,10 @@ debug {
 Widely-used clients such as Discord and Telegram make fresh xdg-activation tokens upon clicking on their tray icon or on their notification.
 Most of the time, these fresh tokens will have invalid serials, because the app needs to be focused to get a valid serial, and if the user clicks on a tray icon or a notification, it is usually because the app *isn't* focused, and the user wants to focus it.
 
-By default, europa ignores xdg-activation tokens with invalid serials, to prevent windows from randomly stealing focus.
-This debug flag makes europa honor such tokens, making the aforementioned widely-used apps get focus when clicking on their tray icon or notification.
+By default, tethum ignores xdg-activation tokens with invalid serials, to prevent windows from randomly stealing focus.
+This debug flag makes tethum honor such tokens, making the aforementioned widely-used apps get focus when clicking on their tray icon or notification.
 
-Use the [`on-xdg-activate` window rule](./Configuration:-Window-Rules.md#on-xdg-activate) to control what europa does for individual windows when it accepts an xdg-activation request.
+Use the [`on-xdg-activate` window rule](./Configuration:-Window-Rules.md#on-xdg-activate) to control what tethum does for individual windows when it accepts an xdg-activation request.
 
 Amusingly, clicking on a notification sends the app a perfectly valid activation token from the notification daemon, but these apps seem to simply ignore it.
 Maybe in the future these apps/toolkits (Electron, Qt) are fixed, making this debug flag unnecessary.
@@ -332,10 +332,10 @@ debug {
 <sup>Since: 25.08</sup>
 
 Some clients (notably, Chromium- and Electron-based, like Teams or Slack) erroneously use the Activated xdg window state instead of keyboard focus for things like deciding whether to send notifications for new messages, or for picking where to show an IME popup.
-Europa keeps the Activated state on unfocused workspaces and invisible tabbed windows (to reduce unwanted animations), surfacing bugs in these applications.
+Tethum keeps the Activated state on unfocused workspaces and invisible tabbed windows (to reduce unwanted animations), surfacing bugs in these applications.
 
 Set this debug flag to work around these problems.
-It will cause europa to drop the Activated state for all unfocused windows.
+It will cause tethum to drop the Activated state for all unfocused windows.
 
 ```kdl
 debug {
@@ -347,7 +347,7 @@ debug {
 
 <sup>Since: next release</sup>
 
-By default, europa will try to output a 10-bit color format to the monitor (before falling back to 8-bit).
+By default, tethum will try to output a 10-bit color format to the monitor (before falling back to 8-bit).
 However, this can currently cause problems on some Intel + NVIDIA mixed-GPU setups: the screen doesn't light up, or displays only white, etc.
 
 Until this is fixed in Smithay, you can disable 10-bit color formats by setting this debug flag.

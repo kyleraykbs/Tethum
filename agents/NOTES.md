@@ -14,7 +14,7 @@
   workspace.rs alone: field, FloatingActive, render element variant, add_tile branches,
   window_under/resize_edges_under/tiles_with_render_positions/refresh/update_config/...), then
   rewrite `src/tests/floating.rs` and the 3 fullscreen/window-opening tests against free windows.
-- P10 camera IPC was attempted and **reverted**: adding `Camera` to `europa_ipc::Output` plus
+- P10 camera IPC was attempted and **reverted**: adding `Camera` to `tethum_ipc::Output` plus
   `Request::Camera`/`Request::SetCamera`, a `msg camera` / `msg set-camera` CLI and handlers using
   the `insert_idle` + `rx.recv_blocking()` pattern **deadlocked the nested instance's IPC loop**
   (every later request hung, `msg outputs` included; killing the client did not unblock the
@@ -140,14 +140,14 @@ Remaining diffs observed for this group (start here next pass):
 ## Nested-session gotchas (2026-10-18)
 - **The winit backend defaults the mod key to Alt.** niri's `Backend::mod_key` returns
   `input.mod-key-nested` if set, else `Alt` when `input.mod-key` is not Alt, else `Super`; a TTY
-  session uses `input.mod-key` (Super by default). So inside a nested europa "Mod" is Alt, while
+  session uses `input.mod-key` (Super by default). So inside a nested tethum "Mod" is Alt, while
   the host niri session's Mod is Super. Nested test: press **Alt+Return** to spawn a terminal
-  inside europa, Alt+arrows to move focus, **Alt+middle to pan the camera**.
+  inside tethum, Alt+arrows to move focus, **Alt+middle to pan the camera**.
 - **A host niri owns Super + mouse before clients see it**: hardcoded Mod+MMB (workspace-view
   pan), Mod+LMB (move window), Mod+RMB (resize). Super+mouse can therefore never reach a nested
-  europa; use Alt (see above) or test on a TTY.
+  tethum; use Alt (see above) or test on a TTY.
 - **Free windows have no output**, so any `if let Some(output) = output { queue_redraw(...) }`
-  in the handlers silently skips them; use `Europa::queue_redraw_for_window` /
+  in the handlers silently skips them; use `Tethum::queue_redraw_for_window` /
   `State::queue_redraw_for_popup`. Symptom: a client commits (typing, progress) but the screen
   only updates when the camera moves.
 
@@ -176,7 +176,7 @@ Remaining diffs observed for this group (start here next pass):
   "two separate sizes: the canvas resizes, the content doesn't".
 - Box casts therefore use one fixed `CAST_RESOLUTION` (1280x720), requested at start and every
   frame, and fit the box's capture rect into it. Do not reintroduce per-frame size changes.
-- Cheap live probe: `pw-dump |` the europa node's negotiated format size, and `europa msg casts`
+- Cheap live probe: `pw-dump |` the tethum node's negotiated format size, and `tethum msg casts`
   (it does *not* print the box rect or stream size, only session/stream/target/node).
 
 ## Box casts never rendered: cursor metadata ate the frame (2026-10-19, fixed)
@@ -204,22 +204,22 @@ Remaining diffs observed for this group (start here next pass):
   last. `CastRenderElement` gained `CroppedPinnedOutput`; the now-unused `PinnedOutput` is gone.
 
 ## The screencast picker backend (2026-10-19)
-- `europa-portal-picker` is a new crate: one binary with two roles — `--dialog` (GTK4/adw picker,
+- `tethum-portal-picker` is a new crate: one binary with two roles — `--dialog` (GTK4/adw picker,
   `PickRequest` JSON on stdin, `Selection` JSON on stdout) and `--backend` (the
   `org.freedesktop.impl.portal.ScreenCast` impl that `xdg-desktop-portal` calls). The backend
   spawns the dialog on `Start` (like GNOME's portal does), so the GTK app stays out of the portal
   process. `--choose '<selection json>'` skips the dialog (scripts, tests, headless casts).
-- Box is the *virtual* portal source type (bit 4) and maps to europa's new
+- Box is the *virtual* portal source type (bit 4) and maps to tethum's new
   `org.gnome.Mutter.ScreenCast.Session.RecordVirtual`, whose `size (ii)` and `frame-rate (u)`
-  properties are europa extensions: unset means `CAST_RESOLUTION` and the active monitor's refresh.
-  europa clamps whatever arrives (`clamp_cast_resolution`: 16..16384, even sides). Box is offered
+  properties are tethum extensions: unset means `CAST_RESOLUTION` and the active monitor's refresh.
+  tethum clamps whatever arrives (`clamp_cast_resolution`: 16..16384, even sides). Box is offered
   for every request, Window/Display follow the client's `types` mask.
-- Files: `resources/europa.portal` (DBusName `org.freedesktop.impl.portal.desktop.europa`),
-  `resources/org.freedesktop.impl.portal.desktop.europa.service` (Exec rewritten to the store path
-  by the flake), `resources/europa-portals.conf` (ScreenCast → europa). The flake builds the
+- Files: `resources/tethum.portal` (DBusName `org.freedesktop.impl.portal.desktop.tethum`),
+  `resources/org.freedesktop.impl.portal.desktop.tethum.service` (Exec rewritten to the store path
+  by the flake), `resources/tethum-portals.conf` (ScreenCast → tethum). The flake builds the
   workspace (`cargoBuildFlags = [ "--workspace" ]`) and installs the picker binary.
 - Verification, cheap and self-contained: `dbus-run-session -- <wrapper>` that starts a *nested*
-  europa with a throwaway config containing `debug { dbus-interfaces-in-non-session-instances }`
+  tethum with a throwaway config containing `debug { dbus-interfaces-in-non-session-instances }`
   (nested instances do not serve the D-Bus interfaces otherwise) plus `--backend --choose ...`,
   then drive CreateSession/SelectSources/Start from a script. Subscribe to the *predicted* request
   path before each call: the impl answers inside the method, so subscribing afterwards misses it.
@@ -247,7 +247,7 @@ Remaining diffs observed for this group (start here next pass):
   the impl no longer needs to predict them.
 
 ## Box frame-rate units (2026-10-20)
-- The Box picker emits human Hz (`60`), but europa's PipeWire/output refresh convention is
+- The Box picker emits human Hz (`60`), but tethum's PipeWire/output refresh convention is
   milli-Hz (`60_000`); `make_video_params` writes the refresh directly as the fraction numerator.
 - Before `frame_rate_to_pipewire`, a Box cast negotiated `60/1000 = 0.06 FPS`, so OBS got roughly one
   frame every 16–20 seconds. Convert at the `StreamTargetId::Virtual` boundary; monitor/window
@@ -306,17 +306,17 @@ Remaining diffs observed for this group (start here next pass):
   camera actions (`zoom-camera`, `pan-camera-*`) even when the bind sets a cooldown. Discrete actions
   keep the cooldown, so a fast scroll cannot run through many workspaces.
 - `Bind::scroll_tick_uses_cooldown` holds the policy; `Action::is_camera_transform` classifies.
-- Regression test in `europa-config`: `rapid_scroll_notches_are_not_dropped_for_camera_moves`.
+- Regression test in `tethum-config`: `rapid_scroll_notches_are_not_dropped_for_camera_moves`.
 
 ## The Oct-21 reverts were a bisect for a system-config bug (2026-10-21)
 - `859fc84`, `8e53cc9` and `e78696b` reverted the screencast stabilization, the filtering feature and
   the camera scroll fix while chasing "spawn binds do nothing". The cause was outside this repo: the
-  system flake declared `systemd.user.services.europa`, so NixOS rendered a unit drop-in whose
+  system flake declared `systemd.user.services.tethum`, so NixOS rendered a unit drop-in whose
   `Environment="PATH=…"` replaced the compositor's session PATH — no `sh` in it, so every
   `spawn "sh" "-c" …` bind failed at exec, and `spawn`/`spawn-sh` swallow that failure (the
   double-fork's intermediate child closes the notify pipe, so `Command::spawn` reports success).
-- Before re-reverting anything here, check the session env first: read `/proc/<pid of europa>/environ`
-  or `systemctl --user show europa.service -p Environment` and compare PATH with
+- Before re-reverting anything here, check the session env first: read `/proc/<pid of tethum>/environ`
+  or `systemctl --user show tethum.service -p Environment` and compare PATH with
   `systemctl --user show-environment`.
 
 ## Rounded-corner GPU tests and their two traps (2026-10-21)
@@ -344,12 +344,12 @@ Remaining diffs observed for this group (start here next pass):
 - `render_and_download` + `map_texture` is the cheapest way to read pixels back; remember
   `resources::init` before any shader element draws, or every pixel comes back transparent.
 
-## Never start the compositor as a service from `europa-session` (2026-10-21)
+## Never start the compositor as a service from `tethum-session` (2026-10-21)
 
-`europa-session` used to mirror `niri-session`: `systemctl --user --wait start europa.service`.
+`tethum-session` used to mirror `niri-session`: `systemctl --user --wait start tethum.service`.
 That hands the logind session and the compositor unit two independent lifetimes. Any restart of
-the unit — a NixOS activation restarting a changed `europa.service`, `systemctl --user restart
-europa.service` — makes `--wait` return on the *stop* half; the session script exits, ly closes
+the unit — a NixOS activation restarting a changed `tethum.service`, `systemctl --user restart
+tethum.service` — makes `--wait` return on the *stop* half; the session script exits, ly closes
 the PAM session, and systemd then starts the compositor again without one. logind keeps the
 session at `Active=yes`, `State=closing` ("Session N logged out. Waiting for processes to exit.")
 while the whole user manager keeps running under it.
@@ -369,10 +369,10 @@ Measured on psilocybe (bluez 5.86, wireplumber 0.5.14, kernel 6.18), what that c
    is healthy (inquiry works, `hcitool cc` connects, `btmgmt power off/off` changes nothing), and
    a reboot "fixes" it only by creating a fresh session.
 
-The session script therefore `exec`s `europa --session`; the compositor is the session process.
+The session script therefore `exec`s `tethum --session`; the compositor is the session process.
 In session mode, and only when it is *not* a systemd service (`NOTIFY_SOCKET` unset), it starts
-`europa-session.target` after the sockets exist and the environment is imported, and starts
-`europa-shutdown.target` plus unsets the imported variables on exit. Under `europa.service` the
+`tethum-session.target` after the sockets exist and the environment is imported, and starts
+`tethum-shutdown.target` plus unsets the imported variables on exit. Under `tethum.service` the
 unit's `BindsTo=graphical-session.target` still owns the targets, and the dinit branch of the
 script is unchanged.
 
@@ -388,7 +388,7 @@ Triage for the same symptom later: `bluetoothctl show | grep -c 'Audio Sink'` = 
   loc 0.3/0.3 zoom 4.77. That 1 px sliver is where the shadow behind the border shows through, i.e.
   the "translucent shadow on the curve" report.
 - The fix is to let the mask decide the outer boundary as well: grow the parts *outward* too, and
-  make `europa_rounding_alpha`'s "middle" case an anti-aliased inside/outside step for the rect edge
+  make `tethum_rounding_alpha`'s "middle" case an anti-aliased inside/outside step for the rect edge
   instead of a flat 1.0. Tried once and reverted: it also anti-aliases the straight border edges, so
   `corner_anti_aliasing_stays_one_pixel_wide_at_any_zoom` (which averages over every partial pixel,
   arcs and straight edges alike) starts counting the straight edges and needs to be restricted to the

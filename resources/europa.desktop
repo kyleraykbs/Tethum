@@ -1,6 +1,0 @@
-[Desktop Entry]
-Name=Europa
-Comment=A scrollable-tiling Wayland compositor
-Exec=europa-session
-Type=Application
-DesktopNames=europa

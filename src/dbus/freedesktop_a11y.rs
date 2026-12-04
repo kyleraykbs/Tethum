@@ -18,7 +18,7 @@ use zbus::zvariant::{NoneValue, OwnedObjectPath, SerializeDict, Type, Value};
 use zbus::{fdo, interface, DBusError};
 
 use super::request_name;
-use crate::europa::{PointContents, State};
+use crate::tethum::{PointContents, State};
 use crate::utils::get_credentials_for_surface;
 
 pub struct Manager {
@@ -26,11 +26,11 @@ pub struct Manager {
     pub pointer_locator: PointerLocator,
 }
 
-pub enum A11yManagerToEuropa {
+pub enum A11yManagerToTethum {
     QueryPointer,
 }
 
-pub enum EuropaToA11yManager {
+pub enum TethumToA11yManager {
     PointerContents(Option<(PointerAppData, f64, f64)>),
 }
 
@@ -87,8 +87,8 @@ pub struct PointerAppData {
 pub struct PointerLocator {
     data: Arc<Mutex<PointerData>>,
     iface: Arc<OnceLock<InterfaceRef<Self>>>,
-    to_europa: calloop::channel::Sender<A11yManagerToEuropa>,
-    from_europa: async_channel::Receiver<EuropaToA11yManager>,
+    to_tethum: calloop::channel::Sender<A11yManagerToTethum>,
+    from_tethum: async_channel::Receiver<TethumToA11yManager>,
 }
 
 #[derive(DBusError, Debug)]
@@ -442,16 +442,16 @@ impl PointerLocator {
         };
         let sender = OwnedUniqueName::from(sender.to_owned());
 
-        if let Err(err) = self.to_europa.send(A11yManagerToEuropa::QueryPointer) {
-            warn!("error sending message to europa: {err:?}");
+        if let Err(err) = self.to_tethum.send(A11yManagerToTethum::QueryPointer) {
+            warn!("error sending message to tethum: {err:?}");
             return Err(A11yError::Failed("internal error".to_owned()));
         }
 
-        let rv = match self.from_europa.recv().await {
-            Ok(EuropaToA11yManager::PointerContents(Some((data, x, y)))) => Ok((data, x, y)),
-            Ok(EuropaToA11yManager::PointerContents(None)) => Err(A11yError::UnknownToplevel),
+        let rv = match self.from_tethum.recv().await {
+            Ok(TethumToA11yManager::PointerContents(Some((data, x, y)))) => Ok((data, x, y)),
+            Ok(TethumToA11yManager::PointerContents(None)) => Err(A11yError::UnknownToplevel),
             Err(err) => {
-                warn!("error receiving message from europa: {err:?}");
+                warn!("error receiving message from tethum: {err:?}");
                 Err(A11yError::Failed("internal error".to_owned()))
             }
         };
@@ -549,16 +549,16 @@ async fn monitor_disappeared_clients(
 
 impl Manager {
     pub fn new(
-        to_europa: calloop::channel::Sender<A11yManagerToEuropa>,
-        from_europa: async_channel::Receiver<EuropaToA11yManager>,
+        to_tethum: calloop::channel::Sender<A11yManagerToTethum>,
+        from_tethum: async_channel::Receiver<TethumToA11yManager>,
     ) -> Self {
         Self {
             keyboard_monitor: KeyboardMonitor::default(),
             pointer_locator: PointerLocator {
                 data: Default::default(),
                 iface: Default::default(),
-                to_europa,
-                from_europa,
+                to_tethum,
+                from_tethum,
             },
         }
     }
@@ -629,11 +629,11 @@ impl State {
         keycode: Keycode,
         state: KeyState,
     ) -> KbMonBlock {
-        if self.europa.a11y_manager.is_none() {
+        if self.tethum.a11y_manager.is_none() {
             return KbMonBlock::Pass;
         }
 
-        let keyboard = self.europa.seat.get_keyboard().unwrap();
+        let keyboard = self.tethum.seat.get_keyboard().unwrap();
 
         let (mods, keysym, unichar) = keyboard.with_xkb_state(self, |context| {
             let xkb = context.xkb().lock().unwrap();
@@ -647,11 +647,11 @@ impl State {
             (mods, keysym, unichar)
         });
 
-        let config = self.europa.config.borrow();
+        let config = self.tethum.config.borrow();
         let repeat_delay = Duration::from_millis(u64::from(config.input.keyboard.repeat_delay));
         let released = state == KeyState::Released;
 
-        let Some(manager) = &self.europa.a11y_manager else {
+        let Some(manager) = &self.tethum.a11y_manager else {
             return KbMonBlock::Pass;
         };
         let monitor = &manager.keyboard_monitor;
@@ -659,7 +659,7 @@ impl State {
     }
 
     pub fn a11y_notify_pointer_motion(&mut self) {
-        let Some(manager) = &self.europa.a11y_manager else {
+        let Some(manager) = &self.tethum.a11y_manager else {
             return;
         };
 
@@ -668,18 +668,18 @@ impl State {
 
     pub fn on_a11y_manager_msg(
         &mut self,
-        to_a11y: &async_channel::Sender<EuropaToA11yManager>,
-        msg: A11yManagerToEuropa,
+        to_a11y: &async_channel::Sender<TethumToA11yManager>,
+        msg: A11yManagerToTethum,
     ) {
-        let A11yManagerToEuropa::QueryPointer = msg;
+        let A11yManagerToTethum::QueryPointer = msg;
         let _span = tracy_client::span!("QueryPointer");
 
-        let pointer = &self.europa.seat.get_pointer().unwrap();
+        let pointer = &self.tethum.seat.get_pointer().unwrap();
         let pointer_pos = pointer.current_location();
 
         // Grabs can modify pointer focus, but here let's ignore them. I'm not entirely sure what's
         // expected by a11y users though.
-        let contents = match &self.europa.pointer_contents {
+        let contents = match &self.tethum.pointer_contents {
             PointContents {
                 surface: Some((surface, surface_pos)),
                 ..
@@ -705,12 +705,12 @@ impl State {
                 }
             }
             _ => {
-                // The focused client is europa itself.
+                // The focused client is tethum itself.
                 Some((PointerAppData::default(), pointer_pos.x, pointer_pos.y))
             }
         };
 
-        let msg = EuropaToA11yManager::PointerContents(contents);
+        let msg = TethumToA11yManager::PointerContents(contents);
         if let Err(err) = to_a11y.send_blocking(msg) {
             warn!("error sending pointer contents to a11y manager: {err:?}");
         }

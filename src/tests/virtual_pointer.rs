@@ -37,34 +37,34 @@ fn mod_right_click_resizes_a_free_window() {
         window.ack_last_and_commit();
         f.double_roundtrip(id);
 
-        let output = f.europa_output(1);
+        let output = f.tethum_output(1);
         {
-            let europa = f.europa();
-            europa.layout.reset_camera(&output);
-            assert!(europa.layout.zoom_camera(&output, zoom, None));
+            let tethum = f.tethum();
+            tethum.layout.reset_camera(&output);
+            assert!(tethum.layout.zoom_camera(&output, zoom, None));
         }
         let centre = {
-            let europa = f.europa();
-            let free = europa.layout.ocean().free();
-            let mapped = europa.layout.windows().next().unwrap().1;
+            let tethum = f.tethum();
+            let free = tethum.layout.ocean().free();
+            let mapped = tethum.layout.windows().next().unwrap().1;
             let pos = free.position(&mapped.window).unwrap();
             let tile_size = free.tile(&mapped.window).unwrap().tile_size();
-            let mon = europa.layout.monitor_for_output(&output).unwrap();
-            let geo = mon.free_window_output_geo(europa.layout.ocean(), pos, tile_size);
+            let mon = tethum.layout.monitor_for_output(&output).unwrap();
+            let geo = mon.free_window_output_geo(tethum.layout.ocean(), pos, tile_size);
             geo.loc + geo.size.to_point().downscale(2.)
         };
 
         // Hold the mod key.
         let code = {
-            let state = f.europa_state();
-            let keyboard = state.europa.seat.get_keyboard().unwrap();
+            let state = f.tethum_state();
+            let keyboard = state.tethum.seat.get_keyboard().unwrap();
             keyboard.with_xkb_state(state, |xkb| {
                 let xkb = xkb.xkb().lock().unwrap();
                 let keymap = unsafe { xkb.keymap() };
                 keymap.key_by_name("LWIN").unwrap()
             })
         };
-        let state = f.europa_state();
+        let state = f.tethum_state();
         state.process_input_event(InputEvent::<TestInputBackend>::Keyboard {
             event: TestKeyboardKeyEvent {
                 time: InputTime::from_micros(0),
@@ -90,7 +90,7 @@ fn mod_right_click_resizes_a_free_window() {
         }
         f.roundtrip(id);
 
-        let pointer = f.europa_state().europa.seat.get_pointer().unwrap();
+        let pointer = f.tethum_state().tethum.seat.get_pointer().unwrap();
         let resizing = pointer
             .with_grab(|_, grab| grab.as_any().is::<ResizeGrab>())
             .unwrap_or(false);
@@ -146,15 +146,15 @@ fn mod_right_click_resizes_with_a_locked_pointer() {
     let _locked = f.client(id).state.lock_pointer(&surface);
     f.roundtrip(id);
 
-    let output = f.europa_output(1);
+    let output = f.tethum_output(1);
     let centre = {
-        let europa = f.europa();
-        let free = europa.layout.ocean().free();
-        let mapped = europa.layout.windows().next().unwrap().1;
+        let tethum = f.tethum();
+        let free = tethum.layout.ocean().free();
+        let mapped = tethum.layout.windows().next().unwrap().1;
         let pos = free.position(&mapped.window).unwrap();
         let tile_size = free.tile(&mapped.window).unwrap().tile_size();
-        let mon = europa.layout.monitor_for_output(&output).unwrap();
-        let geo = mon.free_window_output_geo(europa.layout.ocean(), pos, tile_size);
+        let mon = tethum.layout.monitor_for_output(&output).unwrap();
+        let geo = mon.free_window_output_geo(tethum.layout.ocean(), pos, tile_size);
         geo.loc + geo.size.to_point().downscale(2.)
     };
 
@@ -173,15 +173,15 @@ fn mod_right_click_resizes_with_a_locked_pointer() {
 
     // Hold the mod key, then Mod+right-press in the middle of the window.
     let code = {
-        let state = f.europa_state();
-        let keyboard = state.europa.seat.get_keyboard().unwrap();
+        let state = f.tethum_state();
+        let keyboard = state.tethum.seat.get_keyboard().unwrap();
         keyboard.with_xkb_state(state, |xkb| {
             let xkb = xkb.xkb().lock().unwrap();
             let keymap = unsafe { xkb.keymap() };
             keymap.key_by_name("LWIN").unwrap()
         })
     };
-    let state = f.europa_state();
+    let state = f.tethum_state();
     state.process_input_event(InputEvent::<TestInputBackend>::Keyboard {
         event: TestKeyboardKeyEvent {
             time: InputTime::from_micros(0),
@@ -200,7 +200,7 @@ fn mod_right_click_resizes_with_a_locked_pointer() {
 
     // Drag bottom-right. With the constraint still governing motion this never reached the
     // ResizeGrab.
-    let state = f.europa_state();
+    let state = f.tethum_state();
     state.process_input_event(InputEvent::<TestInputBackend>::PointerMotion {
         event: TestPointerMotionEvent {
             time: InputTime::from_micros(1),
@@ -218,7 +218,7 @@ fn mod_right_click_resizes_with_a_locked_pointer() {
 #[test]
 fn tie_action_then_click_ties_and_unties_two_windows() {
     use crate::input::tie_grab::TieGrab;
-    use europa_config::Action;
+    use tethum_config::Action;
     use smithay::backend::input::{InputEvent, InputTime, KeyState};
     use smithay::desktop::Window;
     use smithay::utils::{Logical, Point};
@@ -226,7 +226,7 @@ fn tie_action_then_click_ties_and_unties_two_windows() {
 
     let mut f = Fixture::new();
     f.add_output(1, (1920, 1080));
-    let output = f.europa_output(1);
+    let output = f.tethum_output(1);
     let id = f.add_client();
 
     let mut windows: Vec<Window> = Vec::new();
@@ -241,8 +241,8 @@ fn tie_action_then_click_ties_and_unties_two_windows() {
         window.ack_last_and_commit();
         f.double_roundtrip(id);
 
-        let europa = f.europa();
-        let new = europa
+        let tethum = f.tethum();
+        let new = tethum
             .layout
             .windows()
             .map(|(_, mapped)| mapped.window.clone())
@@ -254,17 +254,17 @@ fn tie_action_then_click_ties_and_unties_two_windows() {
 
     // Put them apart on the screen, at known places.
     {
-        let europa = f.europa();
-        europa.layout.reset_camera(&output);
-        let free = europa.layout.ocean_mut().free_mut();
+        let tethum = f.tethum();
+        tethum.layout.reset_camera(&output);
+        let free = tethum.layout.ocean_mut().free_mut();
         free.set_position(&first, Point::from((100., 200.)));
         free.set_position(&second, Point::from((1100., 500.)));
     }
     let center_of = |f: &mut Fixture, window: &Window| -> Point<f64, Logical> {
-        let europa = f.europa();
-        let center = europa.layout.window_center_in_ocean(window).unwrap();
-        let mon = europa.layout.monitor_for_output(&output).unwrap();
-        mon.ocean_to_output(europa.layout.ocean(), center)
+        let tethum = f.tethum();
+        let center = tethum.layout.window_center_in_ocean(window).unwrap();
+        let mon = tethum.layout.monitor_for_output(&output).unwrap();
+        mon.ocean_to_output(tethum.layout.ocean(), center)
     };
     let move_pointer = |f: &mut Fixture, to: Point<f64, Logical>| {
         let client = f.client(id);
@@ -282,12 +282,12 @@ fn tie_action_then_click_ties_and_unties_two_windows() {
         f.roundtrip(id);
     };
     let is_picking = |f: &mut Fixture| {
-        let state = f.europa_state();
-        let pointer = state.europa.seat.get_pointer().unwrap();
+        let state = f.tethum_state();
+        let pointer = state.tethum.seat.get_pointer().unwrap();
         let grabbed = pointer
             .with_grab(|_, grab| grab.as_any().is::<TieGrab>())
             .unwrap_or(false);
-        assert_eq!(grabbed, state.europa.tie_source.is_some());
+        assert_eq!(grabbed, state.tethum.tie_source.is_some());
         grabbed
     };
 
@@ -296,43 +296,43 @@ fn tie_action_then_click_ties_and_unties_two_windows() {
 
     // The tether starts from the window under the pointer, whatever has the focus.
     move_pointer(&mut f, on_first);
-    f.europa_state().do_action(Action::ToggleWindowTie, false);
+    f.tethum_state().do_action(Action::ToggleWindowTie, false);
     assert!(is_picking(&mut f));
-    assert_eq!(f.europa().tie_source.as_ref(), Some(&first));
+    assert_eq!(f.tethum().tie_source.as_ref(), Some(&first));
 
     // Clicking the other window ties the two and ends the pick.
     move_pointer(&mut f, on_second);
     left_click(&mut f);
     assert!(!is_picking(&mut f));
-    assert!(f.europa().layout.are_tied(&first, &second));
+    assert!(f.tethum().layout.are_tied(&first, &second));
 
     // The same again, from the other window, unties them.
-    f.europa_state().do_action(Action::ToggleWindowTie, false);
-    assert_eq!(f.europa().tie_source.as_ref(), Some(&second));
+    f.tethum_state().do_action(Action::ToggleWindowTie, false);
+    assert_eq!(f.tethum().tie_source.as_ref(), Some(&second));
     move_pointer(&mut f, on_first);
     left_click(&mut f);
     assert!(!is_picking(&mut f));
-    assert!(!f.europa().layout.are_tied(&first, &second));
+    assert!(!f.tethum().layout.are_tied(&first, &second));
 
     // The action a second time cancels the pick.
-    f.europa_state().do_action(Action::ToggleWindowTie, false);
+    f.tethum_state().do_action(Action::ToggleWindowTie, false);
     assert!(is_picking(&mut f));
-    f.europa_state().do_action(Action::ToggleWindowTie, false);
+    f.tethum_state().do_action(Action::ToggleWindowTie, false);
     assert!(!is_picking(&mut f));
 
     // So does Escape.
-    f.europa_state().do_action(Action::ToggleWindowTie, false);
+    f.tethum_state().do_action(Action::ToggleWindowTie, false);
     assert!(is_picking(&mut f));
     let escape = {
-        let state = f.europa_state();
-        let keyboard = state.europa.seat.get_keyboard().unwrap();
+        let state = f.tethum_state();
+        let keyboard = state.tethum.seat.get_keyboard().unwrap();
         keyboard.with_xkb_state(state, |xkb| {
             let xkb = xkb.xkb().lock().unwrap();
             let keymap = unsafe { xkb.keymap() };
             keymap.key_by_name("ESC").unwrap()
         })
     };
-    f.europa_state()
+    f.tethum_state()
         .process_input_event(InputEvent::<TestInputBackend>::Keyboard {
             event: TestKeyboardKeyEvent {
                 time: InputTime::from_micros(0),
@@ -344,12 +344,12 @@ fn tie_action_then_click_ties_and_unties_two_windows() {
     assert!(!is_picking(&mut f));
 
     // And a click on the window the tether started from, or on nothing: no tie either way.
-    f.europa_state().do_action(Action::ToggleWindowTie, false);
+    f.tethum_state().do_action(Action::ToggleWindowTie, false);
     left_click(&mut f);
     assert!(!is_picking(&mut f));
     move_pointer(&mut f, Point::from((1800., 100.)));
-    f.europa_state().do_action(Action::ToggleWindowTie, false);
+    f.tethum_state().do_action(Action::ToggleWindowTie, false);
     left_click(&mut f);
     assert!(!is_picking(&mut f));
-    assert!(!f.europa().layout.are_tied(&first, &second));
+    assert!(!f.tethum().layout.are_tied(&first, &second));
 }

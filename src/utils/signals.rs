@@ -15,7 +15,7 @@
 //!
 //! Technically, a "more correct" solution would be to remember the original sigmask and restore it
 //! after the child exits, but that's painful *and* likely to cause issues, because the user almost
-//! never intended to spawn europa with a nonempty sigmask. It indicates a bug in whoever spawned us,
+//! never intended to spawn tethum with a nonempty sigmask. It indicates a bug in whoever spawned us,
 //! so we may as well clean up after them (which is easier than not doing so).
 
 pub use platform::*;
@@ -25,7 +25,7 @@ mod platform {
     use std::io;
 
     // FIXME: implement for FreeBSD. But probably, that should be done in calloop::signals.
-    pub fn listen(_handle: &calloop::LoopHandle<crate::europa::State>) {}
+    pub fn listen(_handle: &calloop::LoopHandle<crate::tethum::State>) {}
 
     // These two actually build as-is on FreeBSD, but without our own signal handling in listen(),
     // they do more harm than good (they block termination signals without actually installing a
@@ -42,7 +42,7 @@ mod platform {
 mod platform {
     use std::{io, mem};
 
-    pub fn listen(handle: &calloop::LoopHandle<crate::europa::State>) {
+    pub fn listen(handle: &calloop::LoopHandle<crate::tethum::State>) {
         use calloop::signals::{Signal, Signals};
 
         handle
@@ -50,7 +50,7 @@ mod platform {
                 Signals::new(&[Signal::SIGINT, Signal::SIGTERM, Signal::SIGHUP]).unwrap(),
                 |event, _, state| {
                     info!("quitting due to receiving signal {:?}", event.signal());
-                    state.europa.stop_signal.stop();
+                    state.tethum.stop_signal.stop();
                 },
             )
             .unwrap();

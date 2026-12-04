@@ -8,7 +8,7 @@ use smithay::backend::renderer::Texture as _;
 use smithay::utils::user_data::UserDataMap;
 use smithay::utils::{Buffer, Physical, Rectangle, Scale, Size, Transform};
 
-use super::renderer::{AsGlesFrame as _, EuropaRenderer};
+use super::renderer::{AsGlesFrame as _, TethumRenderer};
 use super::shaders::Shaders;
 use crate::backend::tty::{TtyFrame, TtyRenderer, TtyRendererError};
 
@@ -18,12 +18,12 @@ use crate::backend::tty::{TtyFrame, TtyRenderer, TtyRendererError};
 /// the element behaves exactly like the surface it wraps; it is only constructed when the camera is
 /// zoomed in, which keeps direct scanout of client buffers untouched at zoom 1.
 #[derive(Debug)]
-pub struct SharpBilinearRenderElement<R: EuropaRenderer> {
+pub struct SharpBilinearRenderElement<R: TethumRenderer> {
     inner: WaylandSurfaceRenderElement<R>,
     tex_size: Option<Size<i32, Buffer>>,
 }
 
-impl<R: EuropaRenderer> SharpBilinearRenderElement<R> {
+impl<R: TethumRenderer> SharpBilinearRenderElement<R> {
     pub fn new(inner: WaylandSurfaceRenderElement<R>) -> Self {
         let tex_size = texture_size(&inner);
         Self { inner, tex_size }
@@ -45,7 +45,7 @@ impl<R: EuropaRenderer> SharpBilinearRenderElement<R> {
 
 /// Texture size of a surface element, in texels. `None` for single-pixel buffers, which are drawn
 /// as a solid color and have no texel grid to snap to.
-pub fn texture_size<R: EuropaRenderer>(
+pub fn texture_size<R: TethumRenderer>(
     elem: &WaylandSurfaceRenderElement<R>,
 ) -> Option<Size<i32, Buffer>> {
     match elem.texture() {
@@ -82,7 +82,7 @@ pub fn prescale(src: Size<f64, Buffer>, dst: Size<i32, Physical>, transform: Tra
     })
 }
 
-impl<R: EuropaRenderer> Element for SharpBilinearRenderElement<R> {
+impl<R: TethumRenderer> Element for SharpBilinearRenderElement<R> {
     fn id(&self) -> &Id {
         self.inner.id()
     }

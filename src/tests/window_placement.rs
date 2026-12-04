@@ -36,12 +36,12 @@ fn new_window_opens_at_the_cursor() {
     }
     f.double_roundtrip(id);
 
-    let europa = f.europa();
-    let layout = &europa.layout;
+    let tethum = f.tethum();
+    let layout = &tethum.layout;
     assert_eq!(layout.ocean().free().len(), 1);
     let (tile, pos) = layout.ocean().free().tiles_with_positions().next().unwrap();
 
-    let out = europa.global_space.outputs().next().unwrap();
+    let out = tethum.global_space.outputs().next().unwrap();
     let mon = layout.monitor_for_output(&out).unwrap();
     let anchor = mon.camera_home_ocean(layout.ocean()) + mon.camera.pan;
     let expected = anchor + Point::from((900., 300.)) - tile.tile_size().to_point().downscale(2.);

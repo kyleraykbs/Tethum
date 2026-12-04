@@ -5,7 +5,7 @@ use smithay::backend::input::{
 use smithay::output::Output;
 use smithay::utils::{Logical, Point};
 
-use crate::input::backend_ext::EuropaInputDevice;
+use crate::input::backend_ext::TethumInputDevice;
 
 pub struct TestInputBackend;
 
@@ -79,8 +79,8 @@ impl Device for TestInputDevice {
     }
 }
 
-impl EuropaInputDevice for TestInputDevice {
-    fn output(&self, _state: &crate::europa::State) -> Option<Output> {
+impl TethumInputDevice for TestInputDevice {
+    fn output(&self, _state: &crate::tethum::State) -> Option<Output> {
         None
     }
 }

@@ -9,7 +9,7 @@ pub mod screenshot_ui;
 pub fn render_text(
     renderer: &mut smithay::backend::renderer::gles::GlesRenderer,
     text: &str,
-    color: europa_config::Color,
+    color: tethum_config::Color,
     scale: f64,
 ) -> anyhow::Result<crate::render_helpers::texture::TextureBuffer<smithay::backend::renderer::gles::GlesTexture>> {
     use crate::render_helpers::texture::TextureBuffer;

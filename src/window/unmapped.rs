@@ -1,4 +1,4 @@
-use europa_config::PresetSize;
+use tethum_config::PresetSize;
 use smithay::desktop::Window;
 use smithay::output::Output;
 use smithay::wayland::shell::xdg::ToplevelSurface;

@@ -8,7 +8,7 @@ use smithay::input::pointer::{
 use smithay::input::SeatHandler;
 use smithay::utils::{Logical, Point};
 
-use crate::europa::State;
+use crate::tethum::State;
 use crate::window::Mapped;
 
 pub struct PickWindowGrab {
@@ -21,15 +21,15 @@ impl PickWindowGrab {
     }
 
     fn on_ungrab(&mut self, state: &mut State) {
-        if let Some(tx) = state.europa.pick_window.take() {
+        if let Some(tx) = state.tethum.pick_window.take() {
             let _ = tx.send_blocking(None);
         }
         state
-            .europa
+            .tethum
             .cursor_manager
             .set_cursor_image(CursorImageStatus::default_named());
         // Redraw to update the cursor.
-        state.europa.queue_redraw_all();
+        state.tethum.queue_redraw_all();
     }
 }
 
@@ -65,11 +65,11 @@ impl PointerGrab<State> for PickWindowGrab {
         }
 
         // We're handling this press, don't send the release to the window.
-        data.europa.suppressed_buttons.insert(event.button);
+        data.tethum.suppressed_buttons.insert(event.button);
 
-        if let Some(tx) = data.europa.pick_window.take() {
+        if let Some(tx) = data.tethum.pick_window.take() {
             let _ = tx.send_blocking(
-                data.europa
+                data.tethum
                     .window_under(handle.current_location())
                     .map(Mapped::id),
             );

@@ -1,6 +1,6 @@
 ### Overview
 
-There are several gestures in europa.
+There are several gestures in tethum.
 
 Also see the [gestures configuration](./Configuration:-Gestures.md) wiki page.
 
@@ -31,7 +31,7 @@ placement does.
 
 If you double-click on a top or bottom tiled window resize edge, the window height will reset to automatic.
 
-This works with both window-initiated resizes (when using client-side decorations), and europa-initiated <kbd>Mod</kbd> + right click resizes.
+This works with both window-initiated resizes (when using client-side decorations), and tethum-initiated <kbd>Mod</kbd> + right click resizes.
 
 #### Toggle Full Width
 
@@ -39,7 +39,7 @@ This works with both window-initiated resizes (when using client-side decoration
 
 If you double-click on a left or right tiled window resize edge, the column will expand to the full workspace width.
 
-This works with both window-initiated resizes (when using client-side decorations), and europa-initiated <kbd>Mod</kbd> + right click resizes.
+This works with both window-initiated resizes (when using client-side decorations), and tethum-initiated <kbd>Mod</kbd> + right click resizes.
 
 #### Horizontal View Movement
 

@@ -3,34 +3,34 @@ use smithay::backend::input;
 use smithay::backend::winit::WinitVirtualDevice;
 use smithay::output::Output;
 
-use crate::europa::State;
+use crate::tethum::State;
 use crate::protocols::virtual_pointer::VirtualPointer;
 
-pub trait EuropaInputBackend: input::InputBackend<Device = Self::EuropaDevice> {
-    type EuropaDevice: EuropaInputDevice;
+pub trait TethumInputBackend: input::InputBackend<Device = Self::TethumDevice> {
+    type TethumDevice: TethumInputDevice;
 }
-impl<T: input::InputBackend> EuropaInputBackend for T
+impl<T: input::InputBackend> TethumInputBackend for T
 where
-    Self::Device: EuropaInputDevice,
+    Self::Device: TethumInputDevice,
 {
-    type EuropaDevice = Self::Device;
+    type TethumDevice = Self::Device;
 }
 
-pub trait EuropaInputDevice: input::Device {
+pub trait TethumInputDevice: input::Device {
     // FIXME: this should maybe be per-event, not per-device,
     // but it's not clear that this matters in practice?
     // it might be more obvious once we implement it for libinput
     fn output(&self, state: &State) -> Option<Output>;
 }
 
-impl EuropaInputDevice for libinput::Device {
+impl TethumInputDevice for libinput::Device {
     fn output(&self, _state: &State) -> Option<Output> {
         // FIXME: Allow specifying the output per-device?
         None
     }
 }
 
-impl EuropaInputDevice for WinitVirtualDevice {
+impl TethumInputDevice for WinitVirtualDevice {
     fn output(&self, _state: &State) -> Option<Output> {
         // FIXME: we should be returning the single output that the winit backend creates,
         // but for now, that will cause issues because the output is normally upside down,
@@ -44,7 +44,7 @@ impl EuropaInputDevice for WinitVirtualDevice {
     }
 }
 
-impl EuropaInputDevice for VirtualPointer {
+impl TethumInputDevice for VirtualPointer {
     fn output(&self, _: &State) -> Option<Output> {
         self.output().cloned()
     }

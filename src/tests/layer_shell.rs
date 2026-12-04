@@ -293,20 +293,20 @@ fn locked_fullscreen_window_hides_the_bar() {
     window.ack_last_and_commit();
     f.double_roundtrip(id);
 
-    let output = f.europa_output(1);
+    let output = f.tethum_output(1);
     let on_bar = smithay::utils::Point::from((960., 20.));
-    let bar_is_hit = |f: &mut Fixture| f.europa().contents_under(on_bar).layer.is_some();
+    let bar_is_hit = |f: &mut Fixture| f.tethum().contents_under(on_bar).layer.is_some();
 
     assert!(bar_is_hit(&mut f));
 
     // Locked but windowed: the bar stays.
-    let europa = f.europa();
-    let window_id = europa.layout.windows().next().unwrap().1.window.clone();
-    assert!(europa.layout.toggle_follow_window(&output));
+    let tethum = f.tethum();
+    let window_id = tethum.layout.windows().next().unwrap().1.window.clone();
+    assert!(tethum.layout.toggle_follow_window(&output));
     assert!(bar_is_hit(&mut f));
 
     // Locked and fullscreen: the bar is gone, and the window is what the pointer finds there.
-    f.europa().layout.set_fullscreen(&window_id, true);
+    f.tethum().layout.set_fullscreen(&window_id, true);
     f.double_roundtrip(id);
     let window = f.client(id).window(&surface);
     window.attach_new_buffer();
@@ -314,19 +314,19 @@ fn locked_fullscreen_window_hides_the_bar() {
     window.ack_last_and_commit();
     f.double_roundtrip(id);
 
-    let under = f.europa().contents_under(on_bar);
+    let under = f.tethum().contents_under(on_bar);
     assert!(under.layer.is_none());
     assert!(under.window.is_some());
 
     // Releasing the lock brings it straight back, with the window still fullscreen.
-    assert!(f.europa().layout.toggle_follow_window(&output));
+    assert!(f.tethum().layout.toggle_follow_window(&output));
     assert!(bar_is_hit(&mut f));
 
     // Locking again hides it; a pan on this monitor releases the lock like the toggle does.
-    assert!(f.europa().layout.toggle_follow_window(&output));
+    assert!(f.tethum().layout.toggle_follow_window(&output));
     assert!(!bar_is_hit(&mut f));
     assert!(f
-        .europa()
+        .tethum()
         .layout
         .pan_camera(&output, smithay::utils::Point::from((300., 0.))));
     assert!(bar_is_hit(&mut f));
@@ -370,13 +370,13 @@ fn locked_camera_centers_its_window_below_the_bar() {
     window.ack_last_and_commit();
     f.double_roundtrip(id);
 
-    let output = f.europa_output(1);
-    let europa = f.europa();
-    let window_id = europa.layout.windows().next().unwrap().1.window.clone();
+    let output = f.tethum_output(1);
+    let tethum = f.tethum();
+    let window_id = tethum.layout.windows().next().unwrap().1.window.clone();
 
     // Where the window sits on the output: its top-left corner and its size.
     let window_on_output = |f: &mut Fixture| {
-        let layout = &mut f.europa().layout;
+        let layout = &mut f.tethum().layout;
         layout.update_follow();
         let mon = layout.monitor_for_output(&output).unwrap();
         let free = layout.ocean().free();
@@ -390,7 +390,7 @@ fn locked_camera_centers_its_window_below_the_bar() {
     };
 
     // The bar leaves y 50..1080 free: its middle is 565, not 540.
-    assert!(f.europa().layout.toggle_follow_window(&output));
+    assert!(f.tethum().layout.toggle_follow_window(&output));
     assert_eq!(center_of(&mut f), smithay::utils::Point::from((960., 565.)));
 
     // Resizing grows the window around that same point.
@@ -427,7 +427,7 @@ fn locked_camera_centers_its_window_below_the_bar() {
     assert_eq!(center_of(&mut f), smithay::utils::Point::from((960., 540.)));
 
     // Fullscreen hides the bar, so the window covers the view from its top-left corner.
-    f.europa().layout.set_fullscreen(&window_id, true);
+    f.tethum().layout.set_fullscreen(&window_id, true);
     f.double_roundtrip(id);
     let window = f.client(id).window(&surface);
     window.attach_new_buffer();
@@ -477,10 +477,10 @@ fn maximized_window_fills_the_area_below_the_bar() {
     f.double_roundtrip(id);
     let _ = f.client(id).window(&surface).recent_configures();
 
-    let output = f.europa_output(1);
-    let europa = f.europa();
-    let window_id = europa.layout.windows().next().unwrap().1.window.clone();
-    europa.layout.toggle_maximized(&window_id);
+    let output = f.tethum_output(1);
+    let tethum = f.tethum();
+    let window_id = tethum.layout.windows().next().unwrap().1.window.clone();
+    tethum.layout.toggle_maximized(&window_id);
     f.double_roundtrip(id);
 
     // Asked to be as big as the screen minus the bar.
@@ -489,14 +489,14 @@ fn maximized_window_fills_the_area_below_the_bar() {
     assert!(configures.contains("Maximized"), "{configures}");
 
     // And placed right under the bar.
-    let europa = f.europa();
-    let mon = europa.layout.monitor_for_output(&output).unwrap();
-    let pos = europa.layout.ocean().free().position(&window_id).unwrap();
-    let on_output = mon.ocean_to_output(europa.layout.ocean(), pos);
+    let tethum = f.tethum();
+    let mon = tethum.layout.monitor_for_output(&output).unwrap();
+    let pos = tethum.layout.ocean().free().position(&window_id).unwrap();
+    let on_output = mon.ocean_to_output(tethum.layout.ocean(), pos);
     assert_eq!(on_output, smithay::utils::Point::from((0., 50.)));
 
     // The same action again puts it back.
-    f.europa().layout.toggle_maximized(&window_id);
+    f.tethum().layout.toggle_maximized(&window_id);
     f.double_roundtrip(id);
     let configures = f.client(id).window(&surface).format_recent_configures();
     assert!(!configures.contains("Maximized"), "{configures}");

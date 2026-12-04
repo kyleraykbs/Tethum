@@ -33,12 +33,12 @@ fn windowed_fullscreen() {
 
     let _ = f.client(id).window(&surface).recent_configures();
 
-    let europa = f.europa();
-    let mapped = europa.layout.windows().next().unwrap().1;
+    let tethum = f.tethum();
+    let mapped = tethum.layout.windows().next().unwrap().1;
     let window_id = mapped.window.clone();
 
     // Enable windowed fullscreen.
-    europa.layout.toggle_windowed_fullscreen(&window_id);
+    tethum.layout.toggle_windowed_fullscreen(&window_id);
     f.double_roundtrip(id);
 
     // Should request fullscreen state with the tiled size.
@@ -48,7 +48,7 @@ fn windowed_fullscreen() {
         @"size: 100 × 100, bounds: 1920 × 1080, states: [Activated, Fullscreen]"
     );
 
-    let mapped = f.europa().layout.windows().next().unwrap().1;
+    let mapped = f.tethum().layout.windows().next().unwrap().1;
     // Not committed yet.
     assert!(!mapped.is_windowed_fullscreen());
 
@@ -57,12 +57,12 @@ fn windowed_fullscreen() {
     window.ack_last_and_commit();
     f.roundtrip(id);
 
-    let mapped = f.europa().layout.windows().next().unwrap().1;
+    let mapped = f.tethum().layout.windows().next().unwrap().1;
     // Now it is committed.
     assert!(mapped.is_windowed_fullscreen());
 
     // Disable windowed fullscreen.
-    f.europa().layout.toggle_windowed_fullscreen(&window_id);
+    f.tethum().layout.toggle_windowed_fullscreen(&window_id);
     f.double_roundtrip(id);
 
     // Should request without fullscreen state with the tiled size.
@@ -72,7 +72,7 @@ fn windowed_fullscreen() {
         @"size: 100 × 100, bounds: 1920 × 1080, states: [Activated]"
     );
 
-    let mapped = f.europa().layout.windows().next().unwrap().1;
+    let mapped = f.tethum().layout.windows().next().unwrap().1;
     // Not committed yet.
     assert!(mapped.is_windowed_fullscreen());
 
@@ -81,7 +81,7 @@ fn windowed_fullscreen() {
     window.ack_last_and_commit();
     f.roundtrip(id);
 
-    let mapped = f.europa().layout.windows().next().unwrap().1;
+    let mapped = f.tethum().layout.windows().next().unwrap().1;
     // Now it is committed.
     assert!(!mapped.is_windowed_fullscreen());
 }
@@ -92,16 +92,16 @@ fn windowed_fullscreen_chain() {
 
     let _ = f.client(id).window(&surface).recent_configures();
 
-    let mapped = f.europa().layout.windows().next().unwrap().1;
+    let mapped = f.tethum().layout.windows().next().unwrap().1;
     let window_id = mapped.window.clone();
 
-    f.europa().layout.toggle_windowed_fullscreen(&window_id);
+    f.tethum().layout.toggle_windowed_fullscreen(&window_id);
     f.roundtrip(id);
-    f.europa().layout.toggle_windowed_fullscreen(&window_id);
+    f.tethum().layout.toggle_windowed_fullscreen(&window_id);
     f.roundtrip(id);
-    f.europa().layout.toggle_windowed_fullscreen(&window_id);
+    f.tethum().layout.toggle_windowed_fullscreen(&window_id);
     f.roundtrip(id);
-    f.europa().layout.toggle_windowed_fullscreen(&window_id);
+    f.tethum().layout.toggle_windowed_fullscreen(&window_id);
     f.double_roundtrip(id);
 
     // Should be four configures matching the four requests.
@@ -124,7 +124,7 @@ fn windowed_fullscreen_chain() {
     );
 
     let get_state = |f: &mut Fixture| {
-        let mapped = f.europa().layout.windows().next().unwrap().1;
+        let mapped = f.tethum().layout.windows().next().unwrap().1;
         format!(
             "fs {}, wfs {}",
             mapped.sizing_mode().is_fullscreen(),
@@ -172,18 +172,18 @@ fn unfullscreen_before_fullscreen_ack_keeps_free_size() {
 
     let _ = f.client(id).window(&surface2).recent_configures();
 
-    let europa = f.europa();
-    let mapped2 = europa.layout.windows().next().unwrap().1;
+    let tethum = f.tethum();
+    let mapped2 = tethum.layout.windows().next().unwrap().1;
     let window2_id = mapped2.window.clone();
 
     // Fullscreen window2 and send the configure so we can clear pending.
-    europa.layout.set_fullscreen(&window2_id, true);
+    tethum.layout.set_fullscreen(&window2_id, true);
 
 
     f.double_roundtrip(id);
 
     // Before acking, unfullscreen again, clearing the pending fullscreen flag.
-    f.europa().layout.set_fullscreen(&window2_id, false);
+    f.tethum().layout.set_fullscreen(&window2_id, false);
 
     // Now, window2 receives the fullscreen configure and resizes in response.
     let window2 = f.client(id).window(&surface2);
@@ -195,7 +195,7 @@ fn unfullscreen_before_fullscreen_ack_keeps_free_size() {
     window2.set_size(configure.size.0 as u16, configure.size.1 as u16);
     window2.ack_last_and_commit();
     f.double_roundtrip(id);
-    f.europa_complete_animations();
+    f.tethum_complete_animations();
 
     // Free canvas: no view offsets exist; the window is back to its 200 × 200 free size.
     let window2 = f.client(id).window(&surface2);
@@ -206,7 +206,7 @@ fn unfullscreen_before_fullscreen_ack_keeps_free_size() {
     window2.set_size(200, 200);
     window2.ack_last_and_commit();
     f.roundtrip(id);
-    f.europa_complete_animations();
+    f.tethum_complete_animations();
 }
 
 #[test]
@@ -215,10 +215,10 @@ fn interactive_move_keeps_fullscreen_and_size_is_restored_after() {
 
     let _ = f.client(id).window(&surface).recent_configures();
 
-    let europa = f.europa();
-    let mapped = europa.layout.windows().next().unwrap().1;
+    let tethum = f.tethum();
+    let mapped = tethum.layout.windows().next().unwrap().1;
     let window = mapped.window.clone();
-    europa.layout.set_fullscreen(&window, true);
+    tethum.layout.set_fullscreen(&window, true);
     f.double_roundtrip(id);
 
     // This should request a fullscreen size.
@@ -228,13 +228,13 @@ fn interactive_move_keeps_fullscreen_and_size_is_restored_after() {
     );
 
     // An interactive move carries the window as it is: it stays fullscreen.
-    let output = f.europa_output(1);
-    let europa = f.europa();
-    let mapped = europa.layout.windows().next().unwrap().1;
+    let output = f.tethum_output(1);
+    let tethum = f.tethum();
+    let mapped = tethum.layout.windows().next().unwrap().1;
     let window = mapped.window.clone();
-    europa.layout
+    tethum.layout
         .interactive_move_begin(window.clone(), &output, Point::default());
-    europa.layout.interactive_move_update(
+    tethum.layout.interactive_move_update(
         &window,
         Point::from((1000., 0.)),
         output,
@@ -245,9 +245,9 @@ fn interactive_move_keeps_fullscreen_and_size_is_restored_after() {
     assert_eq!(f.client(id).window(&surface).format_recent_configures(), "");
 
     // Leaving fullscreen afterwards requests the size it had before (100 × 100).
-    let europa = f.europa();
-    europa.layout.interactive_move_end(&window);
-    europa.layout.set_fullscreen(&window, false);
+    let tethum = f.tethum();
+    tethum.layout.interactive_move_end(&window);
+    tethum.layout.set_fullscreen(&window, false);
     f.double_roundtrip(id);
 
     assert_snapshot!(
@@ -262,10 +262,10 @@ fn interactive_move_keeps_maximized_and_size_is_restored_after() {
 
     let _ = f.client(id).window(&surface).recent_configures();
 
-    let europa = f.europa();
-    let mapped = europa.layout.windows().next().unwrap().1;
+    let tethum = f.tethum();
+    let mapped = tethum.layout.windows().next().unwrap().1;
     let window = mapped.window.clone();
-    europa.layout.set_maximized(&window, true);
+    tethum.layout.set_maximized(&window, true);
     f.double_roundtrip(id);
 
     // This should request a maximized size.
@@ -275,13 +275,13 @@ fn interactive_move_keeps_maximized_and_size_is_restored_after() {
     );
 
     // An interactive move carries the window as it is: it stays maximized.
-    let output = f.europa_output(1);
-    let europa = f.europa();
-    let mapped = europa.layout.windows().next().unwrap().1;
+    let output = f.tethum_output(1);
+    let tethum = f.tethum();
+    let mapped = tethum.layout.windows().next().unwrap().1;
     let window = mapped.window.clone();
-    europa.layout
+    tethum.layout
         .interactive_move_begin(window.clone(), &output, Point::default());
-    europa.layout.interactive_move_update(
+    tethum.layout.interactive_move_update(
         &window,
         Point::from((1000., 0.)),
         output,
@@ -292,9 +292,9 @@ fn interactive_move_keeps_maximized_and_size_is_restored_after() {
     assert_eq!(f.client(id).window(&surface).format_recent_configures(), "");
 
     // Unmaximizing afterwards requests the size it had before (100 × 100).
-    let europa = f.europa();
-    europa.layout.interactive_move_end(&window);
-    europa.layout.set_maximized(&window, false);
+    let tethum = f.tethum();
+    tethum.layout.interactive_move_end(&window);
+    tethum.layout.set_maximized(&window, false);
     f.double_roundtrip(id);
 
     assert_snapshot!(

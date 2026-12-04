@@ -15,23 +15,23 @@ use clap::{CommandFactory, Parser};
 use clap_complete::Shell;
 use clap_complete_nushell::Nushell;
 use directories::ProjectDirs;
-use europa::cli::{Cli, CompletionShell, Sub};
+use tethum::cli::{Cli, CompletionShell, Sub};
 #[cfg(feature = "dbus")]
-use europa::dbus;
-use europa::ipc::client::handle_msg;
-use europa::europa::State;
-use europa::utils::spawning::{
+use tethum::dbus;
+use tethum::ipc::client::handle_msg;
+use tethum::tethum::State;
+use tethum::utils::spawning::{
     spawn, spawn_sh, store_and_increase_nofile_rlimit, CHILD_DISPLAY, CHILD_ENV,
     REMOVE_ENV_RUST_BACKTRACE, REMOVE_ENV_RUST_LIB_BACKTRACE,
 };
-use europa::utils::{cause_panic, version, watcher, xwayland, IS_SYSTEMD_SERVICE};
-use europa_config::{Config, ConfigPath};
-use europa_ipc::socket::SOCKET_PATH_ENV;
+use tethum::utils::{cause_panic, version, watcher, xwayland, IS_SYSTEMD_SERVICE};
+use tethum_config::{Config, ConfigPath};
+use tethum_ipc::socket::SOCKET_PATH_ENV;
 use sd_notify::NotifyState;
 use smithay::reexports::wayland_server::Display;
 use tracing_subscriber::EnvFilter;
 
-const DEFAULT_LOG_FILTER: &str = "europa=debug,smithay::backend::renderer::gles=error";
+const DEFAULT_LOG_FILTER: &str = "tethum=debug,smithay::backend::renderer::gles=error";
 
 #[cfg(feature = "profile-with-tracy-allocations")]
 #[global_allocator]
@@ -91,7 +91,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
 
         // Set the current desktop for xdg-desktop-portal.
-        env::set_var("XDG_CURRENT_DESKTOP", "europa");
+        env::set_var("XDG_CURRENT_DESKTOP", "tethum");
         // Ensure the session type is set to Wayland for xdg-autostart and Qt apps.
         env::set_var("XDG_SESSION_TYPE", "wayland");
     }
@@ -121,7 +121,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                         clap_complete::generate(
                             Nushell,
                             &mut Cli::command(),
-                            "europa",
+                            "tethum",
                             &mut io::stdout(),
                         );
                     }
@@ -130,7 +130,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                         clap_complete::generate(
                             generator,
                             &mut Cli::command(),
-                            "europa",
+                            "tethum",
                             &mut io::stdout(),
                         );
                     }
@@ -141,9 +141,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
 
     // Needs to be done before starting Tracy, so that it applies to Tracy's threads.
-    europa::utils::signals::block_early().unwrap();
+    tethum::utils::signals::block_early().unwrap();
 
-    // Avoid starting Tracy for the `europa msg` code path since starting/stopping Tracy is a bit
+    // Avoid starting Tracy for the `tethum msg` code path since starting/stopping Tracy is a bit
     // slow.
     tracy_client::Client::start();
 
@@ -156,7 +156,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     // Load the config.
     let config_path = config_path(cli.config);
-    env::remove_var("EUROPA_CONFIG");
+    env::remove_var("TETHUM_CONFIG");
     let (config_created_at, config_load_result) = config_path.load_or_create();
     let config_errored = config_load_result.config.is_err();
     let mut config = config_load_result.config.unwrap_or_else(|err| {
@@ -175,7 +175,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut event_loop = EventLoop::<State>::try_new().unwrap();
 
     // Handle Ctrl+C and other signals.
-    europa::utils::signals::listen(&event_loop.handle());
+    tethum::utils::signals::listen(&event_loop.handle());
 
     // Create the compositor.
     let display = Display::new().unwrap();
@@ -195,15 +195,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     .unwrap();
 
     // Set WAYLAND_DISPLAY for children.
-    let socket_name = state.europa.socket_name.as_deref().unwrap();
+    let socket_name = state.tethum.socket_name.as_deref().unwrap();
     env::set_var("WAYLAND_DISPLAY", socket_name);
     info!(
         "listening on Wayland socket: {}",
         socket_name.to_string_lossy()
     );
 
-    // Set EUROPA_SOCKET for children.
-    if let Some(ipc) = &state.europa.ipc_server {
+    // Set TETHUM_SOCKET for children.
+    if let Some(ipc) = &state.tethum.ipc_server {
         let socket_path = ipc.socket_path.as_deref().unwrap();
         env::set_var(SOCKET_PATH_ENV, socket_path);
         // Niri-compatible tools (bars and shells like quickshell/DMS, `niri msg`, scripts that
@@ -214,7 +214,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     // Setup xwayland-satellite integration.
     xwayland::satellite::setup(&mut state);
-    if let Some(satellite) = &state.europa.satellite {
+    if let Some(satellite) = &state.tethum.satellite {
         let name = satellite.display_name();
         *CHILD_DISPLAY.write().unwrap() = Some(name.to_owned());
         env::set_var("DISPLAY", name);
@@ -228,19 +228,19 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         // We're starting as a session. Import our variables.
         import_environment();
 
-        // As the session process (`europa-session`, or `europa --session` from a TTY) we own
+        // As the session process (`tethum-session`, or `tethum --session` from a TTY) we own
         // the session targets: nothing else is going to start them. Do it after the sockets
         // exist and the environment is imported, because the units they pull in need
-        // WAYLAND_DISPLAY and friends. Under `europa.service` the unit's
+        // WAYLAND_DISPLAY and friends. Under `tethum.service` the unit's
         // `BindsTo=graphical-session.target` does this instead.
         if !IS_SYSTEMD_SERVICE.load(Ordering::Relaxed) {
-            systemctl_user(&["start", "europa-session.target"]);
+            systemctl_user(&["start", "tethum-session.target"]);
         }
 
         // Inhibit power key handling so we can suspend on it.
         #[cfg(feature = "dbus")]
-        if !state.europa.config.borrow().input.disable_power_key_handling {
-            if let Err(err) = state.europa.inhibit_power_key() {
+        if !state.tethum.config.borrow().input.disable_power_key_handling {
+            if let Err(err) = state.tethum.inhibit_power_key() {
                 warn!("error inhibiting power key: {err:?}");
             }
         }
@@ -251,10 +251,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     #[cfg(feature = "dbus")]
     if cli.session {
-        state.europa.a11y.start();
+        state.tethum.a11y.start();
     }
 
-    if env::var_os("EUROPA_DISABLE_SYSTEM_MANAGER_NOTIFY").is_none_or(|x| x != "1") {
+    if env::var_os("TETHUM_DISABLE_SYSTEM_MANAGER_NOTIFY").is_none_or(|x| x != "1") {
         // Notify systemd we're ready.
         if let Err(err) = sd_notify::notify(&[NotifyState::Ready]) {
             warn!("error notifying systemd: {err:?}");
@@ -280,10 +280,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     // Show the config error notification right away if needed.
     if config_errored {
-        state.europa.config_error_notification.show();
+        state.tethum.config_error_notification.show();
         state.ipc_config_loaded(true);
     } else if let Some(path) = config_created_at {
-        state.europa.config_error_notification.show_created(path);
+        state.tethum.config_error_notification.show_created(path);
     }
 
     // Run the compositor.
@@ -292,10 +292,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .unwrap();
 
     // As the session process, take the session services down with us and drop the variables we
-    // imported. (Under `europa.service`, systemd does the former through
-    // `europa-shutdown.target` once the unit stops.)
+    // imported. (Under `tethum.service`, systemd does the former through
+    // `tethum-shutdown.target` once the unit stops.)
     if cli.session && !IS_SYSTEMD_SERVICE.load(Ordering::Relaxed) {
-        systemctl_user(&["start", "europa-shutdown.target"]);
+        systemctl_user(&["start", "tethum-shutdown.target"]);
         systemctl_user(&[
             "unset-environment",
             "WAYLAND_DISPLAY",
@@ -311,7 +311,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 }
 
 /// Run `systemctl --user` and log anything that goes wrong. No-op without the systemd feature:
-/// the dinit branch of `europa-session` manages its own target.
+/// the dinit branch of `tethum-session` manages its own target.
 fn systemctl_user(args: &[&str]) {
     if !cfg!(feature = "systemd") {
         return;
@@ -379,13 +379,13 @@ fn import_environment() {
 }
 
 fn env_config_path() -> Option<PathBuf> {
-    env::var_os("EUROPA_CONFIG")
+    env::var_os("TETHUM_CONFIG")
         .filter(|x| !x.is_empty())
         .map(PathBuf::from)
 }
 
 fn default_config_path() -> Option<PathBuf> {
-    let Some(dirs) = ProjectDirs::from("", "", "europa") else {
+    let Some(dirs) = ProjectDirs::from("", "", "tethum") else {
         warn!("error retrieving home directory");
         return None;
     };
@@ -396,7 +396,7 @@ fn default_config_path() -> Option<PathBuf> {
 }
 
 fn system_config_path() -> PathBuf {
-    PathBuf::from("/etc/europa/config.kdl")
+    PathBuf::from("/etc/tethum/config.kdl")
 }
 
 fn config_path(cli_path: Option<PathBuf>) -> ConfigPath {

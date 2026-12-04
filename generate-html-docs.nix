@@ -82,7 +82,7 @@ let
         <meta name="viewport" content="width=device-width, initial-scale=1.0" />
         <link rel="stylesheet" href="https://sodi.boo/css/pico.blue.min.css" />
         <!-- <link rel="stylesheet" href="style.css" /> -->
-        <title>europa-flake settings docs</title>
+        <title>tethum-flake settings docs</title>
 
         <style>${extra-css}</style>
     </head>
@@ -91,7 +91,7 @@ let
         <header class="container">
             <nav aria-label="breadcrumb">
                 <ul>
-                    <li><a href="#">europa-flake</a></li>
+                    <li><a href="#">tethum-flake</a></li>
                     <li>settings</li>
                 </ul>
             </nav>
@@ -315,9 +315,9 @@ let
       to-list = lib.mapAttrsToList (name: opt: { inherit name opt; });
 
       options' =
-        if options ? _module.europa-flake-ordered-record then
+        if options ? _module.tethum-flake-ordered-record then
           let
-            ord-record = options._module.europa-flake-ordered-record;
+            ord-record = options._module.tethum-flake-ordered-record;
             ordering = ord-record.ordering.value;
             extra-docs-options = ord-record.extra-docs-options;
 

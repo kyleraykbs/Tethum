@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::time::Duration;
 
-use europa_config::Config;
+use tethum_config::Config;
 use ordered_float::NotNan;
 use pangocairo::cairo::{self, ImageSurface};
 use pangocairo::pango::FontDescription;
@@ -16,7 +16,7 @@ use smithay::utils::{Point, Transform};
 
 use crate::animation::{Animation, Clock};
 use crate::render_helpers::primary_gpu_texture::PrimaryGpuTextureRenderElement;
-use crate::render_helpers::renderer::EuropaRenderer;
+use crate::render_helpers::renderer::TethumRenderer;
 use crate::render_helpers::texture::{TextureBuffer, TextureRenderElement};
 use crate::utils::{output_size, to_physical_precise_round};
 
@@ -130,7 +130,7 @@ impl ConfigErrorNotification {
         !matches!(self.state, State::Hidden)
     }
 
-    pub fn render<R: EuropaRenderer>(
+    pub fn render<R: TethumRenderer>(
         &self,
         renderer: &mut R,
         output: &Output,
@@ -249,9 +249,9 @@ fn render(
 
 pub fn error_text(markup: bool) -> String {
     let command = if markup {
-        "<span face='monospace' bgcolor='#000000'>europa validate</span>"
+        "<span face='monospace' bgcolor='#000000'>tethum validate</span>"
     } else {
-        "europa validate"
+        "tethum validate"
     };
 
     format!("Failed to parse the config file. Please run {command} to see the errors.")

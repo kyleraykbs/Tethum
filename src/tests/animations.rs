@@ -2,19 +2,19 @@ use std::fmt::Write as _;
 use std::time::Duration;
 
 use insta::assert_snapshot;
-use europa_config::animations::{Curve, EasingParams, Kind};
-use europa_config::Config;
-use europa_ipc::SizeChange;
+use tethum_config::animations::{Curve, EasingParams, Kind};
+use tethum_config::Config;
+use tethum_ipc::SizeChange;
 use smithay::utils::{Point, Size};
 use wayland_client::protocol::wl_surface::WlSurface;
 
 use super::client::ClientId;
 use super::*;
-use crate::europa::Europa;
+use crate::tethum::Tethum;
 
-fn format_tiles(europa: &Europa) -> String {
+fn format_tiles(tethum: &Tethum) -> String {
     let mut buf = String::new();
-    let mut tiles: Vec<_> = europa
+    let mut tiles: Vec<_> = tethum
         .layout
         .ocean()
         .free()
@@ -48,26 +48,26 @@ fn create_window(f: &mut Fixture, id: ClientId, w: u16, h: u16) -> WlSurface {
     surface
 }
 
-fn set_time(europa: &mut Europa, time: Duration) {
+fn set_time(tethum: &mut Tethum, time: Duration) {
     // This is a bit involved because we're dealing with an AdjustableClock that maintains its own
     // internal current_time.
 
     // First, reset current_time to zero by matching unadjusted time to it (at rate 0.0), then
     // setting unadjusted time to zero at rate 1.0 (causing current_time to also go to zero).
-    let now = europa.clock.now();
-    europa.clock.set_unadjusted(now);
-    let _ = europa.clock.now();
-    europa.clock.set_unadjusted(Duration::ZERO);
-    europa.clock.set_rate(1.0);
-    let _ = europa.clock.now();
+    let now = tethum.clock.now();
+    tethum.clock.set_unadjusted(now);
+    let _ = tethum.clock.now();
+    tethum.clock.set_unadjusted(Duration::ZERO);
+    tethum.clock.set_rate(1.0);
+    let _ = tethum.clock.now();
 
     // Now, set the desired time at rate 1.0.
-    europa.clock.set_unadjusted(time);
-    let _ = europa.clock.now();
+    tethum.clock.set_unadjusted(time);
+    let _ = tethum.clock.now();
 
-    // Freeze the clock so that clear() inside the europa loop callback followed by some get()
+    // Freeze the clock so that clear() inside the tethum loop callback followed by some get()
     // doesn't replace it with the monotonic time.
-    europa.clock.set_rate(0.0);
+    tethum.clock.set_rate(0.0);
 }
 
 // Sets up a fixture with linear animations, a renderer, and an output.
@@ -83,7 +83,7 @@ fn set_up() -> Fixture {
     config.animations.window_movement.0.kind = LINEAR;
 
     let mut f = Fixture::with_config(config);
-    f.europa_state().backend.headless().add_renderer().unwrap();
+    f.tethum_state().backend.headless().add_renderer().unwrap();
     f.add_output(1, (1920, 1080));
 
     f
@@ -102,8 +102,8 @@ fn set_up_two_in_column() -> (Fixture, ClientId, WlSurface, WlSurface) {
     let _ = f.client(id).window(&surface2).recent_configures();
 
     // Free canvas: no columns exist; windows sit where they opened.
-    set_time(f.europa(), Duration::ZERO);
-    f.europa_complete_animations();
+    set_time(f.tethum(), Duration::ZERO);
+    f.tethum_complete_animations();
 
     (f, id, surface1, surface2)
 }
@@ -114,14 +114,14 @@ fn egl_height_resize_animates_size() {
 
     // Focus the first window and issue a resize.
     let win = f
-        .europa()
+        .tethum()
         .layout
         .windows()
         .next()
         .map(|(_, m)| m.window.clone())
         .unwrap();
-    f.europa().layout.activate_window(&win);
-    f.europa()
+    f.tethum().layout.activate_window(&win);
+    f.tethum()
         .layout
         .set_window_height(None, SizeChange::AdjustFixed(-50));
     f.double_roundtrip(id);
@@ -135,15 +135,15 @@ fn egl_height_resize_animates_size() {
     f.roundtrip(id);
 
     // Advance the time halfway.
-    set_time(f.europa(), Duration::from_millis(500));
-    f.europa().advance_animations();
+    set_time(f.tethum(), Duration::from_millis(500));
+    f.tethum().advance_animations();
 
     // Advance the time to completion.
-    set_time(f.europa(), Duration::from_millis(1000));
-    f.europa().advance_animations();
+    set_time(f.tethum(), Duration::from_millis(1000));
+    f.tethum().advance_animations();
 
     // Final state at 50 px tall; no other window moves (free canvas: no stacking).
-    let tiles = format_tiles(f.europa());
+    let tiles = format_tiles(f.tethum());
     assert!(tiles.contains("100 ×  50"), "tiles:\n{tiles}");
 }
 
@@ -151,7 +151,7 @@ fn egl_height_resize_animates_size() {
 fn egl_clientside_height_change_doesnt_animate() {
     let (mut f, id, surface1, _surface2) = set_up_two_in_column();
 
-    // A window shrinks by itself, without a europa-issued resize.
+    // A window shrinks by itself, without a tethum-issued resize.
     let window = f.client(id).window(&surface1);
     window.set_size(100, 50);
     window.commit();
@@ -159,6 +159,6 @@ fn egl_clientside_height_change_doesnt_animate() {
     // This does not start any animations; the size applies right away.
     f.roundtrip(id);
 
-    let tiles = format_tiles(f.europa());
+    let tiles = format_tiles(f.tethum());
     assert!(tiles.contains("100 ×  50"), "tiles:\n{tiles}");
 }

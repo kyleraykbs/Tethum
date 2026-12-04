@@ -41,10 +41,10 @@ in
   # This file is generated automatically by fetch-refs.nix
   # Do not edit it manually, your changes will be lost.
   #
-  # Both europa and xwayland-satellite are listed.
+  # Both tethum and xwayland-satellite are listed.
   # This is because commit hashes are globally unique.
   {
-    # europa
+    # tethum
     ${fetch "YaLTeR/niri"}
     # xwayland-satellite
     ${fetch "Supreeeme/xwayland-satellite"}

@@ -6,10 +6,10 @@ use std::sync::mpsc;
 use std::time::{Duration, SystemTime};
 use std::{io, thread};
 
-use europa_config::{Config, ConfigParseResult, ConfigPath};
+use tethum_config::{Config, ConfigParseResult, ConfigPath};
 use smithay::reexports::calloop::channel::SyncSender;
 
-use crate::europa::State;
+use crate::tethum::State;
 
 const POLLING_INTERVAL: Duration = Duration::from_millis(500);
 
@@ -196,7 +196,7 @@ pub fn setup(state: &mut State, config_path: &ConfigPath, includes: Vec<PathBuf>
 
     let (tx, rx) = calloop::channel::sync_channel(1);
     state
-        .europa
+        .tethum
         .event_loop
         .insert_source(
             rx,
@@ -212,7 +212,7 @@ pub fn setup(state: &mut State, config_path: &ConfigPath, includes: Vec<PathBuf>
         .unwrap();
 
     let watcher = Watcher::new(config_path.clone(), includes, process, tx);
-    state.europa.config_file_watcher = Some(watcher);
+    state.tethum.config_file_watcher = Some(watcher);
 }
 
 #[cfg(test)]
@@ -378,11 +378,11 @@ mod tests {
 
     #[test]
     fn change_file() -> Result {
-        TestPath::Explicit("europa/config.kdl")
-            .setup(|sh| sh.write_file("europa/config.kdl", "a"))
+        TestPath::Explicit("tethum/config.kdl")
+            .setup(|sh| sh.write_file("tethum/config.kdl", "a"))
             .assert_initial("a")
             .run(|sh, test| {
-                sh.write_file("europa/config.kdl", "b")?;
+                sh.write_file("tethum/config.kdl", "b")?;
                 test.assert_changed_to("b");
 
                 Ok(())
@@ -391,11 +391,11 @@ mod tests {
 
     #[test]
     fn overwrite_but_dont_change_file() -> Result {
-        TestPath::Explicit("europa/config.kdl")
-            .setup(|sh| sh.write_file("europa/config.kdl", "a"))
+        TestPath::Explicit("tethum/config.kdl")
+            .setup(|sh| sh.write_file("tethum/config.kdl", "a"))
             .assert_initial("a")
             .run(|sh, test| {
-                sh.write_file("europa/config.kdl", "a")?;
+                sh.write_file("tethum/config.kdl", "a")?;
                 test.assert_changed_to("a");
 
                 Ok(())
@@ -404,11 +404,11 @@ mod tests {
 
     #[test]
     fn touch_file() -> Result {
-        TestPath::Explicit("europa/config.kdl")
-            .setup(|sh| sh.write_file("europa/config.kdl", "a"))
+        TestPath::Explicit("tethum/config.kdl")
+            .setup(|sh| sh.write_file("tethum/config.kdl", "a"))
             .assert_initial("a")
             .run(|sh, test| {
-                cmd!(sh, "touch europa/config.kdl").run()?;
+                cmd!(sh, "touch tethum/config.kdl").run()?;
                 test.assert_changed_to("a");
 
                 Ok(())
@@ -417,11 +417,11 @@ mod tests {
 
     #[test]
     fn create_file() -> Result {
-        TestPath::Explicit("europa/config.kdl")
-            .setup(|sh| sh.create_dir("europa"))
+        TestPath::Explicit("tethum/config.kdl")
+            .setup(|sh| sh.create_dir("tethum"))
             .assert_initial_not_exists()
             .run(|sh, test| {
-                sh.write_file("europa/config.kdl", "a")?;
+                sh.write_file("tethum/config.kdl", "a")?;
                 test.assert_changed_to("a");
 
                 Ok(())
@@ -430,10 +430,10 @@ mod tests {
 
     #[test]
     fn create_dir_and_file() -> Result {
-        TestPath::Explicit("europa/config.kdl")
+        TestPath::Explicit("tethum/config.kdl")
             .without_setup()
             .run(|sh, test| {
-                sh.write_file("europa/config.kdl", "a")?;
+                sh.write_file("tethum/config.kdl", "a")?;
                 test.assert_changed_to("a");
 
                 Ok(())
@@ -442,14 +442,14 @@ mod tests {
 
     #[test]
     fn change_linked_file() -> Result {
-        TestPath::Explicit("europa/config.kdl")
+        TestPath::Explicit("tethum/config.kdl")
             .setup(|sh| {
-                sh.write_file("europa/config2.kdl", "a")?;
-                cmd!(sh, "ln -sf config2.kdl europa/config.kdl").run()
+                sh.write_file("tethum/config2.kdl", "a")?;
+                cmd!(sh, "ln -sf config2.kdl tethum/config.kdl").run()
             })
             .assert_initial("a")
             .run(|sh, test| {
-                sh.write_file("europa/config2.kdl", "b")?;
+                sh.write_file("tethum/config2.kdl", "b")?;
                 test.assert_changed_to("b");
 
                 Ok(())
@@ -458,14 +458,14 @@ mod tests {
 
     #[test]
     fn change_file_in_linked_dir() -> Result {
-        TestPath::Explicit("europa/config.kdl")
+        TestPath::Explicit("tethum/config.kdl")
             .setup(|sh| {
-                sh.write_file("europa2/config.kdl", "a")?;
-                cmd!(sh, "ln -s europa2 europa").run()
+                sh.write_file("tethum2/config.kdl", "a")?;
+                cmd!(sh, "ln -s tethum2 tethum").run()
             })
             .assert_initial("a")
             .run(|sh, test| {
-                sh.write_file("europa2/config.kdl", "b")?;
+                sh.write_file("tethum2/config.kdl", "b")?;
                 test.assert_changed_to("b");
 
                 Ok(())
@@ -474,11 +474,11 @@ mod tests {
 
     #[test]
     fn remove_file() -> Result {
-        TestPath::Explicit("europa/config.kdl")
-            .setup(|sh| sh.write_file("europa/config.kdl", "a"))
+        TestPath::Explicit("tethum/config.kdl")
+            .setup(|sh| sh.write_file("tethum/config.kdl", "a"))
             .assert_initial("a")
             .run(|sh, test| {
-                sh.remove_path("europa/config.kdl")?;
+                sh.remove_path("tethum/config.kdl")?;
                 test.assert_unchanged();
 
                 Ok(())
@@ -487,11 +487,11 @@ mod tests {
 
     #[test]
     fn remove_dir() -> Result {
-        TestPath::Explicit("europa/config.kdl")
-            .setup(|sh| sh.write_file("europa/config.kdl", "a"))
+        TestPath::Explicit("tethum/config.kdl")
+            .setup(|sh| sh.write_file("tethum/config.kdl", "a"))
             .assert_initial("a")
             .run(|sh, test| {
-                sh.remove_path("europa")?;
+                sh.remove_path("tethum")?;
                 test.assert_unchanged();
 
                 Ok(())
@@ -500,12 +500,12 @@ mod tests {
 
     #[test]
     fn recreate_file() -> Result {
-        TestPath::Explicit("europa/config.kdl")
-            .setup(|sh| sh.write_file("europa/config.kdl", "a"))
+        TestPath::Explicit("tethum/config.kdl")
+            .setup(|sh| sh.write_file("tethum/config.kdl", "a"))
             .assert_initial("a")
             .run(|sh, test| {
-                sh.remove_path("europa/config.kdl")?;
-                sh.write_file("europa/config.kdl", "b")?;
+                sh.remove_path("tethum/config.kdl")?;
+                sh.write_file("tethum/config.kdl", "b")?;
                 test.assert_changed_to("b");
 
                 Ok(())
@@ -514,15 +514,15 @@ mod tests {
 
     #[test]
     fn recreate_dir() -> Result {
-        TestPath::Explicit("europa/config.kdl")
+        TestPath::Explicit("tethum/config.kdl")
             .setup(|sh| {
-                sh.write_file("europa/config.kdl", "a")?;
+                sh.write_file("tethum/config.kdl", "a")?;
                 Ok(())
             })
             .assert_initial("a")
             .run(|sh, test| {
-                sh.remove_path("europa")?;
-                sh.write_file("europa/config.kdl", "b")?;
+                sh.remove_path("tethum")?;
+                sh.write_file("tethum/config.kdl", "b")?;
                 test.assert_changed_to("b");
 
                 Ok(())
@@ -531,13 +531,13 @@ mod tests {
 
     #[test]
     fn swap_dir() -> Result {
-        TestPath::Explicit("europa/config.kdl")
-            .setup(|sh| sh.write_file("europa/config.kdl", "a"))
+        TestPath::Explicit("tethum/config.kdl")
+            .setup(|sh| sh.write_file("tethum/config.kdl", "a"))
             .assert_initial("a")
             .run(|sh, test| {
-                sh.write_file("europa2/config.kdl", "b")?;
-                sh.remove_path("europa")?;
-                cmd!(sh, "mv europa2 europa").run()?;
+                sh.write_file("tethum2/config.kdl", "b")?;
+                sh.remove_path("tethum")?;
+                cmd!(sh, "mv tethum2 tethum").run()?;
                 test.assert_changed_to("b");
 
                 Ok(())
@@ -546,16 +546,16 @@ mod tests {
 
     #[test]
     fn swap_dir_link() -> Result {
-        TestPath::Explicit("europa/config.kdl")
+        TestPath::Explicit("tethum/config.kdl")
             .setup(|sh| {
-                sh.write_file("europa2/config.kdl", "a")?;
-                cmd!(sh, "ln -s europa2 europa").run()
+                sh.write_file("tethum2/config.kdl", "a")?;
+                cmd!(sh, "ln -s tethum2 tethum").run()
             })
             .assert_initial("a")
             .run(|sh, test| {
-                sh.write_file("europa3/config.kdl", "b")?;
-                sh.remove_path("europa")?;
-                cmd!(sh, "ln -s europa3 europa").run()?;
+                sh.write_file("tethum3/config.kdl", "b")?;
+                sh.remove_path("tethum")?;
+                cmd!(sh, "ln -s tethum3 tethum").run()?;
                 test.assert_changed_to("b");
 
                 Ok(())
@@ -564,14 +564,14 @@ mod tests {
 
     #[test]
     fn change_included_file() -> Result {
-        TestPath::Explicit("europa/config.kdl")
+        TestPath::Explicit("tethum/config.kdl")
             .setup(|sh| {
-                sh.write_file("europa/config.kdl", "include \"colors.kdl\"")?;
-                sh.write_file("europa/colors.kdl", "// Colors")
+                sh.write_file("tethum/config.kdl", "include \"colors.kdl\"")?;
+                sh.write_file("tethum/colors.kdl", "// Colors")
             })
             .assert_initial("include \"colors.kdl\"")
             .run(|sh, test| {
-                sh.write_file("europa/colors.kdl", "// Updated colors")?;
+                sh.write_file("tethum/colors.kdl", "// Updated colors")?;
                 test.assert_changed_to("include \"colors.kdl\"");
 
                 Ok(())
@@ -580,14 +580,14 @@ mod tests {
 
     #[test]
     fn remove_included_file() -> Result {
-        TestPath::Explicit("europa/config.kdl")
+        TestPath::Explicit("tethum/config.kdl")
             .setup(|sh| {
-                sh.write_file("europa/config.kdl", "include \"colors.kdl\"")?;
-                sh.write_file("europa/colors.kdl", "// Colors")
+                sh.write_file("tethum/config.kdl", "include \"colors.kdl\"")?;
+                sh.write_file("tethum/colors.kdl", "// Colors")
             })
             .assert_initial("include \"colors.kdl\"")
             .run(|sh, test| {
-                sh.remove_path("europa/colors.kdl")?;
+                sh.remove_path("tethum/colors.kdl")?;
                 test.assert_changed_to("include \"colors.kdl\"");
 
                 Ok(())
@@ -596,15 +596,15 @@ mod tests {
 
     #[test]
     fn nested_includes() -> Result {
-        TestPath::Explicit("europa/config.kdl")
+        TestPath::Explicit("tethum/config.kdl")
             .setup(|sh| {
-                sh.write_file("europa/config.kdl", "include \"a.kdl\"")?;
-                sh.write_file("europa/a.kdl", "include \"b.kdl\"")?;
-                sh.write_file("europa/b.kdl", "// b content")
+                sh.write_file("tethum/config.kdl", "include \"a.kdl\"")?;
+                sh.write_file("tethum/a.kdl", "include \"b.kdl\"")?;
+                sh.write_file("tethum/b.kdl", "// b content")
             })
             .assert_initial("include \"a.kdl\"")
             .run(|sh, test| {
-                sh.write_file("europa/b.kdl", "// updated b")?;
+                sh.write_file("tethum/b.kdl", "// updated b")?;
                 test.assert_changed_to("include \"a.kdl\"");
 
                 Ok(())
@@ -613,14 +613,14 @@ mod tests {
 
     #[test]
     fn broken_include_still_gets_watched() -> Result {
-        TestPath::Explicit("europa/config.kdl")
+        TestPath::Explicit("tethum/config.kdl")
             .setup(|sh| {
-                sh.write_file("europa/config.kdl", "include \"colors.kdl\"")?;
-                sh.write_file("europa/colors.kdl", "broken")
+                sh.write_file("tethum/config.kdl", "include \"colors.kdl\"")?;
+                sh.write_file("tethum/colors.kdl", "broken")
             })
             .assert_initial("include \"colors.kdl\"")
             .run(|sh, test| {
-                sh.write_file("europa/colors.kdl", "// Fixed")?;
+                sh.write_file("tethum/colors.kdl", "// Fixed")?;
                 test.assert_changed_to("include \"colors.kdl\"");
 
                 Ok(())
@@ -643,22 +643,22 @@ mod tests {
 
     #[test]
     fn swap_just_link() -> Result {
-        TestPath::Explicit("europa/config.kdl")
+        TestPath::Explicit("tethum/config.kdl")
             .setup_any(|sh| {
-                let dir = sh.current_dir().join("europa");
+                let dir = sh.current_dir().join("tethum");
 
                 sh.create_dir(&dir)?;
 
                 create_epoch(dir.join("config2.kdl"), "a")?;
                 create_epoch(dir.join("config3.kdl"), "b")?;
 
-                cmd!(sh, "ln -s config2.kdl europa/config.kdl").run()?;
+                cmd!(sh, "ln -s config2.kdl tethum/config.kdl").run()?;
 
                 Ok(())
             })
             .assert_initial("a")
             .run(|sh, test| {
-                cmd!(sh, "ln -sf config3.kdl europa/config.kdl").run()?;
+                cmd!(sh, "ln -sf config3.kdl tethum/config.kdl").run()?;
                 test.assert_changed_to("b");
 
                 Ok(())
@@ -668,31 +668,31 @@ mod tests {
     #[test]
     fn swap_many_regular() -> Result {
         TestPath::Regular {
-            user_path: "user-europa/config.kdl",
-            system_path: "system-europa/config.kdl",
+            user_path: "user-tethum/config.kdl",
+            system_path: "system-tethum/config.kdl",
         }
-        .setup(|sh| sh.write_file("system-europa/config.kdl", "system config"))
+        .setup(|sh| sh.write_file("system-tethum/config.kdl", "system config"))
         .assert_initial("system config")
         .run(|sh, test| {
-            sh.write_file("user-europa/config.kdl", "user config")?;
+            sh.write_file("user-tethum/config.kdl", "user config")?;
             test.assert_changed_to("user config");
 
-            cmd!(sh, "touch system-europa/config.kdl").run()?;
+            cmd!(sh, "touch system-tethum/config.kdl").run()?;
             test.assert_unchanged();
 
-            sh.remove_path("system-europa")?;
+            sh.remove_path("system-tethum")?;
             test.assert_unchanged();
 
-            sh.write_file("system-europa/config.kdl", "new system config")?;
+            sh.write_file("system-tethum/config.kdl", "new system config")?;
             test.assert_unchanged();
 
-            sh.remove_path("user-europa")?;
+            sh.remove_path("user-tethum")?;
             test.assert_changed_to("new system config");
 
-            sh.write_file("system-europa/config.kdl", "updated system config")?;
+            sh.write_file("system-tethum/config.kdl", "updated system config")?;
             test.assert_changed_to("updated system config");
 
-            sh.write_file("user-europa/config.kdl", "new user config")?;
+            sh.write_file("user-tethum/config.kdl", "new user config")?;
             test.assert_changed_to("new user config");
 
             Ok(())
@@ -702,8 +702,8 @@ mod tests {
     #[test]
     fn swap_many_links_regular_like_nix() -> Result {
         TestPath::Regular {
-            user_path: "user-europa/config.kdl",
-            system_path: "system-europa/config.kdl",
+            user_path: "user-tethum/config.kdl",
+            system_path: "system-tethum/config.kdl",
         }
         .setup_any(|sh| {
             let store = sh.current_dir().join("store");
@@ -714,8 +714,8 @@ mod tests {
             create_epoch(store.join("gen2"), "gen 2")?;
             create_epoch(store.join("gen3"), "gen 3")?;
 
-            sh.create_dir("user-europa")?;
-            sh.create_dir("system-europa")?;
+            sh.create_dir("user-tethum")?;
+            sh.create_dir("system-tethum")?;
 
             Ok(())
         })
@@ -724,28 +724,28 @@ mod tests {
             let store = sh.current_dir().join("store");
             test.assert_unchanged();
 
-            cmd!(sh, "ln -s {store}/gen1 user-europa/config.kdl").run()?;
+            cmd!(sh, "ln -s {store}/gen1 user-tethum/config.kdl").run()?;
             test.assert_changed_to("gen 1");
 
-            cmd!(sh, "ln -s {store}/gen2 system-europa/config.kdl").run()?;
+            cmd!(sh, "ln -s {store}/gen2 system-tethum/config.kdl").run()?;
             test.assert_unchanged();
 
-            cmd!(sh, "unlink user-europa/config.kdl").run()?;
+            cmd!(sh, "unlink user-tethum/config.kdl").run()?;
             test.assert_changed_to("gen 2");
 
-            cmd!(sh, "ln -s {store}/gen3 user-europa/config.kdl").run()?;
+            cmd!(sh, "ln -s {store}/gen3 user-tethum/config.kdl").run()?;
             test.assert_changed_to("gen 3");
 
-            cmd!(sh, "ln -sf {store}/gen1 system-europa/config.kdl").run()?;
+            cmd!(sh, "ln -sf {store}/gen1 system-tethum/config.kdl").run()?;
             test.assert_unchanged();
 
-            cmd!(sh, "unlink system-europa/config.kdl").run()?;
+            cmd!(sh, "unlink system-tethum/config.kdl").run()?;
             test.assert_unchanged();
 
-            cmd!(sh, "ln -s {store}/gen1 system-europa/config.kdl").run()?;
+            cmd!(sh, "ln -s {store}/gen1 system-tethum/config.kdl").run()?;
             test.assert_unchanged();
 
-            cmd!(sh, "unlink user-europa/config.kdl").run()?;
+            cmd!(sh, "unlink user-tethum/config.kdl").run()?;
             test.assert_changed_to("gen 1");
 
             Ok(())

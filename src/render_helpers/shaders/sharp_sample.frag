@@ -10,7 +10,7 @@
 // Requires the fragment shader to declare:
 //   uniform vec2 sharp_tex_size;  // source texture size, in texels
 //   uniform vec2 sharp_scale;     // integer prescale per texture axis, 1 disables it
-vec2 europa_sharp_coords(vec2 coords) {
+vec2 tethum_sharp_coords(vec2 coords) {
     vec2 scale = max(sharp_scale, vec2(1.0));
 
     if (scale.x <= 1.0 && scale.y <= 1.0) {

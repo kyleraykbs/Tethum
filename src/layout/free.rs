@@ -11,12 +11,12 @@ use std::rc::Rc;
 
 use crate::animation::{Animation, Clock};
 
-use europa_config::PresetSize;
+use tethum_config::PresetSize;
 
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
 use smithay::utils::{Logical, Point, Rectangle, Size};
 
-use europa_config::utils::MergeWith as _;
+use tethum_config::utils::MergeWith as _;
 use smithay::utils::Transform;
 use smithay::wayland::compositor::with_states;
 use smithay::wayland::shell::xdg::SurfaceCachedState;
@@ -29,8 +29,8 @@ use crate::utils::{
     ensure_min_max_size, ensure_min_max_size_maybe_zero, send_scale_transform, ResizeEdge,
 };
 use crate::window::ResolvedWindowRules;
-use europa_ipc::SizeChange;
-use europa_config::RelativeTo;
+use tethum_ipc::SizeChange;
+use tethum_config::RelativeTo;
 use super::{ConfigureIntent, HitType, InteractiveResizeData, LayoutElement, Options};
 
 /// Windows placed at ocean coordinates, outside any island's tiling strip.
@@ -176,10 +176,10 @@ impl<W: LayoutElement> FreeSpace<W> {
             .map(|(tile, pos)| (tile, *pos + tile.render_offset()))
     }
 
-    pub fn tiles_with_ipc_layouts(&self) -> impl Iterator<Item = (&Tile<W>, europa_ipc::WindowLayout)> + '_ {
+    pub fn tiles_with_ipc_layouts(&self) -> impl Iterator<Item = (&Tile<W>, tethum_ipc::WindowLayout)> + '_ {
         self.tiles.iter().map(|(tile, pos)| {
             // Do not include the animated render offset here to avoid IPC spam.
-            let layout = europa_ipc::WindowLayout {
+            let layout = tethum_ipc::WindowLayout {
                 tile_pos_in_workspace_view: Some((*pos).into()),
                 ..tile.ipc_layout_template()
             };
@@ -996,7 +996,7 @@ impl<W: LayoutElement> FreeSpace<W> {
 
 /// Toplevel bounds for a free window: the view minus the border, with no gaps.
 fn compute_free_toplevel_bounds(
-    border_config: europa_config::Border,
+    border_config: tethum_config::Border,
     view_size: Size<f64, Logical>,
 ) -> Size<i32, Logical> {
     let mut border = 0.;

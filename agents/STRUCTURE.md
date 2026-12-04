@@ -1,20 +1,20 @@
 # Module Architecture
 
 ## Rust workspace (renamed from niri)
-- `europa` (root crate): compositor core — src/{layout,render_helpers,handlers,backend,ui,...}; entry src/main.rs, state in src/europa.rs
-- `europa-config`: KDL config parsing (knuffel), binds.rs = keybind schema (also parsed by Nix)
-- `europa-ipc`: IPC protocol + `europa msg`/`europa validate` CLI
-- `europa-visual-tests`: GTK-based render tests (dev only)
+- `tethum` (root crate): compositor core — src/{layout,render_helpers,handlers,backend,ui,...}; entry src/main.rs, state in src/tethum.rs
+- `tethum-config`: KDL config parsing (knuffel), binds.rs = keybind schema (also parsed by Nix)
+- `tethum-ipc`: IPC protocol + `tethum msg`/`tethum validate` CLI
+- `tethum-visual-tests`: GTK-based render tests (dev only)
 
 ## Nix (merged from sodiboo/niri-flake)
-- `flake.nix`: builds europa from THIS source; xwayland-satellite from upstream inputs; outputs lib/checks/devShells/packages/apps/overlays/homeModules/nixosModules
-- `settings.nix`: programs.europa.settings -> KDL config module (the big one, ~3.3k lines)
+- `flake.nix`: builds tethum from THIS source; xwayland-satellite from upstream inputs; outputs lib/checks/devShells/packages/apps/overlays/homeModules/nixosModules
+- `settings.nix`: programs.tethum.settings -> KDL config module (the big one, ~3.3k lines)
 - `kdl.nix`: Nix KDL DSL; `generate-docs.nix`/`generate-html-docs.nix`: docs.md generator
 - `parse-binds.nix` + `memo-binds.nix`: binds.rs -> doc/magic-leaf list (memoized, slow to eval)
-- `stylix.nix`: stylix.targets.europa; `shell.nix`+`justfile`+post-commit: docs regen workflow (devShells.maintenance)
+- `stylix.nix`: stylix.targets.tethum; `shell.nix`+`justfile`+post-commit: docs regen workflow (devShells.maintenance)
 
 ## Resources
-- resources/europa{.desktop,.service,-session,-shutdown.target,-portals.conf}: session/systemd/portal glue; XDG_CURRENT_DESKTOP=europa; config at ~/.config/europa/config.kdl
+- resources/tethum{.desktop,.service,-session,-shutdown.target,-portals.conf}: session/systemd/portal glue; XDG_CURRENT_DESKTOP=tethum; config at ~/.config/tethum/config.kdl
 
 ## Ocean (free canvas, 2026-10-18; supersedes the island model below)
 - `src/layout/ocean.rs`: `Ocean<W>` owns only `FreeSpace<W>`; `Camera { pan, zoom }` is the
@@ -40,7 +40,7 @@
   that padding, then behind the bar, as it gets bigger (`Monitor::follow_origin`).
 - Ties (`src/layout/ties.rs`, `Layout.ties`): pairs of free windows joined by a spring, arranged
   by a small physics simulation stepped in `advance_animations`; `toggle-window-tie` picks them
-  through `input/tie_grab.rs`, and `Europa::tie_line_elements` draws them with
+  through `input/tie_grab.rs`, and `Tethum::tie_line_elements` draws them with
   `render_helpers/line.rs`.
 - Fullscreen and maximized free windows stay that way through a drag; the restore position is
   kept as an offset from the spot they went fullscreen/maximized at

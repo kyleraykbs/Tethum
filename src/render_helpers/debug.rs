@@ -4,11 +4,11 @@ use smithay::backend::renderer::utils::CommitCounter;
 use smithay::backend::renderer::Color32F;
 use smithay::utils::Scale;
 
-use super::renderer::EuropaRenderer;
+use super::renderer::TethumRenderer;
 use super::solid_color::SolidColorRenderElement;
-use crate::europa::OutputRenderElements;
+use crate::tethum::OutputRenderElements;
 
-pub fn push_opaque_regions<R: EuropaRenderer>(
+pub fn push_opaque_regions<R: TethumRenderer>(
     elem: &OutputRenderElements<R>,
     scale: Scale<f64>,
     push: &mut dyn FnMut(OutputRenderElements<R>),
@@ -50,7 +50,7 @@ pub fn push_opaque_regions<R: EuropaRenderer>(
     }
 }
 
-pub fn draw_damage<R: EuropaRenderer>(
+pub fn draw_damage<R: TethumRenderer>(
     damage_tracker: &mut OutputDamageTracker,
     elements: &mut Vec<OutputRenderElements<R>>,
 ) {

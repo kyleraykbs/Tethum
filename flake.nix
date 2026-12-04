@@ -1,6 +1,6 @@
 # This flake file is community maintained
 {
-  description = "Europa: A scrollable-tiling Wayland compositor.";
+  description = "Tethum: A scrollable-tiling Wayland compositor.";
 
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixpkgs-unstable";
@@ -63,7 +63,7 @@
 
       revision = self.shortRev or self.dirtyShortRev or "unknown";
 
-      europa-package =
+      tethum-package =
         {
           lib,
           cairo,
@@ -90,16 +90,16 @@
         }:
 
         rustPlatform.buildRustPackage {
-          pname = "europa";
+          pname = "tethum";
           version = revision;
 
           src = lib.fileset.toSource {
             root = ./.;
             fileset = lib.fileset.unions [
-              ./europa-config
-              ./europa-ipc
-              ./europa-portal-picker
-              ./europa-visual-tests
+              ./tethum-config
+              ./tethum-ipc
+              ./tethum-portal-picker
+              ./tethum-visual-tests
               ./resources
               ./src
               ./Cargo.toml
@@ -109,9 +109,9 @@
           };
 
           postPatch = ''
-            patchShebangs resources/europa-session
-            substituteInPlace resources/europa.service \
-              --replace-fail 'ExecStart=europa' "ExecStart=$out/bin/europa"
+            patchShebangs resources/tethum-session
+            substituteInPlace resources/tethum.service \
+              --replace-fail 'ExecStart=tethum' "ExecStart=$out/bin/tethum"
           '';
 
           cargoLock = {
@@ -159,13 +159,13 @@
             ++ lib.optional withSystemd "systemd";
           buildNoDefaultFeatures = true;
 
-          # Also build the screencast picker (a workspace member, not a dependency of europa);
-          # europa-visual-tests is left out, it is a GTK app that lives on its own.
-          cargoBuildFlags = [ "-p" "europa" "-p" "europa-portal-picker" ];
+          # Also build the screencast picker (a workspace member, not a dependency of tethum);
+          # tethum-visual-tests is left out, it is a GTK app that lives on its own.
+          cargoBuildFlags = [ "-p" "tethum" "-p" "tethum-portal-picker" ];
 
           # ever since this commit:
           # https://github.com/niri-wm/niri/commit/771ea1e81557ffe7af9cbdbec161601575b64d81
-          # europa now runs an actual instance of the real compositor (with a mock backend) during tests
+          # tethum now runs an actual instance of the real compositor (with a mock backend) during tests
           # and thus creates a real socket file in the runtime dir.
           # this is fine for our build, we just need to make sure it has a directory to write to.
           preCheck = ''
@@ -180,28 +180,28 @@
 
           postInstall =
             ''
-              installShellCompletion --cmd europa \
-                --bash <($out/bin/europa completions bash) \
-                --fish <($out/bin/europa completions fish) \
-                --nushell <($out/bin/europa completions nushell) \
-                --zsh <($out/bin/europa completions zsh)
+              installShellCompletion --cmd tethum \
+                --bash <($out/bin/tethum completions bash) \
+                --fish <($out/bin/tethum completions fish) \
+                --nushell <($out/bin/tethum completions nushell) \
+                --zsh <($out/bin/tethum completions zsh)
 
-              install -Dm644 resources/europa.desktop -t $out/share/wayland-sessions
-              install -Dm644 resources/europa-portals.conf -t $out/share/xdg-desktop-portal
-              install -Dm644 resources/europa.portal \
+              install -Dm644 resources/tethum.desktop -t $out/share/wayland-sessions
+              install -Dm644 resources/tethum-portals.conf -t $out/share/xdg-desktop-portal
+              install -Dm644 resources/tethum.portal \
                 -t $out/share/xdg-desktop-portal/portals
               # The build hook passes --target, so the binary lands under a triple directory.
-              picker="$(find "''${CARGO_TARGET_DIR:-target}" -name europa-portal-picker -type f | head -n1)"
-              install -Dm755 "$picker" $out/bin/europa-portal-picker
-              install -Dm644 resources/org.freedesktop.impl.portal.desktop.europa.service \
+              picker="$(find "''${CARGO_TARGET_DIR:-target}" -name tethum-portal-picker -type f | head -n1)"
+              install -Dm755 "$picker" $out/bin/tethum-portal-picker
+              install -Dm644 resources/org.freedesktop.impl.portal.desktop.tethum.service \
                 -t $out/share/dbus-1/services
               substituteInPlace \
-                $out/share/dbus-1/services/org.freedesktop.impl.portal.desktop.europa.service \
-                --replace-fail 'Exec=europa-portal-picker' "Exec=$out/bin/europa-portal-picker"
+                $out/share/dbus-1/services/org.freedesktop.impl.portal.desktop.tethum.service \
+                --replace-fail 'Exec=tethum-portal-picker' "Exec=$out/bin/tethum-portal-picker"
             ''
             + lib.optionalString withSystemd ''
-              install -Dm755 resources/europa-session $out/bin/europa-session
-              install -Dm644 resources/europa{.service,-session.target,-shutdown.target} -t $out/lib/systemd/user
+              install -Dm755 resources/tethum-session $out/bin/tethum-session
+              install -Dm644 resources/tethum{.service,-session.target,-shutdown.target} -t $out/lib/systemd/user
             '';
 
           env = {
@@ -215,18 +215,18 @@
                 "-Wl,--pop-state"
               ]
             );
-            EUROPA_BUILD_COMMIT = revision;
+            TETHUM_BUILD_COMMIT = revision;
           };
 
           passthru = {
-            providedSessions = [ "europa" ];
+            providedSessions = [ "tethum" ];
           };
 
           meta = {
             description = "Scrollable-tiling Wayland compositor";
             homepage = "https://github.com/niri-wm/niri";
             license = lib.licenses.gpl3Only;
-            mainProgram = "europa";
+            mainProgram = "tethum";
             platforms = lib.platforms.linux;
           };
         };
@@ -302,12 +302,12 @@
             buildInputs = [ package ];
           }
           ''
-            europa validate -c $configPath
+            tethum validate -c $configPath
             cp $configPath $out
           '';
 
       make-package-set = pkgs: {
-        europa = pkgs.callPackage europa-package { };
+        tethum = pkgs.callPackage tethum-package { };
         xwayland-satellite-stable = pkgs.callPackage make-xwayland-satellite {
           src = inputs.xwayland-satellite-stable;
         };
@@ -318,7 +318,7 @@
 
       cached-packages-for =
         system:
-        nixpkgs.legacyPackages.${system}.runCommand "all-europa-flake-packages" { } (
+        nixpkgs.legacyPackages.${system}.runCommand "all-tethum-flake-packages" { } (
           ''
             mkdir $out
           ''
@@ -344,12 +344,12 @@
           docs-markdown = docs.make-docs (settings.fake-docs { inherit fmt-date fmt-time; });
           docs-html = html-docs.make-docs (settings.type-with html-docs.settings-fmt);
           settings-module = settings.module;
-          memo-binds = nixpkgs.lib.pipe (binds "${self}/europa-config/src/binds.rs") [
+          memo-binds = nixpkgs.lib.pipe (binds "${self}/tethum-config/src/binds.rs") [
             (map (bind: "  \"${bind.name}\""))
             (builtins.concatStringsSep "\n")
             (memo'd: ''
               # This is a generated file.
-              # It caches the output of `parse-binds.nix` for europa.
+              # It caches the output of `parse-binds.nix` for tethum.
               # That script is slow and also now exceeds the default call depth limit.
               # So, we memoize it here. It doesn't change anyway.
               [
@@ -381,7 +381,7 @@
         in
         {
           # We use the debug build here to save a bit of time
-          inherit (self.packages.${system}) europa-debug;
+          inherit (self.packages.${system}) tethum-debug;
 
           empty-config-valid =
             let
@@ -389,18 +389,18 @@
                 modules = [
                   settings.module
                   {
-                    config.programs.europa.settings = { };
+                    config.programs.tethum.settings = { };
                   }
                 ];
               };
             in
-            validated-config-for nixpkgsFor.${system} self.packages.${system}.europa
-              eval.config.programs.europa.finalConfig;
+            validated-config-for nixpkgsFor.${system} self.packages.${system}.tethum
+              eval.config.programs.tethum.finalConfig;
 
           nixos-unstable = test-nixos-for nixpkgs [
-            self.nixosModules.europa
+            self.nixosModules.tethum
             {
-              programs.europa.enable = true;
+              programs.tethum.enable = true;
             }
           ];
 
@@ -413,7 +413,7 @@
         let
           pkgs = nixpkgsFor.${system};
           rustfmt' = pkgs.rustfmt.override { asNightly = true; };
-          inherit (self.packages.${system}) europa;
+          inherit (self.packages.${system}) tethum;
         in
         {
           default = pkgs.mkShell {
@@ -430,11 +430,11 @@
             nativeBuildInputs = [
               pkgs.rustPlatform.bindgenHook
               pkgs.pkg-config
-              pkgs.wrapGAppsHook4 # For `europa-visual-tests`
+              pkgs.wrapGAppsHook4 # For `tethum-visual-tests`
             ];
 
-            buildInputs = europa.buildInputs ++ [
-              pkgs.libadwaita # For `europa-visual-tests`
+            buildInputs = tethum.buildInputs ++ [
+              pkgs.libadwaita # For `tethum-visual-tests`
             ];
 
             env = {
@@ -443,7 +443,7 @@
               # in the package expression
               #
               # This should only be set with `RUSTFLAGS="$RUSTFLAGS -C your-flags"`
-              RUSTFLAGS = europa.RUSTFLAGS;
+              RUSTFLAGS = tethum.RUSTFLAGS;
             };
           };
 
@@ -461,7 +461,7 @@
         system:
         let
           set = make-package-set nixpkgsFor.${system};
-          inherit (set) europa;
+          inherit (set) tethum;
         in
         set
         // {
@@ -469,8 +469,8 @@
           #
           # It is primarily to help with quickly iterating on
           # changes made to the above expression - though it is
-          # also not stripped in order to better debug europa itself
-          europa-debug = europa.overrideAttrs (
+          # also not stripped in order to better debug tethum itself
+          tethum-debug = tethum.overrideAttrs (
             newAttrs: oldAttrs: {
               pname = oldAttrs.pname + "-debug";
 
@@ -481,7 +481,7 @@
             }
           );
 
-          default = europa;
+          default = tethum;
         }
       );
 
@@ -492,13 +492,13 @@
           program = nixpkgs.lib.getExe package;
         }) (make-package-set nixpkgsFor.${system}))
         // {
-          default = self.apps.${system}.europa;
+          default = self.apps.${system}.tethum;
         }
       );
 
       overlays = {
-        default = self.overlays.europa;
-        europa = final: _: make-package-set final;
+        default = self.overlays.tethum;
+        tethum = final: _: make-package-set final;
       };
 
       homeModules = {
@@ -509,22 +509,22 @@
             ...
           }:
           let
-            cfg = config.programs.europa;
+            cfg = config.programs.tethum;
           in
           {
             imports = [
               settings.module
             ];
 
-            options.programs.europa = {
+            options.programs.tethum = {
               package = nixpkgs.lib.mkOption {
                 type = nixpkgs.lib.types.package;
-                default = (make-package-set pkgs).europa;
-                description = "The europa package to use.";
+                default = (make-package-set pkgs).tethum;
+                description = "The tethum package to use.";
               };
             };
 
-            config.lib.europa = {
+            config.lib.tethum = {
               actions = nixpkgs.lib.mergeAttrsList (
                 map (name: {
                   ${name} = kdl.magic-leaf name;
@@ -532,30 +532,30 @@
               );
             };
 
-            config.xdg.configFile.europa-config = {
+            config.xdg.configFile.tethum-config = {
               enable = cfg.finalConfig != null;
-              target = "europa/config.kdl";
+              target = "tethum/config.kdl";
               source = validated-config-for pkgs cfg.package cfg.finalConfig;
             };
           };
 
         stylix = stylix-module;
 
-        europa =
+        tethum =
           {
             config,
             pkgs,
             ...
           }:
           let
-            cfg = config.programs.europa;
+            cfg = config.programs.tethum;
           in
           {
             imports = [
               self.homeModules.config
             ];
-            options.programs.europa = {
-              enable = nixpkgs.lib.mkEnableOption "europa";
+            options.programs.tethum = {
+              enable = nixpkgs.lib.mkEnableOption "tethum";
             };
 
             config = nixpkgs.lib.mkIf cfg.enable {
@@ -576,7 +576,7 @@
           };
       };
 
-      nixosModules.europa =
+      nixosModules.tethum =
         {
           config,
           options,
@@ -584,24 +584,24 @@
           ...
         }:
         let
-          cfg = config.programs.europa;
+          cfg = config.programs.tethum;
         in
         {
-          options.programs.europa = {
-            enable = nixpkgs.lib.mkEnableOption "europa";
+          options.programs.tethum = {
+            enable = nixpkgs.lib.mkEnableOption "tethum";
             package = nixpkgs.lib.mkOption {
               type = nixpkgs.lib.types.package;
-              default = (make-package-set pkgs).europa;
-              description = "The europa package to use.";
+              default = (make-package-set pkgs).tethum;
+              description = "The tethum package to use.";
             };
           };
 
-          options.europa-flake.cache.enable = nixpkgs.lib.mkEnableOption "the niri binary cache" // {
+          options.tethum-flake.cache.enable = nixpkgs.lib.mkEnableOption "the niri binary cache" // {
             default = true;
           };
 
           config = nixpkgs.lib.mkMerge [
-            (nixpkgs.lib.mkIf config.europa-flake.cache.enable {
+            (nixpkgs.lib.mkIf config.tethum-flake.cache.enable {
               nix.settings = {
                 substituters = [ "https://niri.cachix.org" ];
                 trusted-public-keys = [ "niri.cachix.org-1:Wv0OmO7PsuocRKzfDoJ3mulSl7Z6oezYhGhR+3W2964=" ];
@@ -636,9 +636,9 @@
 
               security.polkit.enable = true;
               services.gnome.gnome-keyring.enable = true;
-              systemd.user.services.europa-flake-polkit = {
-                description = "PolicyKit Authentication Agent provided by europa-flake";
-                wantedBy = [ "europa.service" ];
+              systemd.user.services.tethum-flake-polkit = {
+                description = "PolicyKit Authentication Agent provided by tethum-flake";
+                wantedBy = [ "tethum.service" ];
                 after = [ "graphical-session.target" ];
                 partOf = [ "graphical-session.target" ];
                 serviceConfig = {
@@ -657,7 +657,7 @@
             (nixpkgs.lib.optionalAttrs (options ? home-manager) {
               home-manager.sharedModules = [
                 self.homeModules.config
-                { programs.europa.package = nixpkgs.lib.mkForce cfg.package; }
+                { programs.tethum.package = nixpkgs.lib.mkForce cfg.package; }
               ]
               ++ nixpkgs.lib.optionals (options ? stylix) [ self.homeModules.stylix ];
             })

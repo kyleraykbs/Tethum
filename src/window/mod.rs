@@ -1,12 +1,12 @@
 use std::cmp::{max, min};
 
-use europa_config::utils::MergeWith as _;
-use europa_config::window_rule::{Match, OnXdgActivate, WindowRule};
-use europa_config::{
+use tethum_config::utils::MergeWith as _;
+use tethum_config::window_rule::{Match, OnXdgActivate, WindowRule};
+use tethum_config::{
     BackgroundEffect, BlockOutFrom, BorderRule, CornerRadius, FloatingPosition, PresetSize,
     ResolvedPopupsRules, ShadowRule, TabIndicatorRule,
 };
-use europa_ipc::ColumnDisplay;
+use tethum_ipc::ColumnDisplay;
 use smithay::reexports::wayland_protocols::xdg::shell::server::xdg_toplevel;
 use smithay::utils::{Logical, Size};
 use smithay::wayland::compositor::with_states;

@@ -1,7 +1,7 @@
 use std::fmt::Write as _;
 
 use insta::assert_snapshot;
-use europa_config::animations::{Curve, EasingParams, Kind};
+use tethum_config::animations::{Curve, EasingParams, Kind};
 
 use super::*;
 
@@ -28,7 +28,7 @@ fn make_options() -> Options {
     });
 
     let mut options = Options {
-        layout: europa_config::Layout {
+        layout: tethum_config::Layout {
             gaps: 0.0,
             ..Default::default()
         },

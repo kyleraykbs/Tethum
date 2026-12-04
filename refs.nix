@@ -1,10 +1,10 @@
 # This file is generated automatically by fetch-refs.nix
 # Do not edit it manually, your changes will be lost.
 #
-# Both europa and xwayland-satellite are listed.
+# Both tethum and xwayland-satellite are listed.
 # This is because commit hashes are globally unique.
 {
-  # europa
+  # tethum
   "dd967554d10ea289ef480b142953f9a3d44fe4cf" = "v0.1.0";
   "69e7afc538eecdbb0d34a24147f12d671e48ab51" = "v0.1.0-alpha.1";
   "57f267454fa0c746707c430baa1fbd12124f636c" = "v0.1.0-alpha.2";

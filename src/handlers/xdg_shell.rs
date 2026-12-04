@@ -1,7 +1,7 @@
 use std::cell::Cell;
 
 use calloop::Interest;
-use europa_config::PresetSize;
+use tethum_config::PresetSize;
 use smithay::backend::input::InputTime;
 use smithay::desktop::{
     find_popup_root_surface, get_popup_toplevel_coords, layer_map_for_output, utils, LayerSurface,
@@ -40,7 +40,7 @@ use crate::input::move_grab::MoveGrab;
 use crate::input::resize_grab::ResizeGrab;
 use crate::input::{AnyStartData, DOUBLE_CLICK_TIME};
 use crate::layout::ActivateWindow;
-use crate::europa::{CastTarget, PopupGrabState, State};
+use crate::tethum::{CastTarget, PopupGrabState, State};
 use crate::utils::transaction::Transaction;
 use crate::utils::{
     get_monotonic_time, output_matches_name, send_scale_transform, update_tiled_state, ResizeEdge,
@@ -49,13 +49,13 @@ use crate::window::{InitialConfigureState, ResolvedWindowRules, Unmapped, Window
 
 impl XdgShellHandler for State {
     fn xdg_shell_state(&mut self) -> &mut XdgShellState {
-        &mut self.europa.xdg_shell_state
+        &mut self.tethum.xdg_shell_state
     }
 
     fn new_toplevel(&mut self, surface: ToplevelSurface) {
         let wl_surface = surface.wl_surface().clone();
         let unmapped = Unmapped::new(Window::new_wayland_window(surface));
-        let existing = self.europa.unmapped_windows.insert(wl_surface, unmapped);
+        let existing = self.tethum.unmapped_windows.insert(wl_surface, unmapped);
         assert!(existing.is_none());
     }
 
@@ -63,7 +63,7 @@ impl XdgShellHandler for State {
         let popup = PopupKind::Xdg(surface);
         self.unconstrain_popup(&popup);
 
-        if let Err(err) = self.europa.popups.track_popup(popup) {
+        if let Err(err) = self.tethum.popups.track_popup(popup) {
             warn!("error tracking popup: {err:?}");
         }
     }
@@ -74,7 +74,7 @@ impl XdgShellHandler for State {
         let mut grab_start_data = None;
 
         // See if this comes from a pointer grab.
-        let pointer = self.europa.seat.get_pointer().unwrap();
+        let pointer = self.tethum.seat.get_pointer().unwrap();
         pointer.with_grab(|grab_serial, grab| {
             if grab_serial == serial {
                 let start_data = grab.start_data();
@@ -93,7 +93,7 @@ impl XdgShellHandler for State {
         });
 
         // See if this comes from a touch grab.
-        if let Some(touch) = self.europa.seat.get_touch() {
+        if let Some(touch) = self.tethum.seat.get_touch() {
             touch.with_grab(|grab_serial, grab| {
                 if grab_serial == serial {
                     let start_data = grab.start_data();
@@ -114,7 +114,7 @@ impl XdgShellHandler for State {
 
         // See if this comes from a tablet tool grab.
         let mut tablet_tool = None;
-        let tools = self.europa.seat.tablet_seat().get_tools();
+        let tools = self.tethum.seat.tablet_seat().get_tools();
         for tool in tools.values() {
             let found = tool.with_grab(|grab_serial, grab| {
                 if grab_serial == serial {
@@ -145,7 +145,7 @@ impl XdgShellHandler for State {
             return;
         };
 
-        let Some((mapped, output)) = self.europa.layout.find_window_and_output(wl_surface) else {
+        let Some((mapped, output)) = self.tethum.layout.find_window_and_output(wl_surface) else {
             return;
         };
 
@@ -163,7 +163,7 @@ impl XdgShellHandler for State {
                 }
             }
             AnyStartData::Touch(_) => {
-                let touch = self.europa.seat.get_touch().unwrap();
+                let touch = self.tethum.seat.get_touch().unwrap();
                 if let Some(grab) = MoveGrab::new(self, start_data, window.clone(), true, None) {
                     touch.set_grab(self, grab, serial);
                 }
@@ -178,7 +178,7 @@ impl XdgShellHandler for State {
             }
         }
 
-        self.europa.queue_redraw(&output);
+        self.tethum.queue_redraw(&output);
     }
 
     fn resize_request(
@@ -193,7 +193,7 @@ impl XdgShellHandler for State {
         let mut grab_start_data = None;
 
         // See if this comes from a pointer grab.
-        let pointer = self.europa.seat.get_pointer().unwrap();
+        let pointer = self.tethum.seat.get_pointer().unwrap();
         if pointer.has_grab(serial) {
             if let Some(start_data) = pointer.grab_start_data() {
                 if let Some((focus, _)) = &start_data.focus {
@@ -205,7 +205,7 @@ impl XdgShellHandler for State {
         }
 
         // See if this comes from a touch grab.
-        if let Some(touch) = self.europa.seat.get_touch() {
+        if let Some(touch) = self.tethum.seat.get_touch() {
             if touch.has_grab(serial) {
                 if let Some(start_data) = touch.grab_start_data() {
                     if let Some((focus, _)) = &start_data.focus {
@@ -219,7 +219,7 @@ impl XdgShellHandler for State {
 
         // See if this comes from a tablet tool grab.
         let mut tablet_tool = None;
-        let tools = self.europa.seat.tablet_seat().get_tools();
+        let tools = self.tethum.seat.tablet_seat().get_tools();
         'outer: for tool in tools.values() {
             if tool.has_grab(serial) {
                 if let Some(start_data) = tool.grab_start_data() {
@@ -238,7 +238,7 @@ impl XdgShellHandler for State {
             return;
         };
 
-        let Some((mapped, _)) = self.europa.layout.find_window_and_output(wl_surface) else {
+        let Some((mapped, _)) = self.tethum.layout.find_window_and_output(wl_surface) else {
             return;
         };
 
@@ -266,22 +266,22 @@ impl XdgShellHandler for State {
                 let intersection = edges.intersection(last_edges);
                 if intersection.intersects(ResizeEdge::LEFT_RIGHT) {
                     // FIXME: don't activate once we can pass specific windows to actions.
-                    self.europa.layout.activate_window(&window);
-                    self.europa.layer_shell_on_demand_focus = None;
-                    self.europa.layout.toggle_full_width();
+                    self.tethum.layout.activate_window(&window);
+                    self.tethum.layer_shell_on_demand_focus = None;
+                    self.tethum.layout.toggle_full_width();
                 }
                 if intersection.intersects(ResizeEdge::TOP_BOTTOM) {
-                    self.europa.layer_shell_on_demand_focus = None;
-                    self.europa.layout.reset_window_height(Some(&window));
+                    self.tethum.layer_shell_on_demand_focus = None;
+                    self.tethum.layout.reset_window_height(Some(&window));
                 }
                 // FIXME: granular.
-                self.europa.queue_redraw_all();
+                self.tethum.queue_redraw_all();
                 return;
             }
         }
 
         if !self
-            .europa
+            .tethum
             .layout
             .interactive_resize_begin(window.clone(), edges)
         {
@@ -294,7 +294,7 @@ impl XdgShellHandler for State {
                 pointer.set_grab(self, grab, serial, Focus::Clear);
             }
             AnyStartData::Touch(_) => {
-                let touch = self.europa.seat.get_touch().unwrap();
+                let touch = self.tethum.seat.get_touch().unwrap();
                 let grab = ResizeGrab::new(start_data, window);
                 touch.set_grab(self, grab, serial);
             }
@@ -333,21 +333,21 @@ impl XdgShellHandler for State {
         // We need to hand out the grab in a way consistent with what update_keyboard_focus()
         // thinks the current focus is, otherwise it will desync and cause weird issues with
         // keyboard focus being at the wrong place.
-        if self.europa.exit_confirm_dialog.is_open() {
+        if self.tethum.exit_confirm_dialog.is_open() {
             trace!("ignoring popup grab because the exit confirm dialog is open");
             let _ = PopupManager::dismiss_popup(&root, &popup);
             return;
-        } else if self.europa.is_locked() {
-            if Some(&root) != self.europa.lock_surface_focus().as_ref() {
+        } else if self.tethum.is_locked() {
+            if Some(&root) != self.tethum.lock_surface_focus().as_ref() {
                 trace!("ignoring popup grab because the session is locked");
                 let _ = PopupManager::dismiss_popup(&root, &popup);
                 return;
             }
-        } else if self.europa.screenshot_ui.is_open() {
+        } else if self.tethum.screenshot_ui.is_open() {
             trace!("ignoring popup grab because the screenshot UI is open");
             let _ = PopupManager::dismiss_popup(&root, &popup);
             return;
-        } else if let Some(output) = self.europa.layout.active_output() {
+        } else if let Some(output) = self.tethum.layout.active_output() {
             let layers = layer_map_for_output(output);
 
             // FIXME: somewhere here we probably need to check is_overview_open to match the logic
@@ -356,7 +356,7 @@ impl XdgShellHandler for State {
             if let Some(layer) = layers.layer_for_surface(&root, WindowSurfaceType::TOPLEVEL) {
                 // This is a grab for a layer surface.
 
-                if let Some(mapped) = self.europa.mapped_layer_surfaces.get(layer) {
+                if let Some(mapped) = self.tethum.mapped_layer_surfaces.get(layer) {
                     if mapped.place_within_backdrop() {
                         trace!("ignoring popup grab for a layer surface within overview backdrop");
                         let _ = PopupManager::dismiss_popup(&root, &popup);
@@ -370,8 +370,8 @@ impl XdgShellHandler for State {
                 if layers.layers_on(Layer::Overlay).any(|l| {
                     (l.cached_state().keyboard_interactivity
                         == wlr_layer::KeyboardInteractivity::Exclusive
-                        || Some(l) == self.europa.layer_shell_on_demand_focus.as_ref())
-                        && self.europa.mapped_layer_surfaces.contains_key(l)
+                        || Some(l) == self.tethum.layer_shell_on_demand_focus.as_ref())
+                        && self.tethum.mapped_layer_surfaces.contains_key(l)
                 }) {
                     trace!("ignoring toplevel popup grab because the overlay layer has focus");
                     let _ = PopupManager::dismiss_popup(&root, &popup);
@@ -383,8 +383,8 @@ impl XdgShellHandler for State {
                 if layers.layers_on(Layer::Top).any(|l| {
                         (l.cached_state().keyboard_interactivity
                             == wlr_layer::KeyboardInteractivity::Exclusive
-                            || Some(l) == self.europa.layer_shell_on_demand_focus.as_ref())
-                            && self.europa.mapped_layer_surfaces.contains_key(l)
+                            || Some(l) == self.tethum.layer_shell_on_demand_focus.as_ref())
+                            && self.tethum.mapped_layer_surfaces.contains_key(l)
                     })
                 {
                     trace!("ignoring toplevel popup grab because the top layer has focus");
@@ -392,7 +392,7 @@ impl XdgShellHandler for State {
                     return;
                 }
 
-                let layout_focus = self.europa.layout.focus();
+                let layout_focus = self.tethum.layout.focus();
                 if Some(&root) != layout_focus.map(|win| win.toplevel().wl_surface()) {
                     trace!("ignoring toplevel popup grab because another window has focus");
                     let _ = PopupManager::dismiss_popup(&root, &popup);
@@ -405,9 +405,9 @@ impl XdgShellHandler for State {
             return;
         }
 
-        let seat = &self.europa.seat;
+        let seat = &self.tethum.seat;
         let mut grab = match self
-            .europa
+            .tethum
             .popups
             .grab_popup(root.clone(), popup, seat, serial)
         {
@@ -427,9 +427,9 @@ impl XdgShellHandler for State {
         //
         // The second check is for layer surfaces that can't receive keyboard focus, without it
         // popups don't work properly in Waybar (GTK 3).
-        let can_receive_keyboard_focus = !self.europa.seat.input_method().keyboard_grabbed()
+        let can_receive_keyboard_focus = !self.tethum.seat.input_method().keyboard_grabbed()
             && self
-                .europa
+                .tethum
                 .layout
                 .active_output()
                 .and_then(|output| {
@@ -456,7 +456,7 @@ impl XdgShellHandler for State {
             keyboard.set_grab(self, PopupKeyboardGrab::new(&grab), serial);
         }
         pointer.set_grab(self, PopupPointerGrab::new(&grab), serial, Focus::Keep);
-        self.europa.popup_grab = Some(PopupGrabState {
+        self.tethum.popup_grab = Some(PopupGrabState {
             root,
             grab,
             has_keyboard_grab: can_receive_keyboard_focus,
@@ -465,7 +465,7 @@ impl XdgShellHandler for State {
 
     fn maximize_request(&mut self, toplevel: ToplevelSurface) {
         if let Some((mapped, _)) = self
-            .europa
+            .tethum
             .layout
             .find_window_and_output_mut(toplevel.wl_surface())
         {
@@ -474,8 +474,8 @@ impl XdgShellHandler for State {
             mapped.set_needs_configure();
 
             let window = mapped.window.clone();
-            self.europa.layout.set_maximized(&window, true);
-        } else if let Some(unmapped) = self.europa.unmapped_windows.get_mut(toplevel.wl_surface()) {
+            self.tethum.layout.set_maximized(&window, true);
+        } else if let Some(unmapped) = self.tethum.unmapped_windows.get_mut(toplevel.wl_surface()) {
             match &mut unmapped.state {
                 InitialConfigureState::NotConfigured {
                     wants_maximized, ..
@@ -494,20 +494,20 @@ impl XdgShellHandler for State {
                     // FIXME: deduplicate.
                     let mon = output
                         .as_ref()
-                        .and_then(|o| self.europa.layout.monitor_for_output(o))
+                        .and_then(|o| self.tethum.layout.monitor_for_output(o))
                         .map(|mon| (mon, false))
                         // If not, check if we have a parent with a monitor.
                         .or_else(|| {
                             toplevel
                                 .parent()
-                                .and_then(|parent| self.europa.layout.find_window_and_output(&parent))
+                                .and_then(|parent| self.tethum.layout.find_window_and_output(&parent))
                                 .and_then(|(_win, output)| output)
-                                .and_then(|o| self.europa.layout.monitor_for_output(o))
+                                .and_then(|o| self.tethum.layout.monitor_for_output(o))
                                 .map(|mon| (mon, true))
                         })
                         // If not, fall back to the active monitor.
                         .or_else(|| {
-                            self.europa
+                            self.tethum
                                 .layout
                                 .active_monitor_ref()
                                 .map(|mon| (mon, false))
@@ -518,7 +518,7 @@ impl XdgShellHandler for State {
                         .map(|(mon, _)| mon.output().clone());
                     let mon = mon.map(|(mon, _)| mon);
 
-                    if mon.is_some() || self.europa.layout.active_monitor_ref().is_some() {
+                    if mon.is_some() || self.tethum.layout.active_monitor_ref().is_some() {
                         // If the window is pending fullscreen, then this will do nothing. But
                         // that's expected: the window remains fullscreen, and we simply remember
                         // that it is now pending maximized.
@@ -529,7 +529,7 @@ impl XdgShellHandler for State {
                             }
                         });
                         let output = mon.map(|mon| mon.output().clone());
-                        self.europa.layout.configure_new_window(
+                        self.tethum.layout.configure_new_window(
                             &unmapped.window,
                             None,
                             None,
@@ -551,7 +551,7 @@ impl XdgShellHandler for State {
 
     fn unmaximize_request(&mut self, toplevel: ToplevelSurface) {
         if let Some((mapped, _)) = self
-            .europa
+            .tethum
             .layout
             .find_window_and_output_mut(toplevel.wl_surface())
         {
@@ -560,8 +560,8 @@ impl XdgShellHandler for State {
             mapped.set_needs_configure();
 
             let window = mapped.window.clone();
-            self.europa.layout.set_maximized(&window, false);
-        } else if let Some(unmapped) = self.europa.unmapped_windows.get_mut(toplevel.wl_surface()) {
+            self.tethum.layout.set_maximized(&window, false);
+        } else if let Some(unmapped) = self.tethum.unmapped_windows.get_mut(toplevel.wl_surface()) {
             match &mut unmapped.state {
                 InitialConfigureState::NotConfigured {
                     wants_maximized, ..
@@ -585,28 +585,28 @@ impl XdgShellHandler for State {
                     // FIXME: deduplicate.
                     let mon = workspace_name
                         .as_deref()
-                        .and_then(|name| self.europa.layout.monitor_for_workspace(name))
+                        .and_then(|name| self.tethum.layout.monitor_for_workspace(name))
                         .map(|mon| (mon, false));
 
                     let mon = mon.or_else(|| {
                         output
                             .as_ref()
-                            .and_then(|o| self.europa.layout.monitor_for_output(o))
+                            .and_then(|o| self.tethum.layout.monitor_for_output(o))
                             .map(|mon| (mon, false))
                             // If not, check if we have a parent with a monitor.
                             .or_else(|| {
                                 toplevel
                                     .parent()
                                     .and_then(|parent| {
-                                        self.europa.layout.find_window_and_output(&parent)
+                                        self.tethum.layout.find_window_and_output(&parent)
                                     })
                                     .and_then(|(_win, output)| output)
-                                    .and_then(|o| self.europa.layout.monitor_for_output(o))
+                                    .and_then(|o| self.tethum.layout.monitor_for_output(o))
                                     .map(|mon| (mon, true))
                             })
                             // If not, fall back to the active monitor.
                             .or_else(|| {
-                                self.europa
+                                self.tethum
                                     .layout
                                     .active_monitor_ref()
                                     .map(|mon| (mon, false))
@@ -618,7 +618,7 @@ impl XdgShellHandler for State {
                         .map(|(mon, _)| mon.output().clone());
                     let mon = mon.map(|(mon, _)| mon);
 
-                    if mon.is_some() || self.europa.layout.active_monitor_ref().is_some() {
+                    if mon.is_some() || self.tethum.layout.active_monitor_ref().is_some() {
                         // If the window is pending fullscreen, then this will do nothing since
                         // then the Maximized state is already unset. But that's expected: the
                         // window remains fullscreen, and we simply remember that it is no
@@ -644,7 +644,7 @@ impl XdgShellHandler for State {
                         let output = mon
                             .map(|mon| mon.output().clone())
                             .or_else(|| output.clone());
-                        self.europa.layout.configure_new_window(
+                        self.tethum.layout.configure_new_window(
                             &unmapped.window,
                             configure_width,
                             configure_height,
@@ -669,10 +669,10 @@ impl XdgShellHandler for State {
         toplevel: ToplevelSurface,
         wl_output: Option<wl_output::WlOutput>,
     ) {
-        let requested_output = wl_output.and_then(|o| self.europa.output_from_resource(&o));
+        let requested_output = wl_output.and_then(|o| self.tethum.output_from_resource(&o));
 
         if let Some((mapped, current_output)) = self
-            .europa
+            .tethum
             .layout
             .find_window_and_output_mut(toplevel.wl_surface())
         {
@@ -684,7 +684,7 @@ impl XdgShellHandler for State {
 
             if let Some(requested_output) = requested_output {
                 if Some(&requested_output) != current_output {
-                    self.europa.layout.move_to_output(
+                    self.tethum.layout.move_to_output(
                         Some(&window),
                         &requested_output,
                         None,
@@ -693,8 +693,8 @@ impl XdgShellHandler for State {
                 }
             }
 
-            self.europa.layout.set_fullscreen(&window, true);
-        } else if let Some(unmapped) = self.europa.unmapped_windows.get_mut(toplevel.wl_surface()) {
+            self.tethum.layout.set_fullscreen(&window, true);
+        } else if let Some(unmapped) = self.tethum.unmapped_windows.get_mut(toplevel.wl_surface()) {
             match &mut unmapped.state {
                 InitialConfigureState::NotConfigured {
                     wants_fullscreen, ..
@@ -710,20 +710,20 @@ impl XdgShellHandler for State {
                         .as_ref()
                         // If none requested, try currently configured output.
                         .or(output.as_ref())
-                        .and_then(|o| self.europa.layout.monitor_for_output(o))
+                        .and_then(|o| self.tethum.layout.monitor_for_output(o))
                         .map(|mon| (mon, false))
                         // If not, check if we have a parent with a monitor.
                         .or_else(|| {
                             toplevel
                                 .parent()
-                                .and_then(|parent| self.europa.layout.find_window_and_output(&parent))
+                                .and_then(|parent| self.tethum.layout.find_window_and_output(&parent))
                                 .and_then(|(_win, output)| output)
-                                .and_then(|o| self.europa.layout.monitor_for_output(o))
+                                .and_then(|o| self.tethum.layout.monitor_for_output(o))
                                 .map(|mon| (mon, true))
                         })
                         // If not, fall back to the active monitor.
                         .or_else(|| {
-                            self.europa
+                            self.tethum
                                 .layout
                                 .active_monitor_ref()
                                 .map(|mon| (mon, false))
@@ -734,13 +734,13 @@ impl XdgShellHandler for State {
                         .map(|(mon, _)| mon.output().clone());
                     let mon = mon.map(|(mon, _)| mon);
 
-                    if mon.is_some() || self.europa.layout.active_monitor_ref().is_some() {
+                    if mon.is_some() || self.tethum.layout.active_monitor_ref().is_some() {
                         toplevel.with_pending_state(|state| {
                             state.states.set(xdg_toplevel::State::Fullscreen);
                             state.states.unset(xdg_toplevel::State::Maximized);
                         });
                         let output = mon.map(|mon| mon.output().clone());
-                        self.europa.layout.configure_new_window(
+                        self.tethum.layout.configure_new_window(
                             &unmapped.window,
                             None,
                             None,
@@ -762,7 +762,7 @@ impl XdgShellHandler for State {
 
     fn unfullscreen_request(&mut self, toplevel: ToplevelSurface) {
         if let Some((mapped, _)) = self
-            .europa
+            .tethum
             .layout
             .find_window_and_output_mut(toplevel.wl_surface())
         {
@@ -771,8 +771,8 @@ impl XdgShellHandler for State {
             mapped.set_needs_configure();
 
             let window = mapped.window.clone();
-            self.europa.layout.set_fullscreen(&window, false);
-        } else if let Some(unmapped) = self.europa.unmapped_windows.get_mut(toplevel.wl_surface()) {
+            self.tethum.layout.set_fullscreen(&window, false);
+        } else if let Some(unmapped) = self.tethum.unmapped_windows.get_mut(toplevel.wl_surface()) {
             match &mut unmapped.state {
                 InitialConfigureState::NotConfigured {
                     wants_fullscreen, ..
@@ -796,28 +796,28 @@ impl XdgShellHandler for State {
                     // FIXME: deduplicate.
                     let mon = workspace_name
                         .as_deref()
-                        .and_then(|name| self.europa.layout.monitor_for_workspace(name))
+                        .and_then(|name| self.tethum.layout.monitor_for_workspace(name))
                         .map(|mon| (mon, false));
 
                     let mon = mon.or_else(|| {
                         output
                             .as_ref()
-                            .and_then(|o| self.europa.layout.monitor_for_output(o))
+                            .and_then(|o| self.tethum.layout.monitor_for_output(o))
                             .map(|mon| (mon, false))
                             // If not, check if we have a parent with a monitor.
                             .or_else(|| {
                                 toplevel
                                     .parent()
                                     .and_then(|parent| {
-                                        self.europa.layout.find_window_and_output(&parent)
+                                        self.tethum.layout.find_window_and_output(&parent)
                                     })
                                     .and_then(|(_win, output)| output)
-                                    .and_then(|o| self.europa.layout.monitor_for_output(o))
+                                    .and_then(|o| self.tethum.layout.monitor_for_output(o))
                                     .map(|mon| (mon, true))
                             })
                             // If not, fall back to the active monitor.
                             .or_else(|| {
-                                self.europa
+                                self.tethum
                                     .layout
                                     .active_monitor_ref()
                                     .map(|mon| (mon, false))
@@ -829,7 +829,7 @@ impl XdgShellHandler for State {
                         .map(|(mon, _)| mon.output().clone());
                     let mon = mon.map(|(mon, _)| mon);
 
-                    if mon.is_some() || self.europa.layout.active_monitor_ref().is_some() {
+                    if mon.is_some() || self.tethum.layout.active_monitor_ref().is_some() {
                         toplevel.with_pending_state(|state| {
                             state.states.unset(xdg_toplevel::State::Fullscreen);
 
@@ -854,7 +854,7 @@ impl XdgShellHandler for State {
                         let output = mon
                             .map(|mon| mon.output().clone())
                             .or_else(|| output.clone());
-                        self.europa.layout.configure_new_window(
+                        self.tethum.layout.configure_new_window(
                             &unmapped.window,
                             configure_width,
                             configure_height,
@@ -876,7 +876,7 @@ impl XdgShellHandler for State {
 
     fn toplevel_destroyed(&mut self, surface: ToplevelSurface) {
         if self
-            .europa
+            .tethum
             .unmapped_windows
             .remove(surface.wl_surface())
             .is_some()
@@ -886,7 +886,7 @@ impl XdgShellHandler for State {
         }
 
         let win_out = self
-            .europa
+            .tethum
             .layout
             .find_window_and_output(surface.wl_surface());
 
@@ -900,7 +900,7 @@ impl XdgShellHandler for State {
         let output = output.cloned();
 
         let id = mapped.id();
-        self.europa
+        self.tethum
             .stop_casts_for_target(CastTarget::Window { id: id.get() });
 
         self.store_unmap_snapshot(&window, output.as_ref());
@@ -908,16 +908,16 @@ impl XdgShellHandler for State {
         let transaction = Transaction::new();
         let blocker = transaction.blocker();
         self.backend.with_primary_renderer(|renderer| {
-            self.europa
+            self.tethum
                 .layout
                 .start_close_animation_for_window(renderer, &window, blocker);
         });
 
-        let active_window = self.europa.layout.focus().map(|m| &m.window);
+        let active_window = self.tethum.layout.focus().map(|m| &m.window);
         let was_active = active_window == Some(&window);
 
-        self.europa.window_mru_ui.remove_window(id);
-        self.europa.layout.remove_window(&window, transaction.clone());
+        self.tethum.window_mru_ui.remove_window(id);
+        self.tethum.layout.remove_window(&window, transaction.clone());
 
         let surface = surface.wl_surface();
         // This check is necessary because implicit resource destruction is done with
@@ -931,7 +931,7 @@ impl XdgShellHandler for State {
         // If this is the only instance, then this transaction will complete immediately, so no
         // need to set the timer.
         if !transaction.is_last() {
-            transaction.register_deadline_timer(&self.europa.event_loop);
+            transaction.register_deadline_timer(&self.tethum.event_loop);
         }
 
         if was_active {
@@ -939,8 +939,8 @@ impl XdgShellHandler for State {
         }
 
         if let Some(output) = output {
-            self.europa.queue_redraw(&output);
-            self.europa.queue_redraw_mru_output();
+            self.tethum.queue_redraw(&output);
+            self.tethum.queue_redraw_mru_output();
         }
     }
 
@@ -961,12 +961,12 @@ impl XdgShellHandler for State {
             return;
         };
 
-        if let Some((mapped, output)) = self.europa.layout.find_window_and_output_mut(&parent) {
+        if let Some((mapped, output)) = self.tethum.layout.find_window_and_output_mut(&parent) {
             let output = output.cloned();
             let window = mapped.window.clone();
-            if self.europa.layout.descendants_added(&window) {
+            if self.tethum.layout.descendants_added(&window) {
                 if let Some(output) = output {
-                    self.europa.queue_redraw(&output);
+                    self.tethum.queue_redraw(&output);
                 }
             }
         }
@@ -999,7 +999,7 @@ impl XdgDecorationHandler for State {
         if toplevel.is_initial_configure_sent() {
             // If this is a mapped window, flag it as needs configure to avoid duplicate configures.
             let surface = toplevel.wl_surface();
-            if let Some((mapped, _)) = self.europa.layout.find_window_and_output_mut(surface) {
+            if let Some((mapped, _)) = self.tethum.layout.find_window_and_output_mut(surface) {
                 mapped.set_needs_configure();
             } else {
                 toplevel.send_configure();
@@ -1018,7 +1018,7 @@ impl XdgDecorationHandler for State {
         if toplevel.is_initial_configure_sent() {
             // If this is a mapped window, flag it as needs configure to avoid duplicate configures.
             let surface = toplevel.wl_surface();
-            if let Some((mapped, _)) = self.europa.layout.find_window_and_output_mut(surface) {
+            if let Some((mapped, _)) = self.tethum.layout.find_window_and_output_mut(surface) {
                 mapped.set_needs_configure();
             } else {
                 toplevel.send_configure();
@@ -1041,7 +1041,7 @@ impl KdeDecorationsModeState {
 
 impl KdeDecorationHandler for State {
     fn kde_decoration_state(&self) -> &KdeDecorationState {
-        &self.europa.kde_decoration_state
+        &self.tethum.kde_decoration_state
     }
 
     fn request_mode(
@@ -1069,7 +1069,7 @@ impl KdeDecorationHandler for State {
 
 impl XdgForeignHandler for State {
     fn xdg_foreign_state(&mut self) -> &mut XdgForeignState {
-        &mut self.europa.xdg_foreign_state
+        &mut self.tethum.xdg_foreign_state
     }
 }
 
@@ -1079,18 +1079,18 @@ impl State {
 
         // Launcher-spawned apps should appear on the camera being looked at rather than on
         // whichever one last took keyboard focus. Resolved before the unmapped borrow below.
-        let cursor_output = self.europa.output_under_cursor();
+        let cursor_output = self.tethum.output_under_cursor();
 
-        let Some(unmapped) = self.europa.unmapped_windows.get_mut(toplevel.wl_surface()) else {
+        let Some(unmapped) = self.tethum.unmapped_windows.get_mut(toplevel.wl_surface()) else {
             error!("window must be present in unmapped_windows in send_initial_configure()");
             return;
         };
 
-        let config = self.europa.config.borrow();
+        let config = self.tethum.config.borrow();
         let rules = ResolvedWindowRules::compute(
             &config.window_rules,
             WindowRef::Unmapped(unmapped),
-            self.europa.is_at_startup,
+            self.tethum.is_at_startup,
         );
 
         let Unmapped { window, state, .. } = unmapped;
@@ -1108,7 +1108,7 @@ impl State {
         let mon = rules
             .open_on_workspace
             .as_deref()
-            .and_then(|name| self.europa.layout.monitor_for_workspace(name));
+            .and_then(|name| self.tethum.layout.monitor_for_workspace(name));
 
         // If not, check if we had an output set in the window rules.
         let mon = mon.or_else(|| {
@@ -1116,12 +1116,12 @@ impl State {
                 .open_on_output
                 .as_deref()
                 .and_then(|name| {
-                    self.europa
+                    self.tethum
                         .global_space
                         .outputs()
                         .find(|output| output_matches_name(output, name))
                 })
-                .and_then(|o| self.europa.layout.monitor_for_output(o))
+                .and_then(|o| self.tethum.layout.monitor_for_output(o))
         });
 
         // If not, check if the window requested one for fullscreen.
@@ -1130,16 +1130,16 @@ impl State {
                 .as_ref()
                 .and_then(|x| x.as_ref())
                 // The monitor might not exist if the output was disconnected.
-                .and_then(|o| self.europa.layout.monitor_for_output(o))
+                .and_then(|o| self.tethum.layout.monitor_for_output(o))
         });
 
         // If not, check if this is a dialog with a parent, to place it next to the parent.
         let mon = mon.map(|mon| (mon, false)).or_else(|| {
             toplevel
                 .parent()
-                .and_then(|parent| self.europa.layout.find_window_and_output(&parent))
+                .and_then(|parent| self.tethum.layout.find_window_and_output(&parent))
                 .and_then(|(_win, output)| output)
-                .and_then(|o| self.europa.layout.monitor_for_output(o))
+                .and_then(|o| self.tethum.layout.monitor_for_output(o))
                 .map(|mon| (mon, true))
         });
 
@@ -1147,13 +1147,13 @@ impl State {
         let mon = mon.or_else(|| {
             cursor_output
                 .as_ref()
-                .and_then(|output| self.europa.layout.monitor_for_output(output))
+                .and_then(|output| self.tethum.layout.monitor_for_output(output))
                 .map(|mon| (mon, false))
         });
 
         // If not, use the active monitor.
         let mon = mon.or_else(|| {
-            self.europa
+            self.tethum
                 .layout
                 .active_monitor_ref()
                 .map(|mon| (mon, false))
@@ -1175,7 +1175,7 @@ impl State {
 
         // Tell the surface the preferred size and bounds for its likely output.
         // Free canvas: no named workspaces; every window opens free.
-        let have_view = mon.is_some() || self.europa.layout.active_monitor_ref().is_some();
+        let have_view = mon.is_some() || self.tethum.layout.active_monitor_ref().is_some();
 
         let mut is_pending_maximized = false;
         if have_view {
@@ -1195,10 +1195,10 @@ impl State {
                 });
             }
 
-            width = self.europa.layout.resolve_default_width(rules.default_width, false);
-            floating_width = self.europa.layout.resolve_default_width(rules.default_width, true);
-            height = self.europa.layout.resolve_default_height(rules.default_height, false);
-            floating_height = self.europa.layout.resolve_default_height(rules.default_height, true);
+            width = self.tethum.layout.resolve_default_width(rules.default_width, false);
+            floating_width = self.tethum.layout.resolve_default_width(rules.default_width, true);
+            height = self.tethum.layout.resolve_default_height(rules.default_height, false);
+            floating_height = self.tethum.layout.resolve_default_height(rules.default_height, true);
 
             let configure_width = if is_floating {
                 floating_width
@@ -1211,7 +1211,7 @@ impl State {
             let output = mon
                 .map(|mon| mon.output().clone())
                 .or(output.clone());
-            self.europa.layout.configure_new_window(
+            self.tethum.layout.configure_new_window(
                 window,
                 configure_width,
                 configure_height,
@@ -1244,12 +1244,12 @@ impl State {
     pub fn queue_initial_configure(&self, toplevel: ToplevelSurface) {
         // Send the initial configure in an idle, in case the client sent some more info after the
         // initial commit.
-        self.europa.event_loop.insert_idle(move |state| {
+        self.tethum.event_loop.insert_idle(move |state| {
             if !toplevel.alive() {
                 return;
             }
 
-            if let Some(unmapped) = state.europa.unmapped_windows.get(toplevel.wl_surface()) {
+            if let Some(unmapped) = state.tethum.unmapped_windows.get(toplevel.wl_surface()) {
                 if unmapped.needs_initial_configure() {
                     state.send_initial_configure(&toplevel);
                 }
@@ -1259,9 +1259,9 @@ impl State {
 
     /// Should be called on `WlSurface::commit`
     pub fn popups_handle_commit(&mut self, surface: &WlSurface) {
-        self.europa.popups.commit(surface);
+        self.tethum.popups.commit(surface);
 
-        if let Some(popup) = self.europa.popups.find_popup(surface) {
+        if let Some(popup) = self.tethum.popups.find_popup(surface) {
             match popup {
                 PopupKind::Xdg(ref popup) => {
                     if !popup.is_initial_configure_sent() {
@@ -1287,7 +1287,7 @@ impl State {
 
     pub fn output_for_popup(&self, popup: &PopupKind) -> Option<&Output> {
         let root = find_popup_root_surface(popup).ok()?;
-        self.europa.output_for_root(&root)
+        self.tethum.output_for_root(&root)
     }
 
     /// Queues a redraw on the cameras that show the popup's toplevel.
@@ -1296,23 +1296,23 @@ impl State {
     /// cameras that show it instead of skipping the redraw.
     pub fn queue_redraw_for_popup(&mut self, popup: &PopupKind) {
         if let Some(output) = self.output_for_popup(popup).cloned() {
-            self.europa.queue_redraw(&output);
+            self.tethum.queue_redraw(&output);
             return;
         }
 
         let window = find_popup_root_surface(popup)
             .ok()
-            .and_then(|root| self.europa.layout.find_window_and_output(&root))
+            .and_then(|root| self.tethum.layout.find_window_and_output(&root))
             .map(|(mapped, _)| mapped.window.clone());
 
         match window {
-            Some(window) => self.europa.queue_redraw_for_window(&window),
-            None => self.europa.queue_redraw_all(),
+            Some(window) => self.tethum.queue_redraw_for_window(&window),
+            None => self.tethum.queue_redraw_all(),
         }
     }
 
     pub fn unconstrain_popup(&self, popup: &PopupKind) {
-        let _span = tracy_client::span!("Europa::unconstrain_popup");
+        let _span = tracy_client::span!("Tethum::unconstrain_popup");
 
         // Popups with a NULL parent will get repositioned in their respective protocol handlers
         // (i.e. layer-shell).
@@ -1321,9 +1321,9 @@ impl State {
         };
 
         // Figure out if the root is a window or a layer surface.
-        if let Some((mapped, _)) = self.europa.layout.find_window_and_output(&root) {
+        if let Some((mapped, _)) = self.tethum.layout.find_window_and_output(&root) {
             self.unconstrain_window_popup(popup, &mapped.window);
-        } else if let Some((layer_surface, output)) = self.europa.layout.outputs().find_map(|o| {
+        } else if let Some((layer_surface, output)) = self.tethum.layout.outputs().find_map(|o| {
             let map = layer_map_for_output(o);
             let layer_surface = map.layer_for_surface(&root, WindowSurfaceType::TOPLEVEL)?;
             Some((layer_surface.clone(), o))
@@ -1335,7 +1335,7 @@ impl State {
     fn unconstrain_window_popup(&self, popup: &PopupKind, window: &Window) {
         // The target geometry for the positioner should be relative to its parent's geometry, so
         // we will compute that here.
-        let mut target = self.europa.layout.popup_target_rect(window);
+        let mut target = self.tethum.layout.popup_target_rect(window);
         target.loc -= get_popup_toplevel_coords(popup).to_f64();
 
         self.position_popup_within_rect(popup, target, true);
@@ -1347,7 +1347,7 @@ impl State {
         layer_surface: &LayerSurface,
         output: &Output,
     ) {
-        let output_geo = self.europa.global_space.output_geometry(output).unwrap();
+        let output_geo = self.tethum.global_space.output_geometry(output).unwrap();
         let map = layer_map_for_output(output);
         let Some(layer_geo) = map.layer_geometry(layer_surface) else {
             return;
@@ -1426,7 +1426,7 @@ impl State {
     }
 
     pub fn update_reactive_popups(&self, window: &Window) {
-        let _span = tracy_client::span!("Europa::update_reactive_popups");
+        let _span = tracy_client::span!("Tethum::update_reactive_popups");
 
         for (popup, _) in PopupManager::popups_for_surface(
             window.toplevel().expect("no x11 support").wl_surface(),
@@ -1446,31 +1446,31 @@ impl State {
     }
 
     pub fn update_window_rules(&mut self, toplevel: &ToplevelSurface) {
-        let config = self.europa.config.borrow();
+        let config = self.tethum.config.borrow();
         let window_rules = &config.window_rules;
 
-        if let Some(unmapped) = self.europa.unmapped_windows.get_mut(toplevel.wl_surface()) {
+        if let Some(unmapped) = self.tethum.unmapped_windows.get_mut(toplevel.wl_surface()) {
             let new_rules = ResolvedWindowRules::compute(
                 window_rules,
                 WindowRef::Unmapped(unmapped),
-                self.europa.is_at_startup,
+                self.tethum.is_at_startup,
             );
             if let InitialConfigureState::Configured { rules, .. } = &mut unmapped.state {
                 *rules = new_rules;
             }
         } else if let Some((mapped, output)) = self
-            .europa
+            .tethum
             .layout
             .find_window_and_output_mut(toplevel.wl_surface())
         {
-            if mapped.recompute_window_rules(window_rules, self.europa.is_at_startup) {
+            if mapped.recompute_window_rules(window_rules, self.tethum.is_at_startup) {
                 drop(config);
                 let output = output.cloned();
                 let window = mapped.window.clone();
-                self.europa.layout.update_window(&window, None);
+                self.tethum.layout.update_window(&window, None);
 
                 if let Some(output) = output {
-                    self.europa.queue_redraw(&output);
+                    self.tethum.queue_redraw(&output);
                 }
             }
         }
@@ -1524,7 +1524,7 @@ pub fn add_mapped_toplevel_pre_commit_hook(toplevel: &ToplevelSurface) -> HookId
         let span =
             trace_span!("toplevel pre-commit", surface = %surface.id(), serial = Empty).entered();
 
-        let Some((mapped, output)) = state.europa.layout.find_window_and_output_mut(surface) else {
+        let Some((mapped, output)) = state.tethum.layout.find_window_and_output_mut(surface) else {
             error!("pre-commit hook for mapped surfaces must be removed upon unmapping");
             return;
         };
@@ -1563,11 +1563,11 @@ pub fn add_mapped_toplevel_pre_commit_hook(toplevel: &ToplevelSurface) -> HookId
             // trace!("taking pending transaction");
             if let Some(transaction) = mapped.take_pending_transaction(serial) {
                 // Transaction can be already completed if it ran past the deadline.
-                let disable = state.europa.config.borrow().debug.disable_transactions;
+                let disable = state.tethum.config.borrow().debug.disable_transactions;
                 if !transaction.is_completed() && !disable {
                     // Register the deadline even if this is the last pending, since dmabuf
                     // rendering can still run over the deadline.
-                    transaction.register_deadline_timer(&state.europa.event_loop);
+                    transaction.register_deadline_timer(&state.tethum.event_loop);
 
                     let is_last = transaction.is_last();
 
@@ -1580,7 +1580,7 @@ pub fn add_mapped_toplevel_pre_commit_hook(toplevel: &ToplevelSurface) -> HookId
                         // transaction blocker.
                         if let Some(client) = surface.client() {
                             transaction.add_notification(
-                                state.europa.blocker_cleared_tx.clone(),
+                                state.tethum.blocker_cleared_tx.clone(),
                                 client.clone(),
                             );
                             add_blocker(surface, transaction.blocker());
@@ -1604,13 +1604,13 @@ pub fn add_mapped_toplevel_pre_commit_hook(toplevel: &ToplevelSurface) -> HookId
         {
             if let Some(client) = surface.client() {
                 let res = state
-                    .europa
+                    .tethum
                     .event_loop
                     .insert_source(source, move |_, _, state| {
                         // This surface is now ready for the transaction.
                         drop(transaction_for_dmabuf.take());
 
-                        let display_handle = state.europa.display_handle.clone();
+                        let display_handle = state.tethum.display_handle.clone();
                         state
                             .client_compositor_state(&client)
                             .blocker_cleared(state, &display_handle);
@@ -1636,7 +1636,7 @@ pub fn add_mapped_toplevel_pre_commit_hook(toplevel: &ToplevelSurface) -> HookId
             }
 
             // The toplevel remains mapped; clear any stored unmap snapshot.
-            state.europa.layout.clear_unmap_snapshot(&window);
+            state.tethum.layout.clear_unmap_snapshot(&window);
         }
     })
 }

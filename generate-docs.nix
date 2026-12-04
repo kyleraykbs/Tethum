@@ -64,16 +64,16 @@ let
 
   unstable-note = ''
     > [!important]
-    > This option is not yet available in stable europa.
+    > This option is not yet available in stable tethum.
     >
-    > If you wish to modify this option, you should make sure ${link' "programs.europa.package"} is set to ${pkg-link "europa-unstable"}.
+    > If you wish to modify this option, you should make sure ${link' "programs.tethum.package"} is set to ${pkg-link "tethum-unstable"}.
     >
     > Otherwise, your system might fail to build.
   '';
 
   unstable-enum = values: ''
     > [!important]
-    > The following values for this option are not yet available in stable europa:
+    > The following values for this option are not yet available in stable tethum:
     >
     ${lib.pipe values [
       (map (display-value {
@@ -83,7 +83,7 @@ let
       (lib.concatStringsSep "\n")
     ]}
     >
-    > If you wish to use one of the mentioned values, you should make sure ${link' "programs.europa.package"} is set to ${pkg-link "europa-unstable"}.
+    > If you wish to use one of the mentioned values, you should make sure ${link' "programs.tethum.package"} is set to ${pkg-link "tethum-unstable"}.
     >
     > Otherwise, your system might fail to build.
   '';
@@ -104,13 +104,13 @@ let
       ${contents}
     '';
 
-  link-europa-commit =
+  link-tethum-commit =
     {
       rev,
       shortRev,
     }:
     "[`${shortRev}`](https://github.com/YaLTeR/niri/tree/${rev})";
-  link-europa-release =
+  link-tethum-release =
     version: "[`${version}`](https://github.com/YaLTeR/niri/releases/tag/${version})";
 
   link-stylix-opt = opt: "[`${opt}`](https://danth.github.io/stylix/options/hm.html#${anchor opt})";
@@ -129,7 +129,7 @@ let
   anchor' = loc: anchor "`${loc}`";
 
   link = title: "[${title}](#${anchor title})";
-  link' = loc: "[`${lib.removePrefix "programs.europa.settings." loc}`](#${anchor "`${loc}`"})";
+  link' = loc: "[`${lib.removePrefix "programs.tethum.settings." loc}`](#${anchor "`${loc}`"})";
 
   module-doc =
     name: desc: opts:
@@ -216,9 +216,9 @@ let
       to-list = lib.mapAttrsToList (name: opt: { inherit name opt; });
 
       options' =
-        if options ? _module.europa-flake-ordered-record then
+        if options ? _module.tethum-flake-ordered-record then
           let
-            ord-record = options._module.europa-flake-ordered-record;
+            ord-record = options._module.tethum-flake-ordered-record;
             ordering = ord-record.ordering.value;
             extra-docs-options = ord-record.extra-docs-options;
 
@@ -246,7 +246,7 @@ let
             defaultText =
               opt.defaultText
                 or (if opt ? default then display-value { omit-empty-composites = true; } opt.default else null);
-            visible = if opt.europa-flake-document-internal or false then true else opt.visible or true;
+            visible = if opt.tethum-flake-document-internal or false then true else opt.visible or true;
             loc = opt.override-loc or lib.id opt.loc;
           }
         )
@@ -281,8 +281,8 @@ in
       nixpkgs-link
       libinput-link
       libinput-doc
-      link-europa-commit
-      link-europa-release
+      link-tethum-commit
+      link-tethum-release
       link-stylix-opt
       link-this-github
       display-value

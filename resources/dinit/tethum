@@ -1,0 +1,7 @@
+type               = process
+command            = tethum --session
+restart            = false
+working-dir        = $HOME
+ready-notification = pipevar:NOTIFY_FD
+logfile            = $HOME/.local/share/tethum/tethum.log
+depends-on:        dbus

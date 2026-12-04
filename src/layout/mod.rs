@@ -1,6 +1,6 @@
 //! Window layout logic.
 //!
-//! Europa implements scrollable tiling with dynamic workspaces. The scrollable tiling is mostly
+//! Tethum implements scrollable tiling with dynamic workspaces. The scrollable tiling is mostly
 //! orthogonal to any particular workspace system, though outputs living in separate coordinate
 //! spaces suggest per-output workspaces.
 //!
@@ -12,7 +12,7 @@
 //! workspaces from disconnected outputs will move. Currently, the primary output has no other
 //! distinction from other outputs.
 //!
-//! Where possible, europa tries to follow these principles with regards to outputs:
+//! Where possible, tethum tries to follow these principles with regards to outputs:
 //!
 //! 1. Disconnecting and reconnecting the same output must not change the layout.
 //!    * This includes both secondary outputs and the primary output.
@@ -35,9 +35,9 @@ use std::mem;
 use std::rc::Rc;
 use std::time::Duration;
 
-use europa_config::utils::MergeWith as _;
-use europa_config::{CenterFocusedColumn, Config, CornerRadius, LayoutPart, PresetSize, Workspace as WorkspaceConfig, WorkspaceReference};
-use europa_ipc::{ColumnDisplay, PositionChange, SizeChange, WindowLayout};
+use tethum_config::utils::MergeWith as _;
+use tethum_config::{CenterFocusedColumn, Config, CornerRadius, LayoutPart, PresetSize, Workspace as WorkspaceConfig, WorkspaceReference};
+use tethum_ipc::{ColumnDisplay, PositionChange, SizeChange, WindowLayout};
 use scrolling::ColumnWidth;
 use smithay::backend::renderer::element::surface::WaylandSurfaceRenderElement;
 use smithay::backend::renderer::element::utils::RescaleRenderElement;
@@ -55,10 +55,10 @@ use self::ocean::{Ocean, MAX_ZOOM, MIN_ZOOM};
 use crate::animation::{Animation, Clock};
 use crate::input::swipe_tracker::SwipeTracker;
 use crate::layout::scrolling::ScrollDirection;
-use crate::europa_render_elements;
+use crate::tethum_render_elements;
 use crate::render_helpers::background_effect::BackgroundEffectElement;
 use crate::render_helpers::offscreen::OffscreenData;
-use crate::render_helpers::renderer::EuropaRenderer;
+use crate::render_helpers::renderer::TethumRenderer;
 use crate::render_helpers::sharp_bilinear::SharpBilinearRenderElement;
 use crate::render_helpers::snapshot::RenderSnapshot;
 use crate::render_helpers::solid_color::{SolidColorBuffer, SolidColorRenderElement};
@@ -258,7 +258,7 @@ const OVERVIEW_GESTURE_RUBBER_BAND: RubberBand = RubberBand {
 /// Size-relative units.
 pub struct SizeFrac;
 
-europa_render_elements! {
+tethum_render_elements! {
     LayoutElementRenderElement<R> => {
         Wayland = WaylandSurfaceRenderElement<R>,
         SharpWayland = SharpBilinearRenderElement<R>,
@@ -285,7 +285,7 @@ pub trait LayoutElement {
     fn id(&self) -> &Self::Id;
 
     /// Updates the config for the element.
-    fn update_config(&mut self, blur_config: europa_config::Blur) {
+    fn update_config(&mut self, blur_config: tethum_config::Blur) {
         let _ = blur_config;
     }
 
@@ -309,7 +309,7 @@ pub trait LayoutElement {
     ///
     /// The element should be rendered in such a way that its visual geometry ends up at the given
     /// location.
-    fn render<R: EuropaRenderer>(
+    fn render<R: TethumRenderer>(
         &self,
         mut ctx: RenderCtx<R>,
         location: Point<f64, Logical>,
@@ -323,7 +323,7 @@ pub trait LayoutElement {
     }
 
     /// Renders the non-popup parts of the element.
-    fn render_normal<R: EuropaRenderer>(
+    fn render_normal<R: TethumRenderer>(
         &self,
         ctx: RenderCtx<R>,
         location: Point<f64, Logical>,
@@ -335,7 +335,7 @@ pub trait LayoutElement {
     }
 
     /// Renders the popups of the element.
-    fn render_popups<R: EuropaRenderer>(
+    fn render_popups<R: TethumRenderer>(
         &self,
         ctx: RenderCtx<R>,
         location: Point<f64, Logical>,
@@ -594,11 +594,11 @@ impl<W: LayoutElement> MonitorSet<W> {
 
 #[derive(Debug, Default, Clone, PartialEq)]
 pub struct Options {
-    pub layout: europa_config::Layout,
-    pub animations: europa_config::Animations,
-    pub gestures: europa_config::Gestures,
-    pub overview: europa_config::Overview,
-    pub blur: europa_config::Blur,
+    pub layout: tethum_config::Layout,
+    pub animations: tethum_config::Animations,
+    pub gestures: tethum_config::Gestures,
+    pub overview: tethum_config::Overview,
+    pub blur: tethum_config::Blur,
     // Debug flags.
     pub disable_resize_throttling: bool,
     pub disable_transactions: bool,
@@ -646,13 +646,13 @@ struct InteractiveMoveData<W: LayoutElement> {
     /// Config overrides for the output where the window is currently located.
     ///
     /// Cached here to be accessible while an output is removed.
-    pub(self) output_config: Option<europa_config::LayoutPart>,
+    pub(self) output_config: Option<tethum_config::LayoutPart>,
     /// Config overrides for the workspace where the window is currently located.
     ///
     /// To avoid sudden window changes when starting an interactive move, it will remember the
     /// config overrides for the workspace where the move originated from. As soon as the window
     /// moves over some different workspace though, this override will reset.
-    pub(self) workspace_config: Option<(WorkspaceId, europa_config::LayoutPart)>,
+    pub(self) workspace_config: Option<(WorkspaceId, tethum_config::LayoutPart)>,
 }
 
 /// Ongoing drag of a free window.
@@ -915,7 +915,7 @@ impl Options {
         }
     }
 
-    fn with_merged_layout(mut self, part: Option<&europa_config::LayoutPart>) -> Self {
+    fn with_merged_layout(mut self, part: Option<&tethum_config::LayoutPart>) -> Self {
         if let Some(part) = part {
             self.layout.merge_with(part);
         }
@@ -3775,7 +3775,7 @@ impl<W: LayoutElement> Layout<W> {
         // Free canvas: island moves do not exist; only free drags close-animate.
     }
 
-    pub fn render_interactive_move_for_output<R: EuropaRenderer>(
+    pub fn render_interactive_move_for_output<R: TethumRenderer>(
         &self,
         ctx: RenderCtx<R>,
         output: &Output,

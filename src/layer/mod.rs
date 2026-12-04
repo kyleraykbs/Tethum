@@ -1,6 +1,6 @@
-use europa_config::layer_rule::{LayerRule, Match};
-use europa_config::utils::MergeWith as _;
-use europa_config::{BackgroundEffect, BlockOutFrom, CornerRadius, ResolvedPopupsRules, ShadowRule};
+use tethum_config::layer_rule::{LayerRule, Match};
+use tethum_config::utils::MergeWith as _;
+use tethum_config::{BackgroundEffect, BlockOutFrom, CornerRadius, ResolvedPopupsRules, ShadowRule};
 use smithay::desktop::LayerSurface;
 use smithay::wayland::shell::wlr_layer::Layer;
 
@@ -98,10 +98,10 @@ fn surface_matches(surface: &LayerSurface, m: &Match) -> bool {
 
     if let Some(layer) = m.layer {
         let surface_layer = match surface.layer() {
-            Layer::Background => europa_ipc::Layer::Background,
-            Layer::Bottom => europa_ipc::Layer::Bottom,
-            Layer::Top => europa_ipc::Layer::Top,
-            Layer::Overlay => europa_ipc::Layer::Overlay,
+            Layer::Background => tethum_ipc::Layer::Background,
+            Layer::Bottom => tethum_ipc::Layer::Bottom,
+            Layer::Top => tethum_ipc::Layer::Top,
+            Layer::Overlay => tethum_ipc::Layer::Overlay,
         };
         if layer != surface_layer {
             return false;
