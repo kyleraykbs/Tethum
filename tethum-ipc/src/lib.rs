@@ -1428,6 +1428,11 @@ pub struct Window {
     /// window, for example.
     #[serde(default)]
     pub parent_id: Option<u64>,
+    /// Id of the window this one was opened from, for a window with no parent: the window its
+    /// activation token came from, or its app's focused window when it opened (a browser's
+    /// Library window, say). `None` for a window opened by itself (from a launcher).
+    #[serde(default)]
+    pub opener_id: Option<u64>,
 }
 
 /// A moment in time.

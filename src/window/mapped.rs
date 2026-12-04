@@ -61,6 +61,13 @@ pub struct Mapped {
     /// Pre-commit hook that we have on all mapped toplevel surfaces.
     pre_commit_hook: HookId,
 
+    /// The window this one was opened from, when it has no parent of its own: the window the
+    /// activation token came from, or the same client's focused window at map time.
+    opener: Option<MappedId>,
+
+    /// When the window was mapped.
+    mapped_at: std::time::Instant,
+
     /// Up-to-date rules.
     rules: ResolvedWindowRules,
 
@@ -281,6 +288,8 @@ impl Mapped {
             id: MappedId::next(),
             credentials,
             pre_commit_hook: hook,
+            opener: None,
+            mapped_at: std::time::Instant::now(),
             rules,
             need_to_recompute_rules: false,
             needs_configure: false,
@@ -358,6 +367,18 @@ impl Mapped {
 
     pub fn id(&self) -> MappedId {
         self.id
+    }
+
+    pub fn opener(&self) -> Option<MappedId> {
+        self.opener
+    }
+
+    pub fn mapped_at(&self) -> std::time::Instant {
+        self.mapped_at
+    }
+
+    pub fn set_opener(&mut self, opener: Option<MappedId>) {
+        self.opener = opener;
     }
 
     pub fn credentials(&self) -> Option<&Credentials> {

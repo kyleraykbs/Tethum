@@ -747,6 +747,9 @@ fn print_window(window: &Window) {
     if let Some(parent_id) = window.parent_id {
         println!("  Parent window ID: {parent_id}");
     }
+    if let Some(opener_id) = window.opener_id {
+        println!("  Opened from window ID: {opener_id}");
+    }
 
     if let Some(pid) = window.pid {
         println!("  PID: {pid}");

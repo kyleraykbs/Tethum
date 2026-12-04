@@ -157,6 +157,39 @@ impl CompositorHandler for State {
                             ActivateWindow::No
                         }
                     });
+                    // Which window this one was opened from (see `Mapped::opener`), worked out
+                    // before the token is consumed below.
+                    let opener = if toplevel.parent().is_some() {
+                        // A real parent says it better.
+                        None
+                    } else {
+                        let same_client = |other: &smithay::reexports::wayland_server::protocol::wl_surface::WlSurface| {
+                            other.client().is_some() && other.client() == surface.client()
+                        };
+                        match &activation_token_data {
+                            // A token names the surface it was made for, if any. One without
+                            // (a launcher's spawn) means "opened by itself": no opener.
+                            Some(token) => token
+                                .surface
+                                .as_ref()
+                                .filter(|s| same_client(s))
+                                .and_then(|s| self.tethum.layout.find_window_and_output(s))
+                                .map(|(mapped, _)| mapped.id()),
+                            None => self
+                                .tethum
+                                .layout
+                                .focus()
+                                .filter(|focused| same_client(focused.toplevel().wl_surface()))
+                                // Not one that just opened itself: an app mapping several
+                                // windows at start would chain them to each other.
+                                .filter(|focused| {
+                                    focused.mapped_at().elapsed()
+                                        > std::time::Duration::from_secs(1)
+                                })
+                                .map(|focused| focused.id()),
+                        }
+                    };
+
                     let activate = activate.unwrap_or_else(|| {
                         // Check the token timestamp again in case the window took a while between
                         // requesting activation and mapping.
@@ -194,10 +227,11 @@ impl CompositorHandler for State {
                     // The mapped pre-commit hook deals with dma-bufs on its own.
                     self.remove_default_dmabuf_pre_commit_hook(surface);
                     let hook = add_mapped_toplevel_pre_commit_hook(toplevel);
-                    let mapped = {
+                    let mut mapped = {
                         let config = self.tethum.config.borrow();
                         Mapped::new(window, rules, hook, &config)
                     };
+                    mapped.set_opener(opener);
                     let window = mapped.window.clone();
 
                     // Where the cursor is, so a window with no position rule opens under it. Only

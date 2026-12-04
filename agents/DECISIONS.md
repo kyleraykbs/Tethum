@@ -1090,3 +1090,16 @@
 - Why: Hexum shows an app's windows as a tree, dialogs under the window that owns them (user:
   "a tree dropdown of all the windows with their titles and any subwindows under those").
 - Reversible: yes
+
+## [2026-12-04] Windows remember what opened them: IPC `opener_id`
+- Decision: a toplevel mapped without a parent gets an opener (`Mapped::opener`, IPC
+  `Window.opener_id`): the window its xdg-activation token was made for, or, with no token, its
+  own client's focused window, if that one has been mapped for over a second. A token without
+  a surface (a launcher's spawn) means no opener.
+- Why: user: LibreWolf's Library window "should show up *under* the librewolf instance that
+  spawned the history window if possible". LibreWolf sets no `xdg_toplevel` parent, so
+  `parent_id` alone could not say it. The one-second rule stops an app that maps several windows
+  at start from chaining them to each other (seen with a test app).
+- The opener is a guess and kept apart from `parent_id`; clients decide how far to trust it
+  (Hexum nests by parent, then opener, and drops a link that would loop).
+- Reversible: yes
