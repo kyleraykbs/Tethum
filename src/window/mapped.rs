@@ -65,6 +65,10 @@ pub struct Mapped {
     /// activation token came from, or the same client's focused window at map time.
     opener: Option<MappedId>,
 
+    /// Command of the tether template slot this window opened for, if any. Saving its tether
+    /// as a template again uses it rather than guessing from the process.
+    tether_command: Option<Vec<String>>,
+
     /// When the window was mapped.
     mapped_at: std::time::Instant,
 
@@ -289,6 +293,7 @@ impl Mapped {
             credentials,
             pre_commit_hook: hook,
             opener: None,
+            tether_command: None,
             mapped_at: std::time::Instant::now(),
             rules,
             need_to_recompute_rules: false,
@@ -379,6 +384,14 @@ impl Mapped {
 
     pub fn set_opener(&mut self, opener: Option<MappedId>) {
         self.opener = opener;
+    }
+
+    pub fn tether_command(&self) -> Option<&[String]> {
+        self.tether_command.as_deref()
+    }
+
+    pub fn set_tether_command(&mut self, command: Option<Vec<String>>) {
+        self.tether_command = command;
     }
 
     pub fn credentials(&self) -> Option<&Credentials> {

@@ -1103,3 +1103,20 @@
 - The opener is a guess and kept apart from `parent_id`; clients decide how far to trust it
   (Hexum nests by parent, then opener, and drops a link that would loop).
 - Reversible: yes
+
+## [2026-12-04] Tether templates: saved tethers spawned together
+- Decision: templates are JSON (`tethum_ipc::TetherTemplate`: windows with command, app_id, size,
+  offset from the tether's center; ties as index pairs) under `$XDG_CONFIG_HOME/tethum/tethers`,
+  named by relative path without `.json`. IPC `TetherTemplates`/`LoadTether`/`ExportTether`,
+  `tethum msg tethers|load-tether|export-tether`, KDL `tether-at-startup`, Nix
+  `settings.tether-at-startup`. Hexum gets a Templates page and a Ctrl+S save card.
+- Matching: each app is spawned with `TETHUM_TETHER=<load>:<slot>`; on map the window's client
+  process environment (`/proc/<pid>/environ`) names its slot. Fallback by app_id for 60 s, for
+  single-instance apps and X11 apps (the client pid there is xwayland-satellite). Claimed windows
+  are centered on anchor + offset with the template size, then tied to already-claimed partners.
+- Export command: the slot command a window was spawned with (`Mapped::tether_command`), else
+  `/proc/<pid>/cmdline` with Nix store programs reduced to their bare name (and `.x-wrapped` to
+  `x`), else the app_id.
+- Why: the environment survives forks and `sh -c`, which pids and activation tokens do not
+  reliably; app_id covers the rest. Index ties keep the file small and order-independent.
+- Reversible: yes

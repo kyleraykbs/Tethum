@@ -448,6 +448,8 @@ pub struct Tethum {
     pub inhibit_power_key_fd: Option<zbus::zvariant::OwnedFd>,
 
     pub ipc_server: Option<IpcServer>,
+    /// Tether templates whose windows are still opening.
+    pub tether_loads: crate::tethers::Loads,
     pub ipc_outputs_changed: bool,
 
     pub satellite: Option<Satellite>,
@@ -2879,6 +2881,7 @@ impl Tethum {
             inhibit_power_key_fd: None,
 
             ipc_server,
+            tether_loads: Default::default(),
             ipc_outputs_changed: false,
 
             satellite: None,

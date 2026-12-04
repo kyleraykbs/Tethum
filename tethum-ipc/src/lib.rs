@@ -124,6 +124,28 @@ pub enum Request {
     /// Each tie is the ids of the two windows it joins. Windows tied together, directly or
     /// through other windows, form a chain.
     Ties,
+    /// List the saved tether templates.
+    ///
+    /// Templates are JSON files ([`TetherTemplate`]) under `$XDG_CONFIG_HOME/tethum/tethers`, in
+    /// any folder structure. A template's name is its path in there without `.json`, like
+    /// `work/dev`.
+    TetherTemplates,
+    /// Spawn the apps of a tether template and tie their windows together as they open.
+    LoadTether {
+        /// Template name (`work/dev`), or an absolute path to a template file.
+        name: String,
+    },
+    /// Save the tether of a window (the windows tied to it, directly or through others) as a
+    /// template.
+    ExportTether {
+        /// Template name (`work/dev`), or an absolute path to a template file.
+        name: String,
+        /// Id of a window in the tether; the focused window if unset.
+        window: Option<u64>,
+        /// Replace a template that already has this name.
+        #[serde(default)]
+        overwrite: bool,
+    },
 }
 
 /// Reply from tethum to client.
@@ -172,6 +194,81 @@ pub enum Response {
     Casts(Vec<Cast>),
     /// The ties between windows, as pairs of window ids.
     Ties(Vec<[u64; 2]>),
+    /// The saved tether templates, sorted by name.
+    TetherTemplates(Vec<TetherTemplateInfo>),
+    /// A tether template was loaded: its apps are spawning.
+    TetherLoaded(TetherLoaded),
+    /// A tether was saved as a template.
+    TetherExported(TetherExported),
+}
+
+/// Apps to spawn together, and the ties between their windows.
+///
+/// This is the format of the template files under `$XDG_CONFIG_HOME/tethum/tethers`.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Default)]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+pub struct TetherTemplate {
+    /// The apps, each of which opens one window of the tether.
+    #[serde(default)]
+    pub windows: Vec<TetherWindow>,
+    /// Ties between windows, as indices into `windows`.
+    #[serde(default)]
+    pub ties: Vec<[usize; 2]>,
+}
+
+/// One window of a [`TetherTemplate`].
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Default)]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+pub struct TetherWindow {
+    /// Command that opens the window: the program, then its arguments.
+    pub command: Vec<String>,
+    /// App id of the window.
+    ///
+    /// Recognizes the window when the app does not open it from the process that was spawned
+    /// (an app that hands the request to an instance already running).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub app_id: Option<String>,
+    /// Title the window had when the template was saved. Only for reading the file.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+    /// Where the window's center goes, relative to the center of the tether, in logical pixels.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub offset: Option<[f64; 2]>,
+    /// Size of the window, in logical pixels.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub size: Option<[i32; 2]>,
+}
+
+/// A saved tether template, as [`Request::TetherTemplates`] lists it.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+pub struct TetherTemplateInfo {
+    /// Name to load it by: its path under the tethers folder, without `.json`.
+    pub name: String,
+    /// Path of the template file.
+    pub path: String,
+    /// The template, or why it could not be read.
+    pub template: Result<TetherTemplate, String>,
+}
+
+/// Result of [`Request::LoadTether`].
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+pub struct TetherLoaded {
+    /// Path of the template file.
+    pub path: String,
+    /// How many apps were spawned.
+    pub spawned: usize,
+}
+
+/// Result of [`Request::ExportTether`].
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+pub struct TetherExported {
+    /// Path the template was written to.
+    pub path: String,
+    /// The template that was written.
+    pub template: TetherTemplate,
 }
 
 /// Overview information.

@@ -28,6 +28,12 @@ pub fn handle_msg(mut msg: Msg, json: bool, print_request: bool) -> anyhow::Resu
             ensure_absolute_path(path).context("error making the path absolute")?;
         }
     }
+    // Tether names are names, unless they are clearly paths relative to here.
+    if let Msg::LoadTether { name } | Msg::ExportTether { name, .. } = &mut msg {
+        if name.starts_with("./") || name.starts_with("../") {
+            ensure_absolute_path(name).context("error making the path absolute")?;
+        }
+    }
 
     let request = match &msg {
         Msg::Version => Request::Version,
@@ -50,6 +56,17 @@ pub fn handle_msg(mut msg: Msg, json: bool, print_request: bool) -> anyhow::Resu
         Msg::OverviewState => Request::OverviewState,
         Msg::Casts => Request::Casts,
         Msg::Ties => Request::Ties,
+        Msg::Tethers => Request::TetherTemplates,
+        Msg::LoadTether { name } => Request::LoadTether { name: name.clone() },
+        Msg::ExportTether {
+            name,
+            window,
+            force,
+        } => Request::ExportTether {
+            name: name.clone(),
+            window: *window,
+            overwrite: *force,
+        },
         Msg::RawRequest => {
             let mut buf = Vec::new();
             let mut stdin = std::io::stdin().lock();
@@ -543,6 +560,67 @@ pub fn handle_msg(mut msg: Msg, json: bool, print_request: bool) -> anyhow::Resu
             for [a, b] in ties {
                 println!("{a} <-> {b}");
             }
+        }
+        Msg::Tethers => {
+            let Response::TetherTemplates(templates) = response else {
+                bail!("unexpected response: expected TetherTemplates, got {response:?}");
+            };
+
+            if json {
+                let templates =
+                    serde_json::to_string(&templates).context("error formatting response")?;
+                println!("{templates}");
+                return Ok(());
+            }
+
+            if templates.is_empty() {
+                println!("No tether templates saved.");
+            }
+            for info in templates {
+                match info.template {
+                    Ok(template) => {
+                        let apps: Vec<&str> = template
+                            .windows
+                            .iter()
+                            .map(|w| w.app_id.as_deref().unwrap_or(&w.command[0]))
+                            .collect();
+                        println!("{}: {}", info.name, apps.join(", "));
+                    }
+                    Err(err) => println!("{}: error: {err}", info.name),
+                }
+            }
+        }
+        Msg::LoadTether { .. } => {
+            let Response::TetherLoaded(loaded) = response else {
+                bail!("unexpected response: expected TetherLoaded, got {response:?}");
+            };
+
+            if json {
+                let loaded = serde_json::to_string(&loaded).context("error formatting response")?;
+                println!("{loaded}");
+                return Ok(());
+            }
+
+            println!("Spawned {} apps from {}", loaded.spawned, loaded.path);
+        }
+        Msg::ExportTether { .. } => {
+            let Response::TetherExported(exported) = response else {
+                bail!("unexpected response: expected TetherExported, got {response:?}");
+            };
+
+            if json {
+                let exported =
+                    serde_json::to_string(&exported).context("error formatting response")?;
+                println!("{exported}");
+                return Ok(());
+            }
+
+            println!(
+                "Saved {} windows and {} ties to {}",
+                exported.template.windows.len(),
+                exported.template.ties.len(),
+                exported.path
+            );
         }
         Msg::OverviewState => {
             let Response::OverviewState(response) = response else {

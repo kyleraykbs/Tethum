@@ -277,6 +277,9 @@ impl CompositorHandler for State {
                     );
                     let output = output.cloned();
 
+                    // A window a tether template is waiting for: place it and tie it.
+                    self.tethum.claim_tether_window(&window);
+
                     // The window state cannot contain Fullscreen and Maximized at once. Therefore,
                     // if the window ended up fullscreen, then we only know that it is also
                     // maximized from the is_pending_maximized variable. Tell the layout about it

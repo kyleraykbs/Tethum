@@ -487,6 +487,39 @@ async fn process(ctx: &ClientCtx, request: Request) -> Reply {
             let ties = result.map_err(|_| String::from("error getting ties"))?;
             Response::Ties(ties)
         }
+        // Reads files only: no compositor state needed.
+        Request::TetherTemplates => Response::TetherTemplates(crate::tethers::list()?),
+        Request::LoadTether { name } => {
+            let (tx, rx) = async_channel::bounded(1);
+            ctx.event_loop.insert_idle(move |state| {
+                let _ = tx.send_blocking(state.tethum.load_tether(&name));
+            });
+            let result = rx.recv().await;
+            let (path, spawned) =
+                result.map_err(|_| String::from("error loading tether"))??;
+            Response::TetherLoaded(tethum_ipc::TetherLoaded {
+                path: path.to_string_lossy().into_owned(),
+                spawned,
+            })
+        }
+        Request::ExportTether {
+            name,
+            window,
+            overwrite,
+        } => {
+            let path = crate::tethers::resolve(&name)?;
+            let (tx, rx) = async_channel::bounded(1);
+            ctx.event_loop.insert_idle(move |state| {
+                let _ = tx.send_blocking(state.tethum.export_tether(window));
+            });
+            let result = rx.recv().await;
+            let template = result.map_err(|_| String::from("error exporting tether"))??;
+            crate::tethers::write(&path, &template, overwrite)?;
+            Response::TetherExported(tethum_ipc::TetherExported {
+                path: path.to_string_lossy().into_owned(),
+                template,
+            })
+        }
     };
 
     Ok(response)

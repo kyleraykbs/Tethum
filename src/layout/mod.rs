@@ -1927,6 +1927,44 @@ impl<W: LayoutElement> Layout<W> {
         self.ties.are_tied(a, b)
     }
 
+    /// The free windows tied to `id`, directly or through others, `id` first. Just `id` for an
+    /// untied window.
+    pub fn tie_group(&self, id: &W::Id) -> Vec<W::Id> {
+        self.ties.group_of(id)
+    }
+
+    /// Ocean rectangle of a free window at its resting position.
+    pub fn free_window_rect(&self, id: &W::Id) -> Option<Rectangle<f64, Logical>> {
+        free_window_ocean_rect(&self.ocean, id)
+    }
+
+    /// Centers a free window on an ocean point, first asking it for `size` (a tile size) if
+    /// given. For windows that just opened: there is no move animation.
+    pub fn place_free_window(
+        &mut self,
+        id: &W::Id,
+        center: Point<f64, Logical>,
+        size: Option<Size<f64, Logical>>,
+    ) {
+        let free = self.ocean.free_mut();
+        let Some(tile) = free.tile_mut(id) else {
+            return;
+        };
+        if let Some(size) = size {
+            tile.request_tile_size(size, false, None);
+        }
+        let size = size.unwrap_or_else(|| tile.tile_size());
+        free.set_position(id, center - size.to_point().downscale(2.));
+    }
+
+    /// Ocean point at the center of what the bar leaves of the active camera's view.
+    pub fn active_view_center(&self) -> Option<Point<f64, Logical>> {
+        let mon = self.active_monitor_ref()?;
+        let area = mon.working_area();
+        let center = area.loc + area.size.to_point().downscale(2.);
+        Some(mon.output_to_ocean(&self.ocean, center))
+    }
+
     /// Every tie as its two windows and the segment between their centers, in ocean coordinates,
     /// where the windows are drawn right now.
     pub fn tie_segments(

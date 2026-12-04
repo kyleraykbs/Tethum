@@ -167,6 +167,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let spawn_at_startup = mem::take(&mut config.spawn_at_startup);
     let spawn_sh_at_startup = mem::take(&mut config.spawn_sh_at_startup);
+    let tether_at_startup = mem::take(&mut config.tether_at_startup);
     *CHILD_ENV.write().unwrap() = mem::take(&mut config.environment);
 
     store_and_increase_nofile_rlimit();
@@ -276,6 +277,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     for elem in spawn_sh_at_startup {
         spawn_sh(elem.command, None);
+    }
+    for elem in tether_at_startup {
+        if let Err(err) = state.tethum.load_tether(&elem.name) {
+            warn!("error loading tether {:?} at startup: {err}", elem.name);
+        }
     }
 
     // Show the config error notification right away if needed.

@@ -96,6 +96,16 @@ See detailed description in the docs for the [`spawn-sh` key binding action](./C
 spawn-sh-at-startup "qs -c ~/source/qs/MyAwesomeShell"
 ```
 
+### `tether-at-startup`
+
+Add lines like this to load [tether templates](./Tethers.md) at tethum startup: each spawns its apps and ties their windows together as they open.
+
+The argument is the template's name: its path under `$XDG_CONFIG_HOME/tethum/tethers` without `.json`.
+
+```kdl
+tether-at-startup "work/dev"
+```
+
 ### `prefer-no-csd`
 
 This flag will make tethum ask the applications to omit their client-side decorations.

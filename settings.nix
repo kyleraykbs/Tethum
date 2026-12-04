@@ -1393,6 +1393,22 @@
           }
 
           {
+            tether-at-startup = list types.str // {
+              description = ''
+                Tether templates to load when tethum starts: each spawns its apps and ties their windows together as they open.
+
+                A template is a JSON file under ${fmt.code "$XDG_CONFIG_HOME/tethum/tethers"}, named by its path in there without ${fmt.code ".json"}. Save one with ${fmt.code "tethum msg export-tether work/dev"} (the tether of the focused window), load one any time with ${fmt.code "tethum msg load-tether work/dev"}.
+
+                ${fmt.nix-code-block ''
+                  {
+                    ${options.tether-at-startup} = [ "work/dev" ];
+                  }
+                ''}
+              '';
+            };
+          }
+
+          {
             workspaces =
               attrs-record (key: {
                 name = optional types.str key // {
@@ -3805,6 +3821,8 @@
           (nullable leaf "spawn-sh-at-startup" cfg.sh or null)
           (nullable leaf "spawn-at-startup" cfg.command or null)
         ]))
+
+        (map (leaf "tether-at-startup") cfg.tether-at-startup)
 
         (each cfg.window-rules (cfg: [
           (plain "window-rule" [

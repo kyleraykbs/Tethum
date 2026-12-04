@@ -14,6 +14,13 @@ pub struct SpawnShAtStartup {
     pub command: String,
 }
 
+/// A tether template to load at startup: `tether-at-startup "work/dev"`.
+#[derive(knuffel::Decode, Debug, Clone, PartialEq, Eq)]
+pub struct TetherAtStartup {
+    #[knuffel(argument)]
+    pub name: String,
+}
+
 #[derive(Debug, PartialEq)]
 pub struct Cursor {
     pub xcursor_theme: String,

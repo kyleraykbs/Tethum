@@ -72,6 +72,7 @@ pub struct Config {
     pub outputs: Outputs,
     pub spawn_at_startup: Vec<SpawnAtStartup>,
     pub spawn_sh_at_startup: Vec<SpawnShAtStartup>,
+    pub tether_at_startup: Vec<TetherAtStartup>,
     pub layout: Layout,
     pub prefer_no_csd: bool,
     pub cursor: Cursor,
@@ -170,6 +171,7 @@ where
                 "output"
                     | "spawn-at-startup"
                     | "spawn-sh-at-startup"
+                    | "tether-at-startup"
                     | "window-rule"
                     | "layer-rule"
                     | "workspace"
@@ -220,6 +222,7 @@ where
                 }
                 "spawn-at-startup" => m_push!(spawn_at_startup),
                 "spawn-sh-at-startup" => m_push!(spawn_sh_at_startup),
+                "tether-at-startup" => m_push!(tether_at_startup),
                 "window-rule" => m_push!(window_rules),
                 "layer-rule" => m_push!(layer_rules),
                 "workspace" => m_push!(workspaces),
@@ -1359,6 +1362,7 @@ mod tests {
                     command: "qs -c ~/source/qs/MyAwesomeShell",
                 },
             ],
+            tether_at_startup: [],
             layout: Layout {
                 focus_ring: FocusRing {
                     off: false,

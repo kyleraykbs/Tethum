@@ -118,6 +118,28 @@ pub enum Msg {
     Casts,
     /// List the ties between windows, as pairs of window ids.
     Ties,
+    /// List the saved tether templates (`$XDG_CONFIG_HOME/tethum/tethers/**.json`).
+    Tethers,
+    /// Spawn the apps of a tether template, tying their windows together as they open.
+    LoadTether {
+        /// Template name, its path under the tethers folder without `.json` (`work/dev`), or a
+        /// path to a template file (absolute, or starting with `./`).
+        #[arg()]
+        name: String,
+    },
+    /// Save the tether of a window (every window tied to it) as a template.
+    ExportTether {
+        /// Template name, its path under the tethers folder without `.json` (`work/dev`), or a
+        /// path to a template file (absolute, or starting with `./`).
+        #[arg()]
+        name: String,
+        /// Id of a window in the tether. If unset, the focused window.
+        #[arg(short, long)]
+        window: Option<u64>,
+        /// Replace a template that already has this name.
+        #[arg(short, long)]
+        force: bool,
+    },
     /// Send a raw JSON request to the compositor, reading from stdin.
     RawRequest,
 }
