@@ -1082,3 +1082,11 @@
   activates its new window with the launcher's token; that went through xdg-activation and
   recentered the camera on every launch. Launchers jump to running windows over IPC instead.
 - Reversible: yes
+
+## [2026-12-03] IPC windows carry `parent_id`
+- Decision: `tethum_ipc::Window.parent_id` is the id of the window set as its parent
+  (`xdg_toplevel.set_parent`), `None` for a main window; `#[serde(default)]` so older payloads
+  still parse. A parent change sends `WindowOpenedOrChanged`. `tethum msg windows` prints it.
+- Why: Hexum shows an app's windows as a tree, dialogs under the window that owns them (user:
+  "a tree dropdown of all the windows with their titles and any subwindows under those").
+- Reversible: yes

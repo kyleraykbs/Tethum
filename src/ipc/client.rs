@@ -744,6 +744,10 @@ fn print_window(window: &Window) {
         if window.is_floating { "yes" } else { "no" }
     );
 
+    if let Some(parent_id) = window.parent_id {
+        println!("  Parent window ID: {parent_id}");
+    }
+
     if let Some(pid) = window.pid {
         println!("  PID: {pid}");
     } else {

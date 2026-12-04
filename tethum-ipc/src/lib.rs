@@ -1424,6 +1424,10 @@ pub struct Window {
     ///
     /// The timestamp comes from the monotonic clock.
     pub focus_timestamp: Option<Timestamp>,
+    /// Id of the window this one belongs to (`xdg_toplevel.set_parent`): a dialog's main
+    /// window, for example.
+    #[serde(default)]
+    pub parent_id: Option<u64>,
 }
 
 /// A moment in time.
