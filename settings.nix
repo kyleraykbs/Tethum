@@ -2308,6 +2308,13 @@
                     This is its own setting: `gaps` and `struts` are about where windows sit on the screen.
                   '';
                 };
+                tie-speed = optional float-or-int 0.5 // {
+                  description = ''
+                    How fast tied windows move into place (see the `toggle-window-tie` action): the tie physics runs at this multiple of real time.
+
+                    `1` is the physics' own pace; the default, `0.5`, takes twice as long. Lower is slower. Clamped to 0.05–4.
+                  '';
+                };
                 struts =
                   section {
                     left = optional float-or-int 0;
@@ -3751,6 +3758,7 @@
         (plain "layout" [
           (leaf "gaps" cfg.layout.gaps)
           (leaf "tie-gap" cfg.layout.tie-gap)
+          (leaf "tie-speed" cfg.layout.tie-speed)
           (plain "struts" [
             (leaf "left" cfg.layout.struts.left)
             (leaf "right" cfg.layout.struts.right)

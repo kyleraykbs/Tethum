@@ -27,6 +27,9 @@ pub struct Layout {
     ///
     /// Its own setting: `gaps` and `struts` are about where windows sit on the screen.
     pub tie_gap: f64,
+    /// How fast tied windows move into place: the tie physics runs at this multiple of real
+    /// time. 1 is the physics' own pace; the default, 0.5, takes twice as long.
+    pub tie_speed: f64,
     pub background_color: Color,
 }
 
@@ -51,6 +54,7 @@ impl Default for Layout {
             gaps: 16.,
             struts: Struts::default(),
             tie_gap: 16.,
+            tie_speed: 0.5,
             preset_window_heights: vec![
                 PresetSize::Proportion(1. / 3.),
                 PresetSize::Proportion(0.5),
@@ -74,6 +78,7 @@ impl MergeWith<LayoutPart> for Layout {
             empty_workspace_above_first,
             gaps,
             tie_gap,
+            tie_speed,
         );
 
         merge_clone!(
@@ -132,6 +137,8 @@ pub struct LayoutPart {
     pub struts: Option<Struts>,
     #[knuffel(child, unwrap(argument))]
     pub tie_gap: Option<FloatOrInt<0, 65535>>,
+    #[knuffel(child, unwrap(argument))]
+    pub tie_speed: Option<FloatOrInt<0, 100>>,
     #[knuffel(child)]
     pub background_color: Option<Color>,
 }

@@ -23,6 +23,10 @@ const MAX_STEP: f64 = 1. / 240.;
 /// Longest stretch of time one frame simulates, in seconds. A stalled compositor does not make
 /// windows jump: the simulation just falls behind.
 const MAX_FRAME: f64 = 0.05;
+/// Bounds of the speed setting: 0 would freeze tied windows mid-swing, and far above 1 the
+/// steps get long enough to make the springs jittery.
+const MIN_SPEED: f64 = 0.05;
+const MAX_SPEED: f64 = 4.;
 /// Passes over the overlapping pairs after each step.
 const SEPARATION_PASSES: usize = 8;
 /// Windows slower than this, in logical pixels per second, count as still.
@@ -415,10 +419,14 @@ impl<Id: PartialEq + Clone> Ties<Id> {
 
     /// Simulates up to the clock time `now` and returns the windows that moved, with their new
     /// positions. The caller places them there.
+    ///
+    /// `speed` scales the simulation's clock: at 0.5 everything (the springs, the damping, the
+    /// wait before sleeping) plays out over twice the time, along the same path.
     pub fn advance(
         &mut self,
         now: std::time::Duration,
         gap: f64,
+        speed: f64,
         lookup: impl FnMut(&Id) -> Option<(Rectangle<f64, Logical>, bool)>,
     ) -> Vec<(Id, Point<f64, Logical>)> {
         if !self.observe(gap, lookup) {
@@ -429,7 +437,8 @@ impl<Id: PartialEq + Clone> Ties<Id> {
         // The first frame after waking only starts the clock.
         let dt = self
             .last_time
-            .map_or(0., |last| now.saturating_sub(last).as_secs_f64());
+            .map_or(0., |last| now.saturating_sub(last).as_secs_f64())
+            * speed.clamp(MIN_SPEED, MAX_SPEED);
         self.last_time = Some(now);
 
         let mut bodies: Vec<Body> = self

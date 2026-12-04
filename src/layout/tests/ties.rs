@@ -67,11 +67,47 @@ fn tied_windows_come_together_and_settle() {
     assert!(layout.are_tied(&2, &1));
     assert!(layout.are_animations_ongoing(None));
 
-    // "They should settle rather quickly": well under a second of frames.
+    // "They should settle rather quickly": under two seconds of frames at the default speed.
     let frames = settle(&mut layout);
-    assert!(frames < 60, "took {frames} frames");
+    assert!(frames < 120, "took {frames} frames");
     assert!(are_neighbors(&layout, 1, 2));
     layout.verify_invariants();
+}
+
+/// Frames two windows take to come together and settle at a tie speed.
+fn frames_to_settle_at(speed: f64) -> usize {
+    let mut options = Options::default();
+    options.layout.tie_speed = speed;
+    let mut layout = check_ops_with_options(
+        options,
+        [
+            Op::AddOutput(1),
+            Op::AddWindow {
+                params: TestWindowParams::new(1),
+            },
+            Op::AddWindow {
+                params: TestWindowParams::new(2),
+            },
+        ],
+    );
+    layout.ocean_mut_free_move_by(&2, Point::from((1500., 300.)));
+    settle(&mut layout);
+
+    layout.toggle_tie(&1, &2);
+    let frames = settle(&mut layout);
+    assert!(are_neighbors(&layout, 1, 2));
+    frames
+}
+
+#[test]
+fn half_the_tie_speed_takes_twice_as_long() {
+    let fast = frames_to_settle_at(1.);
+    let slow = frames_to_settle_at(0.5);
+    // Frame counts round, so allow a few frames either way.
+    assert!(
+        slow.abs_diff(fast * 2) <= 3,
+        "speed 1 took {fast} frames, speed 0.5 took {slow}"
+    );
 }
 
 #[test]

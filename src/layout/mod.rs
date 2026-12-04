@@ -2002,10 +2002,11 @@ impl<W: LayoutElement> Layout<W> {
 
         let now = self.clock.now();
         let gap = self.options.layout.tie_gap;
+        let speed = self.options.layout.tie_speed;
         let (ocean, drag) = (&self.ocean, &self.free_drag);
         let moved = self
             .ties
-            .advance(now, gap, |id| tied_window_state(ocean, drag.as_ref(), id));
+            .advance(now, gap, speed, |id| tied_window_state(ocean, drag.as_ref(), id));
 
         let free = self.ocean.free_mut();
         for (id, pos) in moved {

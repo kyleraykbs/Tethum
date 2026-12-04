@@ -130,6 +130,18 @@ layout {
 }
 ```
 
+### `tie-speed`
+
+Set how fast tied windows move into place: the tie physics runs at this multiple of real time.
+
+`1` is the physics' own pace; the default, `0.5`, takes twice as long. Lower is slower; the value is clamped to 0.05–4. The windows take the same path at any speed, only slower or faster.
+
+```kdl
+layout {
+    tie-speed 0.5
+}
+```
+
 ### `center-focused-column`
 
 On tethum's free canvas there are no columns: this sets how the camera moves when you change focus with the keyboard.
