@@ -151,6 +151,9 @@ pub enum Action {
     CloseWindow,
     #[knuffel(skip)]
     CloseWindowById(u64),
+    KillWindow,
+    #[knuffel(skip)]
+    KillWindowById(u64),
     FullscreenWindow,
     #[knuffel(skip)]
     FullscreenWindowById(u64),
@@ -513,6 +516,8 @@ impl From<tethum_ipc::Action> for Action {
             }
             tethum_ipc::Action::CloseWindow { id: None } => Self::CloseWindow,
             tethum_ipc::Action::CloseWindow { id: Some(id) } => Self::CloseWindowById(id),
+            tethum_ipc::Action::KillWindow { id: None } => Self::KillWindow,
+            tethum_ipc::Action::KillWindow { id: Some(id) } => Self::KillWindowById(id),
             tethum_ipc::Action::FullscreenWindow { id: None } => Self::FullscreenWindow,
             tethum_ipc::Action::FullscreenWindow { id: Some(id) } => Self::FullscreenWindowById(id),
             tethum_ipc::Action::ToggleWindowedFullscreen { id: None } => {

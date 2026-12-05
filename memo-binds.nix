@@ -15,6 +15,7 @@
   "do-screen-transition"
   "toggle-keyboard-shortcuts-inhibit"
   "close-window"
+  "kill-window"
   "fullscreen-window"
   "toggle-windowed-fullscreen"
   "focus-window-in-column"

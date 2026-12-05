@@ -460,6 +460,7 @@ fn action_name(action: &Action) -> String {
         Action::Quit(_) => String::from("Exit tethum"),
         Action::ShowHotkeyOverlay => String::from("Show Important Hotkeys"),
         Action::CloseWindow => String::from("Close Focused Window"),
+        Action::KillWindow => String::from("Kill Focused Window"),
         Action::FocusColumnLeft => String::from("Focus Column to the Left"),
         Action::FocusColumnRight => String::from("Focus Column to the Right"),
         Action::MoveColumnLeft => String::from("Move Column Left"),

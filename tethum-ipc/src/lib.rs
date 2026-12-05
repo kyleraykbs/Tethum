@@ -398,6 +398,18 @@ pub enum Action {
         #[cfg_attr(feature = "clap", arg(long))]
         id: Option<u64>,
     },
+    /// Kill a window's app with SIGKILL, for an app that does not close.
+    ///
+    /// The app gets no chance to save anything. For an X11 window, the app is found among the
+    /// processes on its X display; if that does not single out one app, nothing is killed.
+    #[cfg_attr(feature = "clap", clap(about = "Kill the focused window's app (SIGKILL)"))]
+    KillWindow {
+        /// Id of the window to kill.
+        ///
+        /// If `None`, uses the focused window.
+        #[cfg_attr(feature = "clap", arg(long))]
+        id: Option<u64>,
+    },
     /// Toggle fullscreen on a window.
     #[cfg_attr(
         feature = "clap",

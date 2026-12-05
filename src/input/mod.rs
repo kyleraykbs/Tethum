@@ -1041,6 +1041,17 @@ impl State {
                     mapped.toplevel().send_close();
                 }
             }
+            Action::KillWindow => {
+                if let Some(mapped) = self.tethum.layout.focus() {
+                    kill_window(mapped);
+                }
+            }
+            Action::KillWindowById(id) => {
+                let window = self.tethum.layout.windows().find(|(_, m)| m.id().get() == id);
+                if let Some((_, mapped)) = window {
+                    kill_window(mapped);
+                }
+            }
             Action::FullscreenWindow => {
                 let focus = self.tethum.layout.focus().map(|m| m.window.clone());
                 if let Some(window) = focus {
@@ -5802,5 +5813,18 @@ mod tests {
             ),
             None,
         );
+    }
+}
+
+/// SIGKILLs the app of a window (the `kill-window` action).
+fn kill_window(mapped: &crate::window::Mapped) {
+    let Some(pid) = mapped.credentials().map(|c| c.pid) else {
+        warn!("kill-window: the window's process is unknown");
+        return;
+    };
+    let app_id = crate::utils::with_toplevel_role(mapped.toplevel(), |role| role.app_id.clone());
+    match crate::utils::kill::kill_window_process(pid, app_id.as_deref()) {
+        Ok(pids) => info!("kill-window: sent SIGKILL to {app_id:?} (pids {pids:?})"),
+        Err(err) => warn!("kill-window: {err}"),
     }
 }

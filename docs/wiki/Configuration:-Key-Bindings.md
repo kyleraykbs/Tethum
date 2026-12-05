@@ -436,3 +436,17 @@ binds {
     Super+Alt+L allow-inhibiting=false { spawn "swaylock"; }
 }
 ```
+
+#### `kill-window`
+
+Kills the focused window's app with SIGKILL, for an app that ignores `close-window`.
+The app gets no chance to save anything.
+
+An X11 window belongs to xwayland-satellite, which carries every X11 window, so it is never killed itself: the app is found among the processes on the same X display, by the program its desktop entry runs (or its app id).
+If that does not single out one app (say, two instances are running), nothing is killed and the reason is logged.
+
+```kdl
+binds {
+    Mod+Shift+X { kill-window; }
+}
+```

@@ -24,7 +24,7 @@ use tethum_ipc::{TetherTemplate, TetherTemplateInfo, TetherWindow};
 
 use crate::tethum::Tethum;
 
-mod desktop;
+pub mod desktop;
 use crate::utils::spawning::spawn_with_env;
 use crate::utils::with_toplevel_role;
 
